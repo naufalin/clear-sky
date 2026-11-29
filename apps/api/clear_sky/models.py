@@ -3,11 +3,12 @@ from typing import Literal
 from uuid import UUID, uuid4
 
 from sqlalchemy import BigInteger, CheckConstraint, DateTime, ForeignKey, Identity, String, Text, func
+from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 
 from clear_sky.generation import Role
 
-RunStatus = Literal["running", "completed", "failed", "interrupted"]
+RunStatus = Literal["running", "completed", "failed", "cancelled", "interrupted"]
 
 
 class Base(DeclarativeBase):
@@ -35,7 +36,7 @@ class ModelRun(Base):
     __tablename__ = "model_runs"
     __table_args__ = (
         CheckConstraint(
-            "status IN ('running', 'completed', 'failed', 'interrupted')",
+            "status IN ('running', 'completed', 'failed', 'cancelled', 'interrupted')",
             name="ck_model_run_status",
         ),
     )
@@ -48,3 +49,12 @@ class ModelRun(Base):
     status: Mapped[RunStatus] = mapped_column(String(16))
     started_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
     finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+    system_prompt: Mapped[str | None] = mapped_column(Text)
+    input_messages: Mapped[list[dict[str, str]] | None] = mapped_column(JSONB(none_as_null=True))
+    settings: Mapped[dict[str, bool | int | str] | None] = mapped_column(JSONB(none_as_null=True))
+    resolved_model: Mapped[str | None] = mapped_column(String(128))
+    first_text_ms: Mapped[int | None]
+    total_latency_ms: Mapped[int | None]
+    usage: Mapped[dict[str, int | str | None] | None] = mapped_column(JSONB(none_as_null=True))
+    cost: Mapped[dict[str, int | str | None] | None] = mapped_column(JSONB(none_as_null=True))

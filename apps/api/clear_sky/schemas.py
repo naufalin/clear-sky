@@ -1,0 +1,78 @@
+from typing import Annotated, Literal
+from uuid import UUID
+
+from pydantic import BaseModel, ConfigDict, StringConstraints
+
+from clear_sky.generation import GenerationSettings, PromptMessage, Role, RunCost, TokenUsage
+from clear_sky.models import RunStatus
+
+
+class MessageView(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: int
+    role: Role
+    content: str
+
+
+class ModelRunView(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: UUID
+    model: str
+    status: RunStatus
+    user_message_id: int
+    assistant_message_id: int | None
+    system_prompt: str | None
+    settings: GenerationSettings | None
+    resolved_model: str | None
+    first_text_ms: int | None
+    total_latency_ms: int | None
+    usage: TokenUsage | None
+    cost: RunCost | None
+
+
+class ModelRunRecord(ModelRunView):
+    input_messages: list[PromptMessage] | None
+
+
+class ConversationView(BaseModel):
+    id: UUID
+    messages: list[MessageView]
+    model_runs: list[ModelRunView]
+
+
+class ModelCatalog(BaseModel):
+    provider: str
+    models: tuple[str, ...]
+
+
+class SendMessage(BaseModel):
+    conversation_id: UUID | None = None
+    content: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1)]
+    model: str | None = None
+    system_prompt: str | None = None
+
+
+class RunStarted(BaseModel):
+    type: Literal["start"] = "start"
+    run_id: UUID
+    conversation_id: UUID
+    message: MessageView
+    run: ModelRunView
+
+
+class TextDelta(BaseModel):
+    type: Literal["delta"] = "delta"
+    run_id: UUID
+    text: str
+
+
+class RunFinished(BaseModel):
+    type: Literal["completed", "failed", "cancelled", "interrupted"]
+    run_id: UUID
+    run: ModelRunView
+    message: MessageView | None = None
+
+
+ReplyEvent = RunStarted | TextDelta | RunFinished

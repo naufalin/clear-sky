@@ -10,9 +10,9 @@ export default defineConfig({
   use: { baseURL: "http://127.0.0.1:5174" },
   webServer: [
     {
-      command: "uv run --locked alembic upgrade head && uv run --locked uvicorn clear_sky.main:app --host 127.0.0.1 --port 8011",
+      command: "uv run --locked alembic upgrade head && uv run --locked uvicorn tests.browser_app:app --host 127.0.0.1 --port 8011",
       cwd: "../api",
-      env: { DATABASE_URL: databaseUrl },
+      env: { DATABASE_URL: databaseUrl, CLEAR_SKY_PROVIDER: "deterministic" },
       port: 8011,
     },
     {

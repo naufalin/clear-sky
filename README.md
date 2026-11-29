@@ -1,6 +1,6 @@
 # Clear Sky
 
-Clear Sky is a local playground for conversations with an AI agent. It streams replies and saves conversations in PostgreSQL. The current provider gives deterministic replies and needs no API key.
+Clear Sky is a local playground for conversations with an AI agent. It streams replies and saves conversations and model runs in PostgreSQL. The default provider gives deterministic replies and needs no API key.
 
 ## Start the app
 
@@ -30,13 +30,26 @@ npm run dev
 
 Open [Clear Sky](http://127.0.0.1:5173). Send a message and wait for the reply. Reload the page to reopen the conversation. Send a follow-up to see the provider use the saved messages. You can reopen the conversation later at the same URL.
 
+## Use OpenAI
+
+Set `OPENAI_API_KEY` in the API terminal. Set `CLEAR_SKY_PROVIDER=openai`, then start or restart the API. The web app uses the same local URL.
+
+The default model list is `gpt-5.4-mini,gpt-5.4-nano`. Set `OPENAI_MODELS` to a comma-separated list of at least two model IDs available to your OpenAI project. Use `CLEAR_SKY_PROVIDER=deterministic` to switch to local replies.
+
+Choose a model and open **System prompt** to edit the instructions. Send a message, or select **Stop** while the reply streams. Open the run details below a message to see its status and metrics. Clear Sky keeps completed replies when a later run stops or fails.
+
+OpenAI receives the saved conversation messages and the system prompt for each live run. Clear Sky stores the accepted input and settings in PostgreSQL. Run logs include the run ID and outcome.
+
+Costs for supported OpenAI models use the verified standard rates for uncached input, cached input, and output tokens. Each estimate shows the rate source and date. The app shows missing usage or cost as **Unavailable**. [OpenAI pricing](https://developers.openai.com/api/docs/pricing)
+
 ## Run the checks
 
-From the repo root, run the Python type check.
+From the repo root, run the Python type check and the OpenAI adapter tests.
 
 ```sh
 cd apps/api
-uv run --locked mypy clear_sky migrations
+uv run --locked mypy clear_sky migrations tests
+uv run --locked python -m unittest discover -s tests
 ```
 
 Create a separate database for the browser tests. From the repo root, run the TypeScript check, build, and browser tests.
@@ -50,12 +63,16 @@ npm run build
 TEST_DATABASE_URL='postgresql+psycopg://127.0.0.1/clear_sky_test' npm test
 ```
 
-Playwright applies the migration and starts the API and web app on local ports 8011 and 5174. Chromium verifies partial replies, saved conversations, and follow-up context against the test database.
+Playwright applies the migration and starts the API and web app on local ports 8011 and 5174. Chromium checks streaming, run settings, saved history, costs, failures, and cancellation against the test database.
 
 ## Conversation API
 
-`POST /api/conversations/stream` accepts a message in `content` and an optional `conversation_id`. Omit the ID to start a conversation. The server sends JSON in Server-Sent Events. Each event includes a model run ID.
+`GET /api/models` returns the active provider and its selectable model IDs.
 
-The `start` event includes the conversation ID and saved user message. The `delta` event contains new reply text. The `completed` event contains the saved reply. The `failed` event indicates a failed model run.
+`POST /api/conversations/stream` accepts `content`, an optional `conversation_id`, a model ID, and a system prompt. Omit the conversation ID to start a conversation. Omit the model ID to use the first configured model.
 
-`GET /api/conversations/{conversation_id}` returns saved messages and model runs. The browser uses it when you reopen a conversation.
+The server sends JSON in Server-Sent Events. Each event includes a model run ID. The `start` event includes the conversation ID, saved user message, and initial run details. The `delta` event contains new reply text. Terminal events include the saved run details and, on completion, the saved reply.
+
+`POST /api/model-runs/{run_id}/cancel` requests cancellation. Repeat the request safely for the same run ID. Wait for the `cancelled` event or the final run status before sending a follow-up. A reply that already completed stays saved.
+
+`GET /api/conversations/{conversation_id}` returns saved messages and run details. `GET /api/model-runs/{run_id}` also returns the input snapshot.

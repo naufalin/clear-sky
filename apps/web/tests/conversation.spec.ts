@@ -62,3 +62,129 @@ test("reopens a saved conversation and uses its messages in a follow-up", async 
     assistant_message_id: saved.messages[index + 1].id,
   })));
 });
+
+test("saves the selected model, system prompt, and run details", async ({ page }) => {
+  await page.goto("/");
+  await page.getByRole("combobox", { name: "Model" }).selectOption("deterministic-alt");
+  await page.getByText("System prompt", { exact: true }).click();
+  await page.getByRole("textbox", { name: "System prompt" }).fill("Give a short answer.");
+
+  const message = page.getByRole("textbox", { name: "Message" });
+  await message.fill("Check saved settings");
+  await page.getByRole("button", { name: "Send" }).click();
+  await expect(page.getByText("You said: Check saved settings", { exact: true })).toBeVisible();
+  await expect(message).toBeEnabled();
+  await page.reload();
+
+  await expect(page.getByRole("combobox", { name: "Model" })).toHaveValue("deterministic-alt");
+  await page.getByText("System prompt", { exact: true }).click();
+  await expect(page.getByRole("textbox", { name: "System prompt" })).toHaveValue("Give a short answer.");
+  await page.getByText("Completed · deterministic-alt", { exact: true }).click();
+  await expect(page.getByText("Time to first text", { exact: true })).toBeVisible();
+  await expect(page.getByText("Unavailable", { exact: true }).first()).toBeVisible();
+
+  const id = new URL(page.url()).searchParams.get("conversation");
+  const response = await page.request.get(`/api/conversations/${id}`);
+  await expect(response).toBeOK();
+  const saved = await response.json();
+  expect(saved.model_runs).toHaveLength(1);
+  const details = await page.request.get(`/api/model-runs/${saved.model_runs[0].id}`);
+  await expect(details).toBeOK();
+  expect(await details.json()).toMatchObject({
+    model: "deterministic-alt",
+    system_prompt: "Give a short answer.",
+    input_messages: [{ role: "user", content: "Check saved settings" }],
+    settings: {},
+    status: "completed",
+    first_text_ms: expect.any(Number),
+    total_latency_ms: expect.any(Number),
+    usage: null,
+    cost: null,
+  });
+});
+
+test("stops a provider stream and keeps the previous reply", async ({ page }) => {
+  await page.goto("/");
+  const message = page.getByRole("textbox", { name: "Message" });
+  const model = page.getByRole("combobox", { name: "Model" });
+  const send = page.getByRole("button", { name: "Send" });
+
+  await message.fill("Keep this reply");
+  await send.click();
+  await expect(page.getByText("You said: Keep this reply", { exact: true })).toBeVisible();
+  await expect(message).toBeEnabled();
+
+  await model.selectOption("test-stall");
+  await message.fill("Stop the next reply");
+  await send.click();
+  await expect(page.getByText("Waiting for Stop", { exact: true })).toBeVisible();
+  await page.getByRole("button", { name: "Stop", exact: true }).click();
+  await expect(page.getByText("Cancelled · test-stall", { exact: true })).toBeVisible();
+  await expect(page.getByText("You said: Keep this reply", { exact: true })).toBeVisible();
+  await expect(page.getByText("Waiting for Stop", { exact: true })).toHaveCount(0);
+
+  await page.reload();
+  await expect(page.getByText("Cancelled · test-stall", { exact: true })).toBeVisible();
+  await model.selectOption("test-closure");
+  await message.fill("Check provider cleanup");
+  await send.click();
+  await expect(page.getByText("Provider stream closed.", { exact: true })).toBeVisible();
+});
+
+test("keeps failed and interrupted runs visible after reload", async ({ page }) => {
+  await page.goto("/");
+  const message = page.getByRole("textbox", { name: "Message" });
+  const model = page.getByRole("combobox", { name: "Model" });
+  const send = page.getByRole("button", { name: "Send" });
+
+  await model.selectOption("test-failure");
+  await message.fill("Test provider failure");
+  await send.click();
+  await expect(page.getByText("Failed · test-failure", { exact: true })).toBeVisible();
+
+  await model.selectOption("test-interruption");
+  await message.fill("Test provider stream ending early");
+  await send.click();
+  await expect(page.getByText("Interrupted · test-interruption", { exact: true })).toBeVisible();
+  await expect(message).toBeEnabled();
+
+  await page.reload();
+  await expect(page.getByText("Failed · test-failure", { exact: true })).toBeVisible();
+  await expect(page.getByText("Interrupted · test-interruption", { exact: true })).toBeVisible();
+  await expect(page.getByText("Partial reply", { exact: true })).toHaveCount(0);
+});
+
+test("displays reported tokens and estimated cost with its source", async ({ page }) => {
+  await page.goto("/");
+  await page.getByRole("combobox", { name: "Model" }).selectOption("test-priced");
+  await page.getByRole("textbox", { name: "Message" }).fill("Check usage");
+  await page.getByRole("button", { name: "Send" }).click();
+  await page.getByText("Completed · test-priced", { exact: true }).click();
+
+  await expect(page.getByText("test-priced-snapshot", { exact: true })).toBeVisible();
+  await expect(page.getByText("12", { exact: true })).toBeVisible();
+  await expect(page.getByText("$0.000015825 (estimated)", { exact: false })).toBeVisible();
+  await expect(page.getByRole("link", { name: "Rate source" })).toHaveAttribute(
+    "href", "https://developers.openai.com/api/docs/pricing",
+  );
+  await expect(page.getByText("2026-11-29", { exact: false })).toBeVisible();
+});
+
+test("refreshes a reopened run after the original tab disconnects", async ({ page, context }) => {
+  await page.goto("/");
+  await page.getByRole("combobox", { name: "Model" }).selectOption("test-stall");
+  await page.getByRole("textbox", { name: "Message" }).fill("Close the browser connection");
+  await page.getByRole("button", { name: "Send" }).click();
+  await expect(page.getByText("Waiting for Stop", { exact: true })).toBeVisible();
+  const url = new URL(page.url());
+  const reopened = await context.newPage();
+  await reopened.goto(url.href);
+  await expect(reopened.getByText("Running · test-stall", { exact: true })).toBeVisible();
+  await page.close();
+
+  await expect(reopened.getByText("Interrupted · test-stall", { exact: true })).toBeVisible();
+  await reopened.getByRole("combobox", { name: "Model" }).selectOption("test-closure");
+  await reopened.getByRole("textbox", { name: "Message" }).fill("Check disconnect cleanup");
+  await reopened.getByRole("button", { name: "Send" }).click();
+  await expect(reopened.getByText("Provider stream closed.", { exact: true })).toBeVisible();
+});

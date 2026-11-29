@@ -1,7 +1,11 @@
-import { useEffect, useRef, useState, type FormEvent } from "react";
+import { Fragment, useEffect, useRef, useState, type FormEvent } from "react";
 import { createRoot } from "react-dom/client";
 
-import { loadConversation, streamReply, type Message } from "./conversation";
+import {
+  loadConversation, loadModels, stopRun, streamReply,
+  type Message, type ModelCatalog, type ModelRun,
+} from "./conversation";
+import { ModelRunDetails } from "./ModelRunDetails";
 import "./styles.css";
 
 function App() {
@@ -10,94 +14,161 @@ function App() {
   );
   const [conversationId, setConversationId] = useState(initialId);
   const [messages, setMessages] = useState<Message[]>([]);
+  const [runs, setRuns] = useState<ModelRun[]>([]);
+  const [catalog, setCatalog] = useState<ModelCatalog | null>(null);
+  const [model, setModel] = useState("");
+  const [systemPrompt, setSystemPrompt] = useState("");
   const [draft, setDraft] = useState("");
   const [reply, setReply] = useState("");
-  const [loading, setLoading] = useState(Boolean(initialId));
+  const [loading, setLoading] = useState(true);
   const [unavailable, setUnavailable] = useState(false);
   const [sending, setSending] = useState(false);
+  const [activeRunId, setActiveRunId] = useState<string | null>(null);
+  const [stopping, setStopping] = useState(false);
   const [error, setError] = useState("");
   const transcript = useRef<HTMLDivElement>(null);
   const followLatest = useRef(true);
+  const waitingForRun = !sending && runs.some((run) => run.status === "running");
 
   useEffect(() => {
-    if (!initialId) return;
     const request = new AbortController();
-    void loadConversation(initialId, request.signal)
-      .then((conversation) => setMessages(conversation.messages))
-      .catch((cause: unknown) => {
-        if (request.signal.aborted) return;
-        setUnavailable(true);
-        setError(cause instanceof Error ? cause.message : "Could not open the conversation.");
-      })
-      .finally(() => {
-        if (!request.signal.aborted) setLoading(false);
-      });
+    void Promise.all([
+      loadModels(request.signal),
+      initialId ? loadConversation(initialId, request.signal) : null,
+    ]).then(([available, conversation]) => {
+      setCatalog(available);
+      const lastRun = conversation?.model_runs.at(-1);
+      setModel(lastRun && available.models.includes(lastRun.model) ? lastRun.model : available.models[0]);
+      setSystemPrompt(lastRun?.system_prompt ?? "");
+      setMessages(conversation?.messages ?? []);
+      setRuns(conversation?.model_runs ?? []);
+    }).catch((cause: unknown) => {
+      if (request.signal.aborted) return;
+      setUnavailable(true);
+      setError(cause instanceof Error ? cause.message : "Could not open the playground.");
+    }).finally(() => {
+      if (!request.signal.aborted) setLoading(false);
+    });
     return () => request.abort();
   }, [initialId]);
 
   useEffect(() => {
+    if (!conversationId || !waitingForRun) return;
+    const id = conversationId;
+    const request = new AbortController();
+    let timer: number;
+
+    async function refresh() {
+      const saved = await loadConversation(id, request.signal).catch(() => null);
+      if (request.signal.aborted) return;
+      if (saved) {
+        setMessages(saved.messages);
+        setRuns(saved.model_runs);
+        if (!saved.model_runs.some((run) => run.status === "running")) return;
+      }
+      timer = window.setTimeout(() => void refresh(), 350);
+    }
+
+    timer = window.setTimeout(() => void refresh(), 350);
+    return () => {
+      request.abort();
+      window.clearTimeout(timer);
+    };
+  }, [conversationId, waitingForRun]);
+
+  useEffect(() => {
     const element = transcript.current;
     if (element && followLatest.current) element.scrollTop = element.scrollHeight;
-  }, [messages, reply]);
+  }, [messages, reply, runs]);
 
   async function send(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const content = draft.trim();
-    if (!content || loading || unavailable || sending) return;
+    if (!content || !model || cannotSend) return;
     followLatest.current = true;
     setSending(true);
     setDraft("");
     setError("");
 
     let runId: string | null = null;
-    let finished = false;
+    let savedId = conversationId;
     try {
-      for await (const update of streamReply(conversationId, content)) {
+      for await (const update of streamReply({
+        conversation_id: conversationId,
+        content,
+        model,
+        system_prompt: systemPrompt || null,
+      })) {
         if (update.type === "start") {
           runId = update.run_id;
-          setConversationId(update.conversation_id);
+          savedId = update.conversation_id;
+          setActiveRunId(runId);
+          setConversationId(savedId);
           const url = new URL(window.location.href);
-          url.searchParams.set("conversation", update.conversation_id);
+          url.searchParams.set("conversation", savedId);
           window.history.replaceState(null, "", url);
           setMessages((previous) => [...previous, update.message]);
+          setRuns((previous) => [...previous, update.run]);
         } else if (update.run_id === runId) {
-          switch (update.type) {
-            case "delta":
-              setReply((previous) => previous + update.text);
-              break;
-            case "completed":
-              setReply("");
-              setMessages((previous) => [...previous, update.message]);
-              finished = true;
-              break;
-            case "failed":
-              setError("The model run failed. Try sending another message.");
-              finished = true;
-              break;
+          if (update.type === "delta") {
+            setReply((previous) => previous + update.text);
+            continue;
           }
-          if (finished) break;
+          setReply("");
+          setRuns((previous) => previous.map((run) => run.id === runId ? update.run : run));
+          if (update.message) {
+            const response = update.message;
+            setMessages((previous) => [...previous, response]);
+          }
+          return;
         }
       }
-      if (!finished) {
-        throw new Error("The reply was interrupted. Reload the conversation to check for a saved reply.");
-      }
+      throw new Error("The reply stream closed. Check the saved conversation before continuing.");
     } catch (cause) {
       if (!runId) setDraft(content);
       setError(cause instanceof Error ? cause.message : "Could not send the message.");
+      // The server can save the reply before the connection closes.
+      if (runId && savedId) {
+        const saved = await loadConversation(savedId).catch(() => null);
+        if (saved) {
+          setMessages(saved.messages);
+          setRuns(saved.model_runs);
+        }
+      }
     } finally {
       setReply("");
+      setActiveRunId(null);
+      setStopping(false);
       setSending(false);
     }
   }
 
-  const cannotSend = loading || unavailable || sending;
+  async function stop() {
+    if (!activeRunId || stopping) return;
+    setStopping(true);
+    try {
+      await stopRun(activeRunId);
+    } catch (cause) {
+      setStopping(false);
+      setError(cause instanceof Error ? cause.message : "Could not stop the model run.");
+    }
+  }
+
+  const cannotSend = loading || unavailable || sending || waitingForRun;
+  const runsByMessage = new Map<number, ModelRun[]>();
+  for (const run of runs) {
+    const messageId = run.assistant_message_id ?? run.user_message_id;
+    const messageRuns = runsByMessage.get(messageId) ?? [];
+    messageRuns.push(run);
+    runsByMessage.set(messageId, messageRuns);
+  }
 
   return (
     <div className="app">
       <header className="topbar">
         <div className="topbar-inner">
           <h1>Clear Sky</h1>
-          <span className="provider">Deterministic provider</span>
+          {catalog && <span className="provider">{catalog.provider}</span>}
           {conversationId && (
             <a className="new-conversation" href="/">New conversation</a>
           )}
@@ -117,10 +188,15 @@ function App() {
           )}
           <div className="messages" role="log" aria-label="Conversation">
             {messages.map((message) => (
-              <article className={`message ${message.role}`} key={message.id}>
-                <strong>{message.role === "user" ? "You" : "Assistant"}</strong>
-                <p>{message.content}</p>
-              </article>
+              <Fragment key={message.id}>
+                <article className={`message ${message.role}`}>
+                  <strong>{message.role === "user" ? "You" : "Assistant"}</strong>
+                  <p>{message.content}</p>
+                </article>
+                {runsByMessage.get(message.id)?.map((run) => (
+                  <ModelRunDetails key={run.id} run={run} />
+                ))}
+              </Fragment>
             ))}
             {reply && (
               <article className="message">
@@ -131,9 +207,32 @@ function App() {
           </div>
         </div>
         <form className="composer" onSubmit={(event) => void send(event)}>
-          {loading && <p role="status">Opening conversation…</p>}
-          {sending && <p role="status">Generating reply…</p>}
+          {loading && <p role="status">Opening playground…</p>}
+          {waitingForRun && <p role="status">Waiting for the active model run…</p>}
+          {sending && <p role="status">{stopping ? "Stopping reply…" : "Generating reply…"}</p>}
           {error && <p role="alert">{error}</p>}
+          {catalog && (
+            <div className="run-settings">
+              <div className="model-select">
+                <label htmlFor="model">Model</label>
+                <select id="model" value={model} onChange={(event) => setModel(event.target.value)}
+                  disabled={cannotSend}
+                >
+                  {catalog.models.map((option) => <option key={option}>{option}</option>)}
+                </select>
+              </div>
+              <details className="system-prompt">
+                <summary>System prompt</summary>
+                <textarea
+                  aria-label="System prompt"
+                  rows={2}
+                  value={systemPrompt}
+                  onChange={(event) => setSystemPrompt(event.target.value)}
+                  disabled={cannotSend}
+                />
+              </details>
+            </div>
+          )}
           <label htmlFor="message">Message</label>
           <div className="composer-row">
             <textarea
@@ -143,7 +242,13 @@ function App() {
               onChange={(event) => setDraft(event.target.value)}
               disabled={cannotSend}
             />
-            <button type="submit" disabled={cannotSend || !draft.trim()}>Send</button>
+            {sending ? (
+              <button type="button" onClick={() => void stop()} disabled={!activeRunId || stopping}>
+                Stop
+              </button>
+            ) : (
+              <button type="submit" disabled={cannotSend || !draft.trim()}>Send</button>
+            )}
           </div>
         </form>
       </main>

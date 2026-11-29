@@ -6,6 +6,8 @@ dependencies = [
     "alembic",
     "anyio>=4.16.0",
     "fastapi",
+    "httpx2>=2.16.2",
+    "openai>=3.60.0",
     "psycopg[binary]",
     "pydantic>=2.14.4",
     "sqlalchemy[asyncio]",
@@ -13,7 +15,9 @@ dependencies = [
 ]
 
 [dependency-groups]
-dev = ["mypy"]
+dev = [
+    "mypy",
+]
 
 [tool.mypy]
 python_version = "3.12"

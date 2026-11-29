@@ -217,3 +217,89 @@ a {
     margin-left: 0;
   }
 }
+
+.run-settings {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 0.5rem 1rem;
+  margin-bottom: 0.7rem;
+}
+
+.model-select {
+  min-width: 0;
+  max-width: 100%;
+}
+
+.model-select select {
+  max-width: 100%;
+  padding: 0.4rem 0.6rem;
+  border: 1px solid #aebbb0;
+  border-radius: 0.45rem;
+  color: inherit;
+  background: #fff;
+  font: inherit;
+  font-size: 0.9rem;
+}
+
+.system-prompt {
+  flex: 1;
+  min-width: min(100%, 10rem);
+}
+
+.system-prompt summary,
+.model-run summary {
+  width: fit-content;
+  color: var(--accent);
+  cursor: pointer;
+  font-size: 0.85rem;
+}
+
+.system-prompt textarea {
+  width: 100%;
+  margin-top: 0.35rem;
+}
+
+.model-run {
+  max-width: 100%;
+  margin-top: -0.7rem;
+  padding: 0.3rem 0.7rem;
+  border: 1px solid var(--line);
+  border-radius: 0.5rem;
+  background: #fff;
+}
+
+.model-run summary {
+  overflow-wrap: anywhere;
+}
+
+.model-run-failed summary,
+.model-run-interrupted summary {
+  color: #8b2929;
+}
+
+.model-run dl {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 9rem), 1fr));
+  gap: 0.45rem 1rem;
+  width: min(35rem, 100%);
+  margin: 0.45rem 0 0;
+  font-size: 0.8rem;
+}
+
+.model-run dt {
+  color: var(--muted);
+}
+
+.model-run dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.rate-source {
+  display: block;
+}
+
+.rate-source a {
+  color: var(--accent);
+}

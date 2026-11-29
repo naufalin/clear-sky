@@ -4,18 +4,66 @@ export interface Message {
   content: string;
 }
 
+export interface ModelCatalog {
+  provider: string;
+  models: string[];
+}
+
+interface Usage {
+  input_tokens: number;
+  output_tokens: number;
+  total_tokens: number;
+  cached_input_tokens: number | null;
+}
+
+interface Cost {
+  usd: string;
+  kind: "reported" | "estimated";
+  source: string | null;
+  rate_date: string | null;
+}
+
+type RunOutcome = "completed" | "failed" | "cancelled" | "interrupted";
+
+export interface ModelRun {
+  id: string;
+  model: string;
+  status: "running" | RunOutcome;
+  user_message_id: number;
+  assistant_message_id: number | null;
+  system_prompt: string | null;
+  resolved_model: string | null;
+  first_text_ms: number | null;
+  total_latency_ms: number | null;
+  usage: Usage | null;
+  cost: Cost | null;
+}
+
 interface Conversation {
   id: string;
   messages: Message[];
+  model_runs: ModelRun[];
+}
+
+interface SendMessage {
+  conversation_id: string | null;
+  content: string;
+  model: string;
+  system_prompt: string | null;
 }
 
 type ReplyEvent =
-  | { type: "start"; run_id: string; conversation_id: string; message: Message }
+  | { type: "start"; run_id: string; conversation_id: string; message: Message; run: ModelRun }
   | { type: "delta"; run_id: string; text: string }
-  | { type: "completed"; run_id: string; message: Message }
-  | { type: "failed"; run_id: string };
+  | { type: RunOutcome; run_id: string; run: ModelRun; message: Message | null };
 
-export async function loadConversation(id: string, signal: AbortSignal): Promise<Conversation> {
+export async function loadModels(signal: AbortSignal): Promise<ModelCatalog> {
+  const response = await fetch("/api/models", { signal });
+  if (!response.ok) throw new Error("Could not load the configured models.");
+  return response.json() as Promise<ModelCatalog>;
+}
+
+export async function loadConversation(id: string, signal?: AbortSignal): Promise<Conversation> {
   const response = await fetch(`/api/conversations/${encodeURIComponent(id)}`, { signal });
   if (!response.ok) {
     throw new Error(response.status === 404 ? "Conversation not found." : "Could not open the conversation.");
@@ -23,18 +71,22 @@ export async function loadConversation(id: string, signal: AbortSignal): Promise
   return response.json() as Promise<Conversation>;
 }
 
-export async function* streamReply(
-  conversationId: string | null,
-  content: string,
-): AsyncGenerator<ReplyEvent> {
+export async function stopRun(id: string): Promise<void> {
+  const response = await fetch(`/api/model-runs/${encodeURIComponent(id)}/cancel`, { method: "POST" });
+  if (!response.ok) throw new Error("Could not stop the model run.");
+}
+
+export async function* streamReply(message: SendMessage): AsyncGenerator<ReplyEvent> {
   const response = await fetch("/api/conversations/stream", {
     method: "POST",
     headers: { "Content-Type": "application/json", Accept: "text/event-stream" },
-    body: JSON.stringify({ conversation_id: conversationId, content }),
+    body: JSON.stringify(message),
   });
-  if (!response.ok || !response.body) {
-    throw new Error(response.status === 409 ? "Wait for the current reply." : "Could not send the message.");
+  if (!response.ok) {
+    const body = await response.json().catch(() => null) as { detail?: unknown } | null;
+    throw new Error(typeof body?.detail === "string" ? body.detail : "Could not send the message.");
   }
+  if (!response.body) throw new Error("Could not open the reply stream.");
 
   const reader = response.body.getReader();
   const decoder = new TextDecoder();

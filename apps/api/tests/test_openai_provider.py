@@ -1,0 +1,213 @@
+import asyncio
+import json
+import unittest
+from collections.abc import AsyncIterator
+from decimal import Decimal
+from typing import Any
+
+from anyio import CancelScope, create_task_group
+from httpx2 import AsyncByteStream, AsyncClient, MockTransport, Request, Response
+from openai import AsyncOpenAI
+
+from clear_sky.generation import (
+    GenerationDelta,
+    GenerationFinished,
+    GenerationRequest,
+    GenerationStarted,
+    PromptMessage,
+    TokenUsage,
+)
+from clear_sky.openai_provider import MAX_OUTPUT_TOKENS, OpenAIProvider
+from clear_sky.pricing import STANDARD_RATES_DATE, STANDARD_RATES_SOURCE, estimate_openai_cost
+
+MODEL = "gpt-5.4-mini"
+SNAPSHOT = "gpt-5.4-mini-2026-03-17"
+
+
+class ResponsesWire(AsyncByteStream):
+    def __init__(self, events: list[dict[str, Any]]) -> None:
+        self.events = events
+        self.closed = False
+
+    async def __aiter__(self) -> AsyncIterator[bytes]:
+        for event in self.events:
+            yield f"event: {event['type']}\ndata: {json.dumps(event)}\n\n".encode()
+
+    async def aclose(self) -> None:
+        self.closed = True
+
+
+class StalledResponsesWire(ResponsesWire):
+    def __init__(self, events: list[dict[str, Any]]) -> None:
+        super().__init__(events)
+        self.waiting = asyncio.Event()
+
+    async def __aiter__(self) -> AsyncIterator[bytes]:
+        async for chunk in super().__aiter__():
+            yield chunk
+        self.waiting.set()
+        await asyncio.Event().wait()
+
+    async def aclose(self) -> None:
+        await asyncio.sleep(0)
+        await super().aclose()
+
+
+def completion(**updates: Any) -> dict[str, Any]:
+    return {
+        "id": "resp_example",
+        "object": "response",
+        "created_at": 0,
+        "status": "completed",
+        "model": SNAPSHOT,
+        "service_tier": "default",
+        "output": [{
+            "id": "msg_example",
+            "type": "message",
+            "role": "assistant",
+            "status": "completed",
+            "content": [{"type": "output_text", "text": "Final reply", "annotations": []}],
+        }],
+        "usage": {
+            "input_tokens": 100,
+            "output_tokens": 20,
+            "total_tokens": 120,
+            "input_tokens_details": {"cached_tokens": 10, "cache_write_tokens": 0},
+            "output_tokens_details": {"reasoning_tokens": 4},
+        },
+        **updates,
+    }
+
+
+request = GenerationRequest(
+    model=MODEL,
+    system_prompt="Reply in one sentence.",
+    messages=(
+        PromptMessage(role="user", content="First turn"),
+        PromptMessage(role="assistant", content="First reply"),
+        PromptMessage(role="user", content="Second turn"),
+    ),
+)
+
+
+class OpenAIProviderTests(unittest.IsolatedAsyncioTestCase):
+    async def test_sends_settings_and_normalizes_the_completed_stream(self) -> None:
+        wire = ResponsesWire([
+            {"type": "response.created", "sequence_number": 0, "response": completion(status="in_progress")},
+            {
+                "type": "response.output_text.delta",
+                "sequence_number": 1,
+                "item_id": "msg_example",
+                "output_index": 0,
+                "content_index": 0,
+                "delta": "Partial reply",
+            },
+            {"type": "response.completed", "sequence_number": 2, "response": completion()},
+        ])
+
+        async def respond(http_request: Request) -> Response:
+            self.assertEqual(http_request.url.path, "/v1/responses")
+            self.assertEqual(http_request.headers["Authorization"], "Bearer test-key")
+            self.assertEqual(json.loads(http_request.content), {
+                "model": MODEL,
+                "instructions": request.system_prompt,
+                "input": [message.model_dump() for message in request.messages],
+                "max_output_tokens": MAX_OUTPUT_TOKENS,
+                "store": False,
+                "service_tier": "default",
+                "stream": True,
+            })
+            return Response(200, stream=wire, headers={"Content-Type": "text/event-stream"})
+
+        async with AsyncClient(transport=MockTransport(respond)) as http:
+            async with AsyncOpenAI(api_key="test-key", http_client=http) as client:
+                provider = OpenAIProvider(client, (MODEL, "gpt-5.4-nano"))
+                events = [event async for event in provider.stream(request)]
+
+        self.assertEqual(events[:2], [GenerationStarted(SNAPSHOT), GenerationDelta("Partial reply")])
+        result = events[-1]
+        assert isinstance(result, GenerationFinished)
+        self.assertEqual(result.text, "Final reply")
+        self.assertEqual(result.usage, TokenUsage(
+            input_tokens=100, output_tokens=20, total_tokens=120, cached_input_tokens=10,
+        ))
+        assert result.cost is not None
+        self.assertEqual(result.cost.usd, Decimal("0.00015825"))
+        self.assertEqual(result.cost.kind, "estimated")
+        self.assertEqual(result.cost.source, STANDARD_RATES_SOURCE)
+        self.assertEqual(result.cost.rate_date, STANDARD_RATES_DATE)
+        self.assertTrue(wire.closed)
+
+    async def test_closing_generation_closes_the_upstream_stream(self) -> None:
+        wire = ResponsesWire([
+            {"type": "response.created", "sequence_number": 0, "response": completion(status="in_progress")},
+            {"type": "response.completed", "sequence_number": 1, "response": completion()},
+        ])
+
+        async def respond(_: Request) -> Response:
+            return Response(200, stream=wire, headers={"Content-Type": "text/event-stream"})
+
+        async with AsyncClient(transport=MockTransport(respond)) as http:
+            async with AsyncOpenAI(api_key="test-key", http_client=http) as client:
+                provider = OpenAIProvider(client, (MODEL, "gpt-5.4-nano"))
+                stream = provider.stream(request)
+                self.assertEqual(await anext(stream), GenerationStarted(SNAPSHOT))
+                await stream.aclose()
+                self.assertTrue(wire.closed)
+
+    async def test_cancelling_an_active_read_finishes_the_upstream_close(self) -> None:
+        wire = StalledResponsesWire([
+            {"type": "response.created", "sequence_number": 0, "response": completion(status="in_progress")},
+        ])
+
+        async def respond(_: Request) -> Response:
+            return Response(200, stream=wire, headers={"Content-Type": "text/event-stream"})
+
+        async with AsyncClient(transport=MockTransport(respond)) as http:
+            async with AsyncOpenAI(api_key="test-key", http_client=http) as client:
+                provider = OpenAIProvider(client, (MODEL, "gpt-5.4-nano"))
+                stream = provider.stream(request)
+                self.assertEqual(await anext(stream), GenerationStarted(SNAPSHOT))
+                scope = CancelScope()
+
+                async def receive() -> None:
+                    with scope:
+                        await anext(stream)
+
+                async with create_task_group() as group:
+                    group.start_soon(receive)
+                    await asyncio.wait_for(wire.waiting.wait(), timeout=2)
+                    scope.cancel()
+
+                await stream.aclose()
+                self.assertTrue(wire.closed)
+
+    async def test_incomplete_response_keeps_usage_without_a_final_reply(self) -> None:
+        wire = ResponsesWire([{
+            "type": "response.incomplete",
+            "sequence_number": 0,
+            "response": completion(status="incomplete"),
+        }])
+
+        async def respond(_: Request) -> Response:
+            return Response(200, stream=wire, headers={"Content-Type": "text/event-stream"})
+
+        async with AsyncClient(transport=MockTransport(respond)) as http:
+            async with AsyncOpenAI(api_key="test-key", http_client=http) as client:
+                provider = OpenAIProvider(client, (MODEL, "gpt-5.4-nano"))
+                events = [event async for event in provider.stream(request)]
+
+        self.assertEqual(len(events), 1)
+        result = events[0]
+        assert isinstance(result, GenerationFinished)
+        self.assertIsNone(result.text)
+        self.assertEqual(result.resolved_model, SNAPSHOT)
+        self.assertIsNotNone(result.usage)
+
+    def test_unknown_rates_and_incomplete_usage_produce_no_cost(self) -> None:
+        usage = TokenUsage(input_tokens=100, output_tokens=20, total_tokens=120, cached_input_tokens=0)
+        self.assertIsNone(estimate_openai_cost("another-model", usage, "default", 0))
+        self.assertIsNone(estimate_openai_cost(MODEL, usage, "priority", 0))
+        self.assertIsNone(estimate_openai_cost(MODEL, usage, "default", 2))
+        self.assertIsNone(estimate_openai_cost(MODEL, usage.model_copy(update={"cached_input_tokens": None}),
+                                               "default", 0))
