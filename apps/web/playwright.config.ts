@@ -1,0 +1,24 @@
+import { defineConfig } from "@playwright/test";
+
+const databaseUrl = process.env.TEST_DATABASE_URL;
+if (!databaseUrl) {
+  throw new Error("Set TEST_DATABASE_URL to a PostgreSQL database for browser tests.");
+}
+
+export default defineConfig({
+  testDir: "tests",
+  use: { baseURL: "http://127.0.0.1:5174" },
+  webServer: [
+    {
+      command: "uv run --locked alembic upgrade head && uv run --locked uvicorn clear_sky.main:app --host 127.0.0.1 --port 8011",
+      cwd: "../api",
+      env: { DATABASE_URL: databaseUrl },
+      port: 8011,
+    },
+    {
+      command: "npm run dev -- --mode test --port 5174 --strictPort",
+      env: { CLEAR_SKY_API_URL: "http://127.0.0.1:8011" },
+      url: "http://127.0.0.1:5174",
+    },
+  ],
+});

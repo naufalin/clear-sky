@@ -1,0 +1,20 @@
+[project]
+name = "clear-sky-api"
+version = "0.1.0"
+requires-python = ">=3.12"
+dependencies = [
+    "alembic",
+    "anyio>=4.16.0",
+    "fastapi",
+    "psycopg[binary]",
+    "pydantic>=2.14.4",
+    "sqlalchemy[asyncio]",
+    "uvicorn",
+]
+
+[dependency-groups]
+dev = ["mypy"]
+
+[tool.mypy]
+python_version = "3.12"
+strict = true
