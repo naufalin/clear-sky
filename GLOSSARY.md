@@ -1,0 +1,33 @@
+# Model Playground
+
+The Model Playground lets a user explore and evaluate AI agent capabilities.
+
+## Language
+
+**Conversation**
+
+A sequence of messages that the user can continue with a follow-up.
+
+**Artifact**
+
+A work product that the agent creates for the user in a conversation. An artifact can have more than one version.
+
+**Artifact version**
+
+The saved result of one creation or revision of an artifact.
+
+**Tool call**
+
+One use of a tool by the agent during a conversation.
+
+**Model run**
+
+One invocation of a model with a specific input and configuration.
+
+**Comparison**
+
+Two model runs that use the same input messages and system prompt.
+
+**Eval case**
+
+A test input with a rule for scoring the model response.
