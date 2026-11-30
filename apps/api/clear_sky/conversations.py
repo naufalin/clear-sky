@@ -1,6 +1,6 @@
 import logging
 from collections.abc import AsyncGenerator
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import UTC, datetime
 from time import monotonic
 from typing import Literal
@@ -11,9 +11,18 @@ from fastapi import HTTPException
 from sqlalchemy import Select, func, select, update
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
-from sqlalchemy.orm import defer
+from sqlalchemy.orm import aliased, defer
 
-from clear_sky.artifact_tool import HTML_TOOL_NAME, HtmlArtifactInput
+from clear_sky.artifact_tool import (
+    HTML_TOOL_NAME,
+    REVISE_TOOL_NAME,
+    ArtifactReference,
+    HtmlArtifactInput,
+    HtmlRevisionInput,
+    RevisionSource,
+    is_revision_request,
+    named_revision_target,
+)
 from clear_sky.generation import (
     GenerationDelta,
     GenerationEvent,
@@ -40,6 +49,12 @@ from clear_sky.schemas import (
 logger = logging.getLogger("uvicorn.error").getChild("clear_sky")
 Outcome = Literal["completed", "failed", "cancelled", "interrupted"]
 ARTIFACT_ERROR = "Could not create the HTML artifact."
+REVISION_ERROR = "Could not revise the HTML artifact."
+CLARIFICATION = "Which artifact should I revise? Name it or select Revise on its card."
+
+
+class RevisionConflict(ValueError):
+    pass
 
 
 def artifact_versions_for(conversation_id: UUID) -> Select[ArtifactVersion]:
@@ -50,6 +65,69 @@ def artifact_versions_for(conversation_id: UUID) -> Select[ArtifactVersion]:
         .where(Artifact.conversation_id == conversation_id)
         .order_by(ArtifactVersion.created_at, ArtifactVersion.id)
     )
+
+
+async def artifact_references(
+    session: AsyncSession, conversation_id: UUID
+) -> tuple[ArtifactReference, ...]:
+    candidate = aliased(ArtifactVersion)
+    latest = (
+        select(func.max(candidate.version))
+        .where(candidate.artifact_id == ArtifactVersion.artifact_id)
+        .correlate(ArtifactVersion)
+        .scalar_subquery()
+    )
+    versions = await session.scalars(
+        artifact_versions_for(conversation_id).where(ArtifactVersion.version == latest)
+    )
+    return tuple(
+        ArtifactReference(version.artifact_id, version.id, version.version, version.title)
+        for version in versions
+    )
+
+
+async def save_artifact_version(
+    session: AsyncSession,
+    conversation_id: UUID,
+    message_id: int,
+    change: HtmlArtifactInput,
+    revision: RevisionSource | None,
+) -> ArtifactVersionView:
+    if isinstance(change, HtmlRevisionInput):
+        if revision is None or change.artifact_id != revision.artifact.artifact_id:
+            raise RevisionConflict()
+        artifact = await session.scalar(
+            select(Artifact)
+            .where(Artifact.id == change.artifact_id, Artifact.conversation_id == conversation_id)
+            .with_for_update()
+        )
+        if artifact is None:
+            raise RevisionConflict()
+        latest = await session.scalar(
+            select(ArtifactVersion.id)
+            .where(ArtifactVersion.artifact_id == artifact.id)
+            .order_by(ArtifactVersion.version.desc())
+            .limit(1)
+        )
+        if latest != revision.artifact.version_id:
+            raise RevisionConflict()
+        version_number = revision.artifact.version + 1
+    else:
+        artifact = Artifact(conversation_id=conversation_id)
+        session.add(artifact)
+        await session.flush()
+        version_number = 1
+
+    version = ArtifactVersion(
+        artifact_id=artifact.id,
+        message_id=message_id,
+        version=version_number,
+        title=change.title,
+        html=change.html,
+    )
+    session.add(version)
+    await session.flush()
+    return ArtifactVersionView.model_validate(version)
 
 
 @dataclass
@@ -89,6 +167,54 @@ class ActiveTurn:
                 finally:
                     self.provider_scope = None
         return None
+
+
+def ask_for_artifact_target(turn: ActiveTurn, result: GenerationFinished) -> None:
+    turn.result = replace(result, text=CLARIFICATION)
+
+
+def accept_artifact_result(turn: ActiveTurn, result: GenerationFinished) -> None:
+    request = turn.request
+    if (
+        request.revision_requested
+        and request.revision is None
+        and not result.tool_failed
+        and (result.text or result.tool_calls)
+        and all(call.name == HTML_TOOL_NAME for call in result.tool_calls)
+    ):
+        ask_for_artifact_target(turn, result)
+        return
+    if result.tool_failed:
+        turn.tool_error = REVISION_ERROR if turn.request.revision else ARTIFACT_ERROR
+        return
+    if not result.tool_calls:
+        return
+
+    error = ARTIFACT_ERROR
+    try:
+        call, = result.tool_calls
+        source = request.revision
+        if call.name == HTML_TOOL_NAME:
+            if request.revision_requested:
+                error = REVISION_ERROR
+                raise RevisionConflict()
+            turn.artifact = HtmlArtifactInput.model_validate_json(call.arguments)
+        elif call.name == REVISE_TOOL_NAME:
+            error = REVISION_ERROR
+            change = HtmlRevisionInput.model_validate_json(call.arguments)
+            if not any(item.artifact_id == change.artifact_id for item in turn.request.artifacts):
+                raise RevisionConflict()
+            if source is None:
+                ask_for_artifact_target(turn, result)
+            elif source.artifact.artifact_id != change.artifact_id:
+                raise RevisionConflict()
+            else:
+                turn.artifact = change
+        else:
+            raise ValueError("Unexpected tool.")
+    except ValueError:
+        logger.warning("Model run %s invalid HTML tool call", turn.started.run_id)
+        turn.tool_error = error
 
 
 class Conversations:
@@ -183,6 +309,44 @@ class Conversations:
                 if running is not None:
                     raise HTTPException(status_code=409, detail="Wait for the current reply.")
 
+            artifacts = await artifact_references(session, conversation_id)
+            target = None
+            revision_requested = body.revision_artifact_id is not None
+            if revision_requested:
+                target = next(
+                    (item for item in artifacts if item.artifact_id == body.revision_artifact_id),
+                    None,
+                )
+                if target is None:
+                    raise HTTPException(status_code=404, detail="Artifact not found in this conversation.")
+            elif artifacts:
+                named = named_revision_target(body.content, artifacts)
+                if is_revision_request(body.content, named_target=named is not None):
+                    revision_requested = True
+                    target = named
+                else:
+                    answer = named_revision_target(body.content, artifacts, clarification=True)
+                    if answer is not None:
+                        previous_message = (await session.execute(
+                            select(Message.role, Message.content)
+                            .where(Message.conversation_id == conversation_id)
+                            .order_by(Message.id.desc())
+                            .limit(1)
+                        )).first()
+                        if previous_message == ("assistant", CLARIFICATION):
+                            revision_requested = True
+                            target = answer
+
+            source = None
+            settings = dict(self.provider.settings)
+            if target is not None:
+                html = await session.scalar(
+                    select(ArtifactVersion.html).where(ArtifactVersion.id == target.version_id)
+                )
+                assert html is not None
+                source = RevisionSource(target, html)
+                settings["revision_source_version_id"] = str(target.version_id)
+
             message = Message(conversation_id=conversation_id, role="user", content=body.content)
             session.add(message)
             history = await session.scalars(
@@ -195,7 +359,7 @@ class Conversations:
                 model=model,
                 system_prompt=body.system_prompt,
                 input_messages=[item.model_dump() for item in inputs],
-                settings=dict(self.provider.settings),
+                settings=settings,
                 status="running",
             )
             session.add(run)
@@ -207,7 +371,14 @@ class Conversations:
                     message=MessageView.model_validate(message),
                     run=ModelRunView.model_validate(run),
                 ),
-                request=GenerationRequest(model=model, system_prompt=body.system_prompt, messages=inputs),
+                request=GenerationRequest(
+                    model=model,
+                    system_prompt=body.system_prompt,
+                    messages=inputs,
+                    artifacts=artifacts,
+                    revision=source,
+                    revision_requested=revision_requested,
+                ),
             )
 
         self.active[turn.started.run_id] = turn
@@ -238,7 +409,8 @@ class Conversations:
                     assert turn.result is not None
                     content = turn.result.text
                     if not content and turn.artifact is not None:
-                        content = f"Created {turn.artifact.title}."
+                        action = "Revised" if isinstance(turn.artifact, HtmlRevisionInput) else "Created"
+                        content = f"{action} {turn.artifact.title}."
                     assert content is not None
                     message = Message(
                         conversation_id=started.conversation_id,
@@ -250,19 +422,9 @@ class Conversations:
                     run.assistant_message_id = message.id
                     reply = MessageView.model_validate(message)
                     if turn.artifact is not None:
-                        artifact = Artifact(conversation_id=started.conversation_id)
-                        session.add(artifact)
-                        await session.flush()
-                        version = ArtifactVersion(
-                            artifact_id=artifact.id,
-                            message_id=message.id,
-                            version=1,
-                            title=turn.artifact.title,
-                            html=turn.artifact.html,
-                        )
-                        session.add(version)
-                        await session.flush()
-                        reply.artifacts.append(ArtifactVersionView.model_validate(version))
+                        reply.artifacts.append(await save_artifact_version(
+                            session, started.conversation_id, message.id, turn.artifact, turn.request.revision,
+                        ))
                 run.status = outcome
                 run.tool_error = turn.tool_error if outcome == "failed" else None
                 run.resolved_model = turn.resolved_model
@@ -310,18 +472,9 @@ class Conversations:
                     else:
                         turn.result = event
                         turn.resolved_model = event.resolved_model or turn.resolved_model
-                        if event.tool_failed:
-                            turn.tool_error = ARTIFACT_ERROR
-                        elif event.tool_calls:
-                            try:
-                                call, = event.tool_calls
-                                if call.name != HTML_TOOL_NAME:
-                                    raise ValueError("Unexpected tool.")
-                                turn.artifact = HtmlArtifactInput.model_validate_json(call.arguments)
-                            except ValueError:
-                                logger.warning("Model run %s invalid HTML tool call", started.run_id)
-                                turn.tool_error = ARTIFACT_ERROR
-                        if turn.tool_error is None and (event.text or turn.artifact is not None):
+                        accept_artifact_result(turn, event)
+                        assert turn.result is not None
+                        if turn.tool_error is None and (turn.result.text or turn.artifact is not None):
                             outcome = "completed"
                         else:
                             outcome = "failed"
@@ -340,10 +493,10 @@ class Conversations:
         with CancelScope(shield=True):
             try:
                 finished = await self.finish(turn, outcome)
-            except SQLAlchemyError as exc:
+            except (SQLAlchemyError, RevisionConflict) as exc:
                 if outcome != "completed" or turn.artifact is None:
                     raise
                 logger.warning("Model run %s artifact save error (%s)", started.run_id, type(exc).__name__)
-                turn.tool_error = ARTIFACT_ERROR
+                turn.tool_error = REVISION_ERROR if isinstance(turn.artifact, HtmlRevisionInput) else ARTIFACT_ERROR
                 finished = await self.finish(turn, "failed")
         yield finished

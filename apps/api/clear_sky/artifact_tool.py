@@ -1,8 +1,13 @@
+import re
+from dataclasses import dataclass
 from typing import Annotated
+from unicodedata import normalize
+from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, StringConstraints, field_validator
 
 HTML_TOOL_NAME = "create_html_artifact"
+REVISE_TOOL_NAME = "revise_html_artifact"
 MAX_HTML_BYTES = 256_000
 
 
@@ -20,38 +25,97 @@ class HtmlArtifactInput(BaseModel):
         return value
 
 
-DEMO_PROMPT = "Create an interactive sales dashboard"
-DEMO_ARTIFACT = HtmlArtifactInput(
-    title="Sales dashboard",
-    html="""<!doctype html>
-<html lang="en">
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Sales dashboard</title>
-<style>
-  body { margin: 1.5rem; background: #f7faf7; color: #22372c; font: 1rem system-ui; }
-  h1 { font-size: 1.4rem; }
-  select { font: inherit; padding: .3rem; }
-  table { margin-top: 1rem; width: 100%; border-collapse: collapse; text-align: left; }
-  th, td { border-bottom: 1px solid #d7e3dc; padding: .5rem; }
-</style>
-<h1>Sales dashboard</h1>
-<label for="region">Region</label>
-<select id="region"><option>All</option><option>North</option><option>South</option></select>
-<table>
-  <thead><tr><th>Store</th><th>Region</th><th>Sales</th></tr></thead>
-  <tbody>
-    <tr data-region="North"><td>Harbor Store</td><td>North</td><td>240</td></tr>
-    <tr data-region="South"><td>Valley Store</td><td>South</td><td>180</td></tr>
-  </tbody>
-</table>
-<script>
-  const region = document.querySelector("#region");
-  region.addEventListener("change", () => {
-    for (const row of document.querySelectorAll("tbody tr")) {
-      row.hidden = region.value !== "All" && row.dataset.region !== region.value;
-    }
-  });
-</script>
-</html>""",
+
+class HtmlRevisionInput(HtmlArtifactInput):
+    artifact_id: UUID
+
+
+@dataclass(frozen=True)
+class ArtifactReference:
+    artifact_id: UUID
+    version_id: UUID
+    version: int
+    title: str
+
+
+@dataclass(frozen=True)
+class RevisionSource:
+    artifact: ArtifactReference
+    html: str
+
+
+EDIT_VERBS = frozenset({
+    "add", "adjust", "change", "edit", "filter", "fix", "modify", "move",
+    "remove", "rename", "replace", "revise", "sort", "update",
+})
+POLITE_PREFIXES = ("could you ", "would you ", "can you ", "please ")
+NEW_ARTIFACT = re.compile(
+    r"^(?:a new|an additional|another) (?:artifact|calculator|dashboard|page|preview|web page|website)\b"
 )
+EDIT_CONTEXT = re.compile(
+    r"\b(?:artifact|browser|button|calculator|chart|color|column|dashboard|filter|font|html|"
+    r"label|layout|page|preview|row|stylesheet|table|theme|title)\b"
+)
+
+
+def normalized_words(value: str) -> str:
+    return " ".join(re.findall(r"\w+", normalize("NFKC", value).casefold()))
+
+
+def is_revision_request(message: str, *, named_target: bool = False) -> bool:
+    content = normalized_words(message)
+    while prefix := next((item for item in POLITE_PREFIXES if content.startswith(item)), None):
+        content = content.removeprefix(prefix)
+    verb, _, rest = content.partition(" ")
+    if verb == "add" and (NEW_ARTIFACT.match(rest) or rest.partition(" ")[0].isdigit()):
+        return False
+    if verb == "make" and rest.startswith(("it ", "this ", "that ")):
+        return True
+    return (verb in EDIT_VERBS or verb == "make") and (
+        named_target or EDIT_CONTEXT.search(rest) is not None
+    )
+
+
+def exact_title_matches(
+    content: str, titles: list[tuple[ArtifactReference, str]]
+) -> set[ArtifactReference]:
+    spans = [
+        (match.start(), match.end(), artifact)
+        for artifact, title in titles if title
+        for match in re.finditer(rf"(?<!\S){re.escape(title)}(?!\S)", content)
+    ]
+    matched: set[ArtifactReference] = set()
+    covered_start = covered_end = -1
+    for start, end, artifact in sorted(spans, key=lambda span: (span[0], -span[1])):
+        if end > covered_end:
+            covered_start, covered_end = start, end
+        # A title inside a longer match is part of that one mention.
+        if start == covered_start and end == covered_end:
+            matched.add(artifact)
+    return matched
+
+
+def named_revision_target(
+    message: str, artifacts: tuple[ArtifactReference, ...], *, clarification: bool = False
+) -> ArtifactReference | None:
+    content = normalized_words(message)
+    if clarification:
+        content = content.removeprefix("the ").removesuffix(" please")
+
+    titles = [(artifact, normalized_words(artifact.title)) for artifact in artifacts]
+    exact = (
+        {artifact for artifact, title in titles if title and title == content}
+        if clarification
+        else exact_title_matches(content, titles)
+    )
+    if exact:
+        return next(iter(exact)) if len(exact) == 1 else None
+
+    aliases = []
+    for artifact, title in titles:
+        if not title:
+            continue
+        last_word = title.split()[-1]
+        if content == last_word or (not clarification and f" the {last_word} " in f" {content} "):
+            aliases.append(artifact)
+    return aliases[0] if len(aliases) == 1 else None

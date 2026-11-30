@@ -1,4 +1,6 @@
-import { expect, test } from "@playwright/test";
+import { expect, test, type Page } from "@playwright/test";
+
+import type { ArtifactVersion } from "../src/conversation";
 
 test("creates, filters, and reopens an interactive HTML artifact", async ({ page }) => {
   await page.goto("/");
@@ -123,4 +125,160 @@ test("loads libraries from default and configured hosts inside the sandbox", asy
   expect(loaded).toEqual(expect.arrayContaining([defaultScript, extraScript, extraStyle]));
   expect(loaded).not.toContain(unlistedScript);
   expect(loaded).not.toContain(liveData);
+});
+
+async function sendPrompt(page: Page, prompt: string) {
+  const message = page.getByRole("textbox", { name: "Message" });
+  await message.fill(prompt);
+  await page.getByRole("button", { name: "Send" }).click();
+  await expect(message).toBeEnabled();
+}
+
+async function savedArtifacts(page: Page): Promise<ArtifactVersion[]> {
+  const id = new URL(page.url()).searchParams.get("conversation");
+  const response = await page.request.get(`/api/conversations/${id}`);
+  await expect(response).toBeOK();
+  const saved = await response.json() as { messages: { artifacts: ArtifactVersion[] }[] };
+  return saved.messages.flatMap((message) => message.artifacts);
+}
+
+test("revises the named dashboard and keeps the original versions after reload", async ({ page }) => {
+  await page.goto("/");
+  for (const prompt of [
+    "Create an interactive sales dashboard",
+    "Create an interactive calculator",
+    "Add a date filter to the dashboard",
+  ]) {
+    await sendPrompt(page, prompt);
+  }
+
+  const dashboardV2 = page.getByRole("region", { name: "Sales dashboard version 2" });
+  const dashboardV1 = page.getByRole("region", { name: "Sales dashboard version 1" });
+  const calculatorV1 = page.getByRole("region", { name: "Calculator version 1" });
+  await expect(page.getByRole("region", { name: "Calculator version 2" })).toHaveCount(0);
+  await page.reload();
+
+  await dashboardV1.getByRole("button", { name: "Open Sales dashboard preview" }).click();
+  const original = dashboardV1.frameLocator("iframe");
+  await expect(original.getByRole("row", { name: /Harbor Store/ })).toBeVisible();
+  await expect(original.getByLabel("Date")).toHaveCount(0);
+  await dashboardV1.getByRole("button", { name: "Close Sales dashboard preview" }).click();
+
+  await calculatorV1.getByRole("button", { name: "Open Calculator preview" }).click();
+  const calculator = calculatorV1.frameLocator("iframe");
+  await calculator.getByLabel("First number").fill("3");
+  await calculator.getByLabel("Second number").fill("4");
+  await calculator.getByRole("button", { name: "Add" }).click();
+  await expect(calculator.getByText("Sum: 7", { exact: true })).toBeVisible();
+  await calculatorV1.getByRole("button", { name: "Close Calculator preview" }).click();
+
+  await dashboardV2.getByRole("button", { name: "Open Sales dashboard preview" }).click();
+  const revised = dashboardV2.frameLocator("iframe");
+  await revised.getByLabel("Date").selectOption("2026-11-30");
+  await expect(revised.getByRole("row", { name: /Harbor Store/ })).toBeHidden();
+  await expect(revised.getByRole("row", { name: /Valley Store/ })).toBeVisible();
+
+  const [initial, second, revision] = await savedArtifacts(page);
+  expect(revision.artifact_id).toBe(initial.artifact_id);
+  expect(revision.id).not.toBe(initial.id);
+  expect(revision.version).toBe(2);
+  expect(second.artifact_id).not.toBe(initial.artifact_id);
+  expect(second.version).toBe(1);
+});
+
+test("asks which artifact to revise before saving and accepts an explicit selection", async ({ page }) => {
+  await page.goto("/");
+  await sendPrompt(page, "Create an interactive sales dashboard");
+  await sendPrompt(page, "Create an interactive calculator");
+  const original = await savedArtifacts(page);
+
+  await sendPrompt(page, "Add a date filter");
+  await expect(page.getByText("Which artifact should I revise?", { exact: false })).toBeVisible();
+  expect(await savedArtifacts(page)).toEqual(original);
+
+  await page.getByRole("button", { name: "Revise Sales dashboard", exact: true }).click();
+  await expect(page.getByText("Revising Sales dashboard", { exact: true })).toBeVisible();
+  await sendPrompt(page, "Add the date filter");
+  await expect(page.getByRole("region", { name: "Sales dashboard version 2" })).toBeVisible();
+  const saved = await savedArtifacts(page);
+  expect(saved.slice(0, 2)).toEqual(original);
+  expect(saved[2]).toMatchObject({ artifact_id: original[0].artifact_id, version: 2 });
+});
+
+test("keeps earlier versions on failure and rejects targets from another conversation", async ({ page }) => {
+  await page.goto("/");
+  await sendPrompt(page, "Create an interactive sales dashboard");
+  const original = await savedArtifacts(page);
+  const sourceUrl = page.url();
+
+  await page.getByRole("combobox", { name: "Model" }).selectOption("test-revision-failure");
+  await sendPrompt(page, "Add a date filter to the dashboard");
+  const error = page.getByRole("alert").filter({ hasText: "Could not revise the HTML artifact." });
+  await expect(error).toBeVisible();
+  expect(await savedArtifacts(page)).toEqual(original);
+
+  await page.getByRole("link", { name: "New conversation" }).click();
+  await sendPrompt(page, "Start a separate conversation");
+  const other = new URL(page.url()).searchParams.get("conversation");
+  const rejected = await page.request.post("/api/conversations/stream", {
+    data: {
+      conversation_id: other,
+      content: "Edit the other dashboard",
+      revision_artifact_id: original[0].artifact_id,
+    },
+  });
+  expect(rejected.status()).toBe(404);
+  await page.getByRole("combobox", { name: "Model" }).selectOption("test-foreign-revision");
+  await sendPrompt(page, original[0].artifact_id);
+  await expect(error).toBeVisible();
+  expect(await savedArtifacts(page)).toEqual([]);
+
+  await page.goto(sourceUrl);
+  await expect(error).toBeVisible();
+  expect(await savedArtifacts(page)).toEqual(original);
+  await page.getByRole("button", { name: "Open Sales dashboard preview" }).click();
+  await expect(page.frameLocator("iframe").getByRole("heading", { name: "Sales dashboard" })).toBeVisible();
+});
+
+test("gates mistaken creation calls on edit requests and remembers clarification after reload", async ({ page }) => {
+  await page.goto("/");
+  await sendPrompt(page, "Create an interactive sales dashboard");
+  await sendPrompt(page, "Create an interactive calculator");
+  const original = await savedArtifacts(page);
+  const model = page.getByRole("combobox", { name: "Model" });
+
+  await sendPrompt(page, "What does the Sales dashboard show?");
+  const id = new URL(page.url()).searchParams.get("conversation");
+  const response = await page.request.get(`/api/conversations/${id}`);
+  await expect(response).toBeOK();
+  const saved = await response.json();
+  expect(saved.model_runs.at(-1).settings).not.toHaveProperty("revision_source_version_id");
+
+  await model.selectOption("test-ordinary-answer");
+  await sendPrompt(page, "Sort the numbers 3, 1, and 2");
+  await expect(page.getByText("1, 2, 3", { exact: true })).toBeVisible();
+  expect(await savedArtifacts(page)).toEqual(original);
+
+  await model.selectOption("test-wrong-create");
+  await sendPrompt(page, "Add a date filter to the dashboard");
+  await expect(page.getByRole("alert").filter({ hasText: "Could not revise the HTML artifact." })).toBeVisible();
+  expect(await savedArtifacts(page)).toEqual(original);
+
+  await sendPrompt(page, "Add a date filter");
+  await expect(page.getByText("Which artifact should I revise?", { exact: false })).toBeVisible();
+  expect(await savedArtifacts(page)).toEqual(original);
+  await page.reload();
+
+  await model.selectOption("deterministic");
+  await sendPrompt(page, "The dashboard");
+  const revised = await savedArtifacts(page);
+  expect(revised.slice(0, 2)).toEqual(original);
+  expect(revised[2]).toMatchObject({ artifact_id: original[0].artifact_id, version: 2 });
+
+  await model.selectOption("test-wrong-create");
+  await sendPrompt(page, "Create a new artifact inspired by the Sales dashboard");
+  const created = await savedArtifacts(page);
+  expect(created.slice(0, 3)).toEqual(revised);
+  expect(created[3].artifact_id).not.toBe(original[0].artifact_id);
+  expect(created[3].version).toBe(1);
 });

@@ -59,6 +59,7 @@ interface SendMessage {
   content: string;
   model: string;
   system_prompt: string | null;
+  revision_artifact_id?: string;
 }
 
 type ReplyEvent =

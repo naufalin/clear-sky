@@ -62,6 +62,14 @@ export CLEAR_SKY_PREVIEW_EXTRA_LIBRARY_HOSTS='assets.example.com,static.example.
 
 Replace the example names with your library hosts. The app uses the same list in the preview policy and the OpenAI artifact tool instructions. Ask the agent to embed any data the page needs.
 
+### Revise an artifact
+
+Name the artifact in a follow-up or select **Revise** on its card. The agent uses the latest saved version as the source. The reply links to the new version. Open earlier versions from the messages that produced them. In OpenAI mode, an edit sends the selected version's HTML as context.
+
+If a revision request could refer to several artifacts, the agent asks which one to change. Give its title or select **Revise** on the intended card.
+
+With the deterministic provider, create the sales dashboard and send **Create an interactive calculator** in the same conversation. Send **Add a date filter to the dashboard**. Open version 2 and use the **Date** filter. The calculator and the original dashboard stay available.
+
 ## Run the checks
 
 From the repo root, run the Python type check and the OpenAI adapter tests.
@@ -83,13 +91,13 @@ npm run build
 TEST_DATABASE_URL='postgresql+psycopg://127.0.0.1/clear_sky_test' npm test
 ```
 
-Playwright applies the migration and starts the API and web app on local ports 8011 and 5174. Chromium checks conversations, model runs, and interactive HTML previews against the test database.
+Playwright applies the migration and starts the API and web app on local ports 8011 and 5174. Chromium checks conversations, model runs, preview isolation, and artifact revisions against the test database.
 
 ## Conversation API
 
 `GET /api/models` returns the active provider and its selectable model IDs.
 
-`POST /api/conversations/stream` accepts `content`, an optional `conversation_id`, a model ID, and a system prompt. Omit the conversation ID to start a conversation. Omit the model ID to use the first configured model.
+`POST /api/conversations/stream` accepts `content`, an optional `conversation_id`, a model ID, and a system prompt. Omit the conversation ID to start a conversation. Omit the model ID to use the first configured model. Set `revision_artifact_id` to select an artifact in that conversation.
 
 The server sends JSON in Server-Sent Events. Each event includes a model run ID. The `start` event includes the conversation ID, saved user message, and initial run details. The `delta` event contains new reply text. Terminal events include the saved run details and, on completion, the saved reply.
 

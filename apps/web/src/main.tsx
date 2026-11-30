@@ -3,7 +3,7 @@ import { createRoot } from "react-dom/client";
 
 import {
   loadConversation, loadModels, stopRun, streamReply,
-  type Message, type ModelCatalog, type ModelRun,
+  type ArtifactVersion, type Message, type ModelCatalog, type ModelRun,
 } from "./conversation";
 import { ArtifactPreview } from "./ArtifactPreview";
 import { ModelRunDetails } from "./ModelRunDetails";
@@ -20,6 +20,7 @@ function App() {
   const [model, setModel] = useState("");
   const [systemPrompt, setSystemPrompt] = useState("");
   const [draft, setDraft] = useState("");
+  const [revision, setRevision] = useState<ArtifactVersion | null>(null);
   const [reply, setReply] = useState("");
   const [loading, setLoading] = useState(true);
   const [unavailable, setUnavailable] = useState(false);
@@ -28,6 +29,7 @@ function App() {
   const [stopping, setStopping] = useState(false);
   const [error, setError] = useState("");
   const transcript = useRef<HTMLDivElement>(null);
+  const composer = useRef<HTMLTextAreaElement>(null);
   const followLatest = useRef(true);
   const waitingForRun = !sending && runs.some((run) => run.status === "running");
 
@@ -99,9 +101,11 @@ function App() {
         content,
         model,
         system_prompt: systemPrompt || null,
+        revision_artifact_id: revision?.artifact_id,
       })) {
         if (update.type === "start") {
           runId = update.run_id;
+          setRevision(null);
           savedId = update.conversation_id;
           setActiveRunId(runId);
           setConversationId(savedId);
@@ -195,7 +199,16 @@ function App() {
                   <p>{message.content}</p>
                 </article>
                 {conversationId && message.artifacts.map((artifact) => (
-                  <ArtifactPreview key={artifact.id} conversationId={conversationId} artifact={artifact} />
+                  <ArtifactPreview
+                    key={artifact.id}
+                    conversationId={conversationId}
+                    artifact={artifact}
+                    disabled={cannotSend}
+                    onRevise={() => {
+                      setRevision(artifact);
+                      composer.current?.focus();
+                    }}
+                  />
                 ))}
                 {runsByMessage.get(message.id)?.map((run) => (
                   <Fragment key={run.id}>
@@ -240,10 +253,17 @@ function App() {
               </details>
             </div>
           )}
+          {revision && (
+            <div className="revision-target">
+              <span>Revising {revision.title}</span>
+              <button type="button" onClick={() => setRevision(null)}>Clear</button>
+            </div>
+          )}
           <label htmlFor="message">Message</label>
           <div className="composer-row">
             <textarea
               id="message"
+              ref={composer}
               rows={2}
               value={draft}
               onChange={(event) => setDraft(event.target.value)}

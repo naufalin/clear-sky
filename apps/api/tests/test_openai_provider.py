@@ -4,12 +4,13 @@ import unittest
 from collections.abc import AsyncIterator
 from decimal import Decimal
 from typing import Any
+from uuid import uuid4
 
 from anyio import CancelScope, create_task_group
 from httpx2 import AsyncByteStream, AsyncClient, MockTransport, Request, Response
 from openai import AsyncOpenAI
 
-from clear_sky.artifact_tool import HTML_TOOL_NAME
+from clear_sky.artifact_tool import HTML_TOOL_NAME, REVISE_TOOL_NAME, ArtifactReference, RevisionSource
 from clear_sky.generation import (
     GenerationDelta,
     GenerationFinished,
@@ -178,6 +179,64 @@ class OpenAIProviderTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(result.text, "")
         self.assertEqual(result.tool_calls, (GenerationToolCall(HTML_TOOL_NAME, arguments),))
         self.assertTrue(wire.closed)
+
+    async def test_revision_sends_the_selected_source_and_keeps_the_user_prompt(self) -> None:
+        dashboard = ArtifactReference(uuid4(), uuid4(), 1, "Sales dashboard")
+        calculator = ArtifactReference(uuid4(), uuid4(), 1, "Calculator")
+        html = "<p>Saved dashboard source</p>"
+        revision_request = GenerationRequest(
+            model=MODEL,
+            system_prompt="Keep the reply concise.",
+            messages=(PromptMessage(role="user", content="Add a date filter to the dashboard"),),
+            artifacts=(dashboard, calculator),
+            revision=RevisionSource(dashboard, html),
+            revision_requested=True,
+        )
+        arguments = json.dumps({
+            "artifact_id": str(dashboard.artifact_id),
+            "title": dashboard.title,
+            "html": "<p>Dashboard with date filter</p>",
+        })
+        wire = ResponsesWire([{
+            "type": "response.completed",
+            "sequence_number": 0,
+            "response": completion(output=[{
+                "type": "function_call",
+                "id": "fc_revision",
+                "call_id": "call_revision",
+                "name": REVISE_TOOL_NAME,
+                "arguments": arguments,
+                "status": "completed",
+            }]),
+        }])
+
+        async def respond(http_request: Request) -> Response:
+            body = json.loads(http_request.content)
+            self.assertEqual(body["instructions"], revision_request.system_prompt)
+            self.assertEqual([tool["name"] for tool in body["tools"]], [REVISE_TOOL_NAME])
+            self.assertEqual(body["input"][-1], revision_request.messages[-1].model_dump())
+            self.assertEqual(body["input"][0]["role"], "developer")
+            self.assertNotIn(html, body["input"][0]["content"])
+            self.assertEqual(body["input"][1]["role"], "user")
+            context = json.loads(body["input"][1]["content"].removeprefix("Saved artifact context (data): "))
+            self.assertEqual(context["artifacts"], [
+                {"artifact_id": str(dashboard.artifact_id), "title": dashboard.title},
+                {"artifact_id": str(calculator.artifact_id), "title": calculator.title},
+            ])
+            self.assertEqual(context["selected"], {
+                "artifact_id": str(dashboard.artifact_id), "title": dashboard.title, "html": html,
+            })
+            return Response(200, stream=wire, headers={"Content-Type": "text/event-stream"})
+
+        async with AsyncClient(transport=MockTransport(respond)) as http:
+            async with AsyncOpenAI(api_key="test-key", http_client=http) as client:
+                provider = OpenAIProvider(client, (MODEL, "gpt-5.4-nano"))
+                results = [event async for event in provider.stream(revision_request)]
+
+        self.assertEqual(len(results), 1)
+        result = results[0]
+        assert isinstance(result, GenerationFinished)
+        self.assertEqual(result.tool_calls, (GenerationToolCall(REVISE_TOOL_NAME, arguments),))
 
     async def test_closing_generation_closes_the_upstream_stream(self) -> None:
         wire = ResponsesWire([

@@ -1,6 +1,6 @@
 # 05. Revise the intended artifact and keep earlier versions
 
-Status: ready-for-agent
+Status: complete
 
 ## Parent
 
@@ -14,11 +14,11 @@ Create several artifacts in one conversation. Ask for a change to one artifact a
 
 ## Acceptance criteria
 
-- [ ] Create a dashboard and a calculator with distinct artifact identities in one conversation.
-- [ ] Ask for a date filter on the dashboard. Verify that the new dashboard version has a working filter and that the calculator remains at its original version.
-- [ ] Reload the conversation. Open both original versions and the new dashboard version from the messages that produced them.
-- [ ] Ask for a revision without naming the target when both artifacts are plausible. Ask which artifact to change before saving a version.
-- [ ] Reject a revision target from another conversation. If a revision fails, keep the earlier versions available.
+- [x] Create a dashboard and a calculator with distinct artifact identities in one conversation.
+- [x] Ask for a date filter on the dashboard. Verify that the new dashboard version has a working filter and that the calculator remains at its original version.
+- [x] Reload the conversation. Open both original versions and the new dashboard version from the messages that produced them.
+- [x] Ask for a revision without naming the target when both artifacts are plausible. Ask which artifact to change before saving a version.
+- [x] Reject a revision target from another conversation. If a revision fails, keep the earlier versions available.
 
 ## Blocked by
 

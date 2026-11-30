@@ -7,7 +7,20 @@ from typing import Literal, Protocol
 
 from pydantic import BaseModel, ConfigDict
 
-from clear_sky.artifact_tool import DEMO_ARTIFACT, DEMO_PROMPT, HTML_TOOL_NAME
+from clear_sky.artifact_tool import (
+    HTML_TOOL_NAME,
+    REVISE_TOOL_NAME,
+    ArtifactReference,
+    HtmlRevisionInput,
+    RevisionSource,
+)
+from clear_sky.demo_artifacts import (
+    DATE_FILTER,
+    DEMO_ARTIFACT,
+    DEMO_CALCULATOR,
+    DEMO_CALCULATOR_PROMPT,
+    DEMO_PROMPT,
+)
 
 Role = Literal["user", "assistant"]
 GenerationSettings = dict[str, bool | int | str]
@@ -39,6 +52,9 @@ class GenerationRequest:
     model: str
     system_prompt: str | None
     messages: tuple[PromptMessage, ...]
+    artifacts: tuple[ArtifactReference, ...] = ()
+    revision: RevisionSource | None = None
+    revision_requested: bool = False
 
 
 @dataclass(frozen=True)
@@ -80,6 +96,37 @@ class GenerationProvider(Protocol):
     async def close(self) -> None: ...
 
 
+def demo_artifact_call(request: GenerationRequest) -> GenerationToolCall | None:
+    prompt = request.messages[-1].content.casefold()
+    if prompt == DEMO_PROMPT.casefold():
+        return GenerationToolCall(HTML_TOOL_NAME, DEMO_ARTIFACT.model_dump_json())
+    if prompt == DEMO_CALCULATOR_PROMPT.casefold():
+        return GenerationToolCall(HTML_TOOL_NAME, DEMO_CALCULATOR.model_dump_json())
+
+    if not request.revision_requested:
+        return None
+
+    previous_request = next(
+        (message.content.casefold() for message in reversed(request.messages[:-1]) if message.role == "user"),
+        "",
+    )
+    if "date filter" not in prompt and not (
+        request.revision is not None and "date filter" in previous_request
+    ):
+        return None
+    dashboard = next((artifact for artifact in request.artifacts if artifact.title == DEMO_ARTIFACT.title), None)
+    if dashboard is None:
+        return None
+    source = request.revision
+    html = source.html if source is not None and source.artifact == dashboard else DEMO_ARTIFACT.html
+    revision = HtmlRevisionInput(
+        artifact_id=dashboard.artifact_id,
+        title=dashboard.title,
+        html=html.replace("<!-- date-filter -->", DATE_FILTER),
+    )
+    return GenerationToolCall(REVISE_TOOL_NAME, revision.model_dump_json())
+
+
 class DeterministicProvider:
     name = "Deterministic provider"
     models: tuple[str, ...] = ("deterministic", "deterministic-alt")
@@ -90,11 +137,8 @@ class DeterministicProvider:
 
     async def stream(self, request: GenerationRequest) -> AsyncGenerator[GenerationEvent, None]:
         messages = request.messages
-        if messages[-1].content.casefold() == DEMO_PROMPT.casefold():
-            yield GenerationFinished(
-                text=None,
-                tool_calls=(GenerationToolCall(HTML_TOOL_NAME, DEMO_ARTIFACT.model_dump_json()),),
-            )
+        if (tool_call := demo_artifact_call(request)) is not None:
+            yield GenerationFinished(text=None, tool_calls=(tool_call,))
             return
         previous_user = next(
             (message for message in reversed(messages[:-1]) if message.role == "user"), None

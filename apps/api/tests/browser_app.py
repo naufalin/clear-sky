@@ -1,8 +1,9 @@
 import asyncio
+import json
 from collections.abc import AsyncGenerator
 from decimal import Decimal
 
-from clear_sky.artifact_tool import HTML_TOOL_NAME, HtmlArtifactInput
+from clear_sky.artifact_tool import HTML_TOOL_NAME, REVISE_TOOL_NAME, HtmlArtifactInput
 from clear_sky.generation import (
     DeterministicProvider,
     GenerationDelta,
@@ -81,7 +82,8 @@ class BrowserProvider(DeterministicProvider):
     models = (
         *DeterministicProvider.models, "test-failure", "test-interruption",
         "test-stall", "test-closure", "test-priced", "test-artifact-failure", "test-isolation",
-        "test-libraries",
+        "test-libraries", "test-revision-failure", "test-foreign-revision", "test-wrong-create",
+        "test-ordinary-answer",
     )
 
     def __init__(self) -> None:
@@ -93,6 +95,35 @@ class BrowserProvider(DeterministicProvider):
                 yield GenerationFinished(
                     text=None,
                     tool_calls=(GenerationToolCall(HTML_TOOL_NAME, LIBRARY_ARTIFACT.model_dump_json()),),
+                )
+            case "test-ordinary-answer":
+                yield GenerationFinished(text="1, 2, 3")
+            case "test-wrong-create":
+                yield GenerationFinished(
+                    text=None,
+                    tool_calls=(GenerationToolCall(HTML_TOOL_NAME, json.dumps({
+                        "title": "Unexpected artifact",
+                        "html": "<p>A new artifact would be wrong here.</p>",
+                    })),),
+                )
+            case "test-revision-failure":
+                assert request.revision is not None
+                yield GenerationFinished(
+                    text=None,
+                    tool_calls=(GenerationToolCall(REVISE_TOOL_NAME, json.dumps({
+                        "artifact_id": str(request.revision.artifact.artifact_id),
+                        "title": "Sales dashboard",
+                        "html": "",
+                    })),),
+                )
+            case "test-foreign-revision":
+                yield GenerationFinished(
+                    text=None,
+                    tool_calls=(GenerationToolCall(REVISE_TOOL_NAME, json.dumps({
+                        "artifact_id": request.messages[-1].content,
+                        "title": "Foreign artifact",
+                        "html": "<p>Invalid target</p>",
+                    })),),
                 )
             case "test-artifact-failure":
                 yield GenerationFinished(

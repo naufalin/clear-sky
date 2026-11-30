@@ -356,3 +356,35 @@ a {
   color: #8b2929;
   font-size: 0.875rem;
 }
+
+.artifact-actions,
+.revision-target {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.35rem;
+}
+
+.artifact-actions button:disabled {
+  opacity: 0.6;
+  cursor: default;
+}
+
+.revision-target {
+  justify-content: space-between;
+  margin-bottom: 0.5rem;
+  padding: 0.25rem 0.65rem;
+  border: 1px solid var(--line);
+  border-radius: 0.45rem;
+  color: var(--accent);
+  font-size: 0.85rem;
+  overflow-wrap: anywhere;
+}
+
+.revision-target button {
+  min-height: 0;
+  padding: 0.2rem 0.45rem;
+  color: var(--accent);
+  background: transparent;
+  font-size: inherit;
+}

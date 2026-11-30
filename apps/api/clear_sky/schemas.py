@@ -63,6 +63,7 @@ class SendMessage(BaseModel):
     content: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1)]
     model: str | None = None
     system_prompt: str | None = None
+    revision_artifact_id: UUID | None = None
 
 
 class RunStarted(BaseModel):
