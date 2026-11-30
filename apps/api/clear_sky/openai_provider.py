@@ -6,7 +6,7 @@ from openai import AsyncOpenAI
 from openai.types.responses import FunctionToolParam, Response, ResponseInputParam
 
 from clear_sky.artifact_tool import HTML_TOOL_NAME
-
+from clear_sky.config import DEFAULT_PREVIEW_LIBRARY_HOSTS
 from clear_sky.generation import (
     GenerationDelta,
     GenerationEvent,
@@ -20,26 +20,31 @@ from clear_sky.generation import (
 from clear_sky.pricing import estimate_openai_cost
 
 MAX_OUTPUT_TOKENS = 4096
-HTML_TOOL: FunctionToolParam = {
-    "type": "function",
-    "name": HTML_TOOL_NAME,
-    "description": (
-        "Create a saved interactive HTML artifact when the user asks for a web page, dashboard, "
-        "or other interactive preview. Return a self-contained HTML document with embedded data, "
-        "styles, and JavaScript. Use no external libraries or live data. "
-        "The saved artifact completes the request."
-    ),
-    "strict": True,
-    "parameters": {
-        "type": "object",
-        "properties": {
-            "title": {"type": "string", "description": "A short name for the artifact."},
-            "html": {"type": "string", "description": "The complete HTML document."},
+
+
+def html_tool(library_hosts: tuple[str, ...]) -> FunctionToolParam:
+    sources = ", ".join(f"https://{host}" for host in library_hosts)
+    return {
+        "type": "function",
+        "name": HTML_TOOL_NAME,
+        "description": (
+            "Create a saved interactive HTML artifact when the user asks for a web page, dashboard, "
+            "or other interactive preview. Return a complete HTML document with embedded data. "
+            "The preview can load HTTPS scripts and stylesheets from these exact hosts: "
+            f"{sources}. Use those hosts for external libraries and embed all data in the document. "
+            "The saved artifact completes the request."
+        ),
+        "strict": True,
+        "parameters": {
+            "type": "object",
+            "properties": {
+                "title": {"type": "string", "description": "A short name for the artifact."},
+                "html": {"type": "string", "description": "The complete HTML document."},
+            },
+            "required": ["title", "html"],
+            "additionalProperties": False,
         },
-        "required": ["title", "html"],
-        "additionalProperties": False,
-    },
-}
+    }
 
 
 class ShieldedResponseBody(AsyncByteStream):
@@ -106,9 +111,16 @@ class OpenAIProvider:
         "parallel_tool_calls": False,
     }
 
-    def __init__(self, client: AsyncOpenAI, models: tuple[str, ...]) -> None:
+    def __init__(
+        self,
+        client: AsyncOpenAI,
+        models: tuple[str, ...],
+        *,
+        library_hosts: tuple[str, ...] = DEFAULT_PREVIEW_LIBRARY_HOSTS,
+    ) -> None:
         self.client = client
         self.models = models
+        self.artifact_tool = html_tool(library_hosts)
 
     async def close(self) -> None:
         await self.client.close()
@@ -125,7 +137,7 @@ class OpenAIProvider:
             max_output_tokens=MAX_OUTPUT_TOKENS,
             store=False,
             service_tier="default",
-            tools=[HTML_TOOL],
+            tools=[self.artifact_tool],
             parallel_tool_calls=False,
             stream=True,
         )

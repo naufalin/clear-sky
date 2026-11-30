@@ -19,7 +19,7 @@ from clear_sky.generation import (
     PromptMessage,
     TokenUsage,
 )
-from clear_sky.openai_provider import HTML_TOOL, MAX_OUTPUT_TOKENS, OpenAIProvider
+from clear_sky.openai_provider import MAX_OUTPUT_TOKENS, OpenAIProvider, html_tool
 from clear_sky.pricing import STANDARD_RATES_DATE, STANDARD_RATES_SOURCE, estimate_openai_cost
 
 MODEL = "gpt-5.4-mini"
@@ -94,6 +94,7 @@ request = GenerationRequest(
 
 class OpenAIProviderTests(unittest.IsolatedAsyncioTestCase):
     async def test_sends_settings_and_normalizes_the_completed_stream(self) -> None:
+        hosts = ("cdn.jsdelivr.net", "library-assets.example.test")
         wire = ResponsesWire([
             {"type": "response.created", "sequence_number": 0, "response": completion(status="in_progress")},
             {
@@ -110,14 +111,19 @@ class OpenAIProviderTests(unittest.IsolatedAsyncioTestCase):
         async def respond(http_request: Request) -> Response:
             self.assertEqual(http_request.url.path, "/v1/responses")
             self.assertEqual(http_request.headers["Authorization"], "Bearer test-key")
-            self.assertEqual(json.loads(http_request.content), {
+            body = json.loads(http_request.content)
+            description = body["tools"][0]["description"]
+            self.assertIn("https://cdn.jsdelivr.net", description)
+            self.assertIn("https://library-assets.example.test", description)
+            self.assertIn("embed all data", description)
+            self.assertEqual(body, {
                 "model": MODEL,
                 "instructions": request.system_prompt,
                 "input": [message.model_dump() for message in request.messages],
                 "max_output_tokens": MAX_OUTPUT_TOKENS,
                 "store": False,
                 "service_tier": "default",
-                "tools": [HTML_TOOL],
+                "tools": [html_tool(hosts)],
                 "parallel_tool_calls": False,
                 "stream": True,
             })
@@ -125,7 +131,7 @@ class OpenAIProviderTests(unittest.IsolatedAsyncioTestCase):
 
         async with AsyncClient(transport=MockTransport(respond)) as http:
             async with AsyncOpenAI(api_key="test-key", http_client=http) as client:
-                provider = OpenAIProvider(client, (MODEL, "gpt-5.4-nano"))
+                provider = OpenAIProvider(client, (MODEL, "gpt-5.4-nano"), library_hosts=hosts)
                 events = [event async for event in provider.stream(request)]
 
         self.assertEqual(events[:2], [GenerationStarted(SNAPSHOT), GenerationDelta("Partial reply")])

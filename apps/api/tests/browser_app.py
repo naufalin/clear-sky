@@ -43,10 +43,45 @@ ISOLATION_ARTIFACT = HtmlArtifactInput(
 )
 
 
+LIBRARY_ARTIFACT = HtmlArtifactInput(
+    title="Hosted libraries",
+    html="""<!doctype html>
+<meta charset="utf-8">
+<title>Hosted libraries</title>
+<link rel="stylesheet" href="https://library-assets.example.test/fixture.css">
+<input type="date" aria-label="Date" value="2026-11-30">
+<button type="button">Format date</button>
+<p id="result"></p><p id="scope"></p><p id="requests"></p>
+<script src="https://cdn.jsdelivr.net/npm/dayjs@1.11.13/dayjs.min.js"></script>
+<script src="https://library-assets.example.test/formatter.js"></script>
+<script src="https://unlisted.library-assets.example.test/formatter.js"></script>
+<script>
+  const result = document.querySelector("#result");
+  document.querySelector("button").addEventListener("click", () => {
+    const date = document.querySelector("input").value;
+    result.textContent = formatLabel(dayjs(date).format("DD MMM YYYY"));
+  });
+  try {
+    parent.document.querySelector("[role=log]");
+    document.querySelector("#scope").textContent = "Unexpected conversation access";
+  } catch {
+    document.querySelector("#scope").textContent = "Conversation blocked";
+  }
+  document.querySelector("#result").textContent =
+    globalThis.unlistedLoaded ? "Unexpected script loaded" : "Unlisted script blocked";
+  fetch("https://cdn.jsdelivr.net/npm/dayjs@1.11.13/package.json").then(
+    () => document.querySelector("#requests").textContent = "Unexpected data access",
+    () => document.querySelector("#requests").textContent = "Live data blocked",
+  );
+</script>""",
+)
+
+
 class BrowserProvider(DeterministicProvider):
     models = (
         *DeterministicProvider.models, "test-failure", "test-interruption",
         "test-stall", "test-closure", "test-priced", "test-artifact-failure", "test-isolation",
+        "test-libraries",
     )
 
     def __init__(self) -> None:
@@ -54,6 +89,11 @@ class BrowserProvider(DeterministicProvider):
 
     async def stream(self, request: GenerationRequest) -> AsyncGenerator[GenerationEvent, None]:
         match request.model:
+            case "test-libraries":
+                yield GenerationFinished(
+                    text=None,
+                    tool_calls=(GenerationToolCall(HTML_TOOL_NAME, LIBRARY_ARTIFACT.model_dump_json()),),
+                )
             case "test-artifact-failure":
                 yield GenerationFinished(
                     text=None, tool_calls=(GenerationToolCall(HTML_TOOL_NAME, '{"title":"Invalid"}'),)

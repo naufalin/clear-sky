@@ -71,3 +71,56 @@ test("keeps a tool failure visible without an attachment", async ({ page }) => {
   expect(saved.messages).toMatchObject([{ role: "user", artifacts: [] }]);
   expect(saved.model_runs).toMatchObject([{ status: "failed", assistant_message_id: null }]);
 });
+
+test("loads libraries from default and configured hosts inside the sandbox", async ({ page }) => {
+  const defaultScript = "https://cdn.jsdelivr.net/npm/dayjs@1.11.13/dayjs.min.js";
+  const extraScript = "https://library-assets.example.test/formatter.js";
+  const extraStyle = "https://library-assets.example.test/fixture.css";
+  const unlistedScript = "https://unlisted.library-assets.example.test/formatter.js";
+  const liveData = "https://cdn.jsdelivr.net/npm/dayjs@1.11.13/package.json";
+  const assets = new Map([
+    [defaultScript, {
+      contentType: "application/javascript",
+      body: 'globalThis.dayjs = (value) => ({ format: () => value === "2026-11-30" ? "30 Nov 2026" : value });',
+    }],
+    [extraScript, {
+      contentType: "application/javascript",
+      body: 'globalThis.formatLabel = (date) => "Report date " + date;',
+    }],
+    [extraStyle, {
+      contentType: "text/css",
+      body: "#result { color: rgb(20, 40, 60); }",
+    }],
+    [unlistedScript, {
+      contentType: "application/javascript",
+      body: "globalThis.unlistedLoaded = true;",
+    }],
+    [liveData, {
+      contentType: "application/json",
+      body: '{"name":"dayjs"}',
+    }],
+  ]);
+  const loaded: string[] = [];
+  for (const [url, body] of assets) {
+    await page.route(url, async (route) => {
+      loaded.push(url);
+      await route.fulfill({ ...body, headers: { "Access-Control-Allow-Origin": "*" } });
+    });
+  }
+
+  await page.goto("/");
+  await page.getByRole("combobox", { name: "Model" }).selectOption("test-libraries");
+  await page.getByRole("textbox", { name: "Message" }).fill("Create a date formatter using hosted libraries");
+  await page.getByRole("button", { name: "Send" }).click();
+  await page.getByRole("button", { name: "Open Hosted libraries preview" }).click();
+
+  const frame = page.frameLocator('iframe[title="Hosted libraries"]');
+  await expect(frame.getByText("Unlisted script blocked", { exact: true })).toBeVisible();
+  await expect(frame.getByText("Live data blocked", { exact: true })).toBeVisible();
+  await expect(frame.getByText("Conversation blocked", { exact: true })).toBeVisible();
+  await frame.getByRole("button", { name: "Format date" }).click();
+  await expect(frame.getByText("Report date 30 Nov 2026", { exact: true })).toHaveCSS("color", "rgb(20, 40, 60)");
+  expect(loaded).toEqual(expect.arrayContaining([defaultScript, extraScript, extraStyle]));
+  expect(loaded).not.toContain(unlistedScript);
+  expect(loaded).not.toContain(liveData);
+});

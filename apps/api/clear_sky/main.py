@@ -12,28 +12,32 @@ from fastapi.sse import EventSourceResponse
 from openai import AsyncOpenAI
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 
-from clear_sky.config import database_url, openai_models
+from clear_sky.config import database_url, openai_models, preview_library_hosts
 from clear_sky.conversations import ActiveTurn, Conversations
 from clear_sky.generation import DeterministicProvider, GenerationProvider
 from clear_sky.openai_provider import OpenAIProvider
 from clear_sky.schemas import ConversationView, ModelCatalog, ModelRunRecord, ReplyEvent, SendMessage
 
 
-# The response policy also protects the HTML when opened outside the app's iframe.
-PREVIEW_POLICY = "; ".join((
-    "sandbox allow-scripts",
-    "default-src 'none'",
-    "script-src 'unsafe-inline'",
-    "style-src 'unsafe-inline'",
-    "img-src data: blob:",
-    "font-src data:",
-    "base-uri 'none'",
-    "form-action 'none'",
-    "frame-ancestors 'self'",
-))
+def preview_policy(library_hosts: tuple[str, ...]) -> str:
+    sources = " ".join(f"https://{host}" for host in library_hosts)
+    # The response policy also protects direct opens outside the iframe.
+    return "; ".join((
+        "sandbox allow-scripts",
+        "default-src 'none'",
+        f"script-src 'unsafe-inline' {sources}",
+        f"style-src 'unsafe-inline' {sources}",
+        "connect-src 'none'",
+        "worker-src 'none'",
+        "img-src data: blob:",
+        "font-src data:",
+        "base-uri 'none'",
+        "form-action 'none'",
+        "frame-ancestors 'self'",
+    ))
 
 
-def configured_provider() -> GenerationProvider:
+def configured_provider(library_hosts: tuple[str, ...]) -> GenerationProvider:
     name = os.environ.get("CLEAR_SKY_PROVIDER", "deterministic")
     if name == "deterministic":
         return DeterministicProvider()
@@ -45,13 +49,18 @@ def configured_provider() -> GenerationProvider:
     models = openai_models()
     logging.getLogger("openai").setLevel(logging.WARNING)
     return OpenAIProvider(
-        AsyncOpenAI(api_key=key, base_url="https://api.openai.com/v1", max_retries=0), models
+        AsyncOpenAI(api_key=key, base_url="https://api.openai.com/v1", max_retries=0),
+        models,
+        library_hosts=library_hosts,
     )
 
 
-def create_app(provider: GenerationProvider) -> FastAPI:
+def create_app(provider: GenerationProvider | None = None) -> FastAPI:
+    library_hosts = preview_library_hosts()
+    policy = preview_policy(library_hosts)
+    active_provider = configured_provider(library_hosts) if provider is None else provider
     engine = create_async_engine(database_url(), hide_parameters=True)
-    conversations = Conversations(async_sessionmaker(engine, expire_on_commit=False), provider)
+    conversations = Conversations(async_sessionmaker(engine, expire_on_commit=False), active_provider)
 
     @asynccontextmanager
     async def lifespan(_: FastAPI) -> AsyncIterator[None]:
@@ -60,7 +69,7 @@ def create_app(provider: GenerationProvider) -> FastAPI:
             yield
         finally:
             try:
-                await provider.close()
+                await active_provider.close()
             finally:
                 await engine.dispose()
 
@@ -69,7 +78,7 @@ def create_app(provider: GenerationProvider) -> FastAPI:
 
     @app.get("/api/models")
     async def list_models() -> ModelCatalog:
-        return ModelCatalog(provider=provider.name, models=provider.models)
+        return ModelCatalog(provider=active_provider.name, models=active_provider.models)
 
     @app.get("/api/conversations/{conversation_id}")
     async def read_conversation(conversation_id: UUID) -> ConversationView:
@@ -84,7 +93,7 @@ def create_app(provider: GenerationProvider) -> FastAPI:
         return HTMLResponse(
             html,
             headers={
-                "Content-Security-Policy": PREVIEW_POLICY,
+                "Content-Security-Policy": policy,
                 "Cache-Control": "no-store",
                 "Referrer-Policy": "no-referrer",
                 "X-Content-Type-Options": "nosniff",
@@ -118,4 +127,4 @@ def create_app(provider: GenerationProvider) -> FastAPI:
     return app
 
 
-app = create_app(configured_provider())
+app = create_app()

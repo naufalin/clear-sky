@@ -48,7 +48,19 @@ Ask for an interactive page in a conversation. For the deterministic provider, u
 
 In OpenAI mode, the model can select the HTML creation tool and supply a title and document. The tool saves the version and completes the run with a reply that links to it. Clear Sky saves the reply and the artifact version in one database transaction.
 
-The browser opens the HTML in a sandboxed iframe. The preview response also sets a sandbox policy for direct opens. The page can run its own scripts and use embedded data. The preview blocks external scripts and scripted data fetches. [Preview architecture decision](docs/adr/0001-isolate-artifact-previews.md)
+The browser opens the HTML in a sandboxed iframe. The preview response also sets a sandbox policy for direct opens. The page can run scripts and use embedded data. The preview can load HTTPS scripts and stylesheets from approved hosts. The preview blocks data requests made with `fetch`, XMLHttpRequest, and WebSockets. This includes requests to approved library hosts. [Preview architecture decision](docs/adr/0001-isolate-artifact-previews.md)
+
+### Configure library hosts
+
+The preview includes `cdn.jsdelivr.net`, `cdnjs.cloudflare.com`, and `unpkg.com` by default.
+
+To add a host, set `CLEAR_SKY_PREVIEW_EXTRA_LIBRARY_HOSTS` in the API terminal and restart the API. Use a comma-separated list of dotted ASCII hostnames. Enter each host without a scheme, port, path, or wildcard.
+
+```sh
+export CLEAR_SKY_PREVIEW_EXTRA_LIBRARY_HOSTS='assets.example.com,static.example.com'
+```
+
+Replace the example names with your library hosts. The app uses the same list in the preview policy and the OpenAI artifact tool instructions. Ask the agent to embed any data the page needs.
 
 ## Run the checks
 

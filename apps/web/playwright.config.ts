@@ -12,7 +12,11 @@ export default defineConfig({
     {
       command: "uv run --locked alembic upgrade head && uv run --locked uvicorn tests.browser_app:app --host 127.0.0.1 --port 8011",
       cwd: "../api",
-      env: { DATABASE_URL: databaseUrl, CLEAR_SKY_PROVIDER: "deterministic" },
+      env: {
+        DATABASE_URL: databaseUrl,
+        CLEAR_SKY_PROVIDER: "deterministic",
+        CLEAR_SKY_PREVIEW_EXTRA_LIBRARY_HOSTS: "library-assets.example.test",
+      },
       port: 8011,
     },
     {
