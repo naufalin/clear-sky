@@ -1,5 +1,3 @@
-import logging
-import os
 from collections.abc import AsyncIterator
 from contextlib import aclosing, asynccontextmanager
 from typing import Annotated
@@ -9,13 +7,12 @@ from fastapi import Depends, FastAPI, Response
 from fastapi.middleware.trustedhost import TrustedHostMiddleware
 from fastapi.responses import HTMLResponse
 from fastapi.sse import EventSourceResponse
-from openai import AsyncOpenAI
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 
-from clear_sky.config import database_url, openai_models, preview_library_hosts
+from clear_sky.config import database_url, preview_library_hosts
 from clear_sky.conversations import ActiveTurn, Conversations
-from clear_sky.generation import DeterministicProvider, GenerationProvider
-from clear_sky.openai_provider import OpenAIProvider
+from clear_sky.generation import GenerationProvider
+from clear_sky.providers import configured_provider
 from clear_sky.schemas import ConversationView, ModelCatalog, ModelRunRecord, ReplyEvent, SendMessage
 
 
@@ -35,24 +32,6 @@ def preview_policy(library_hosts: tuple[str, ...]) -> str:
         "form-action 'none'",
         "frame-ancestors 'self'",
     ))
-
-
-def configured_provider(library_hosts: tuple[str, ...]) -> GenerationProvider:
-    name = os.environ.get("CLEAR_SKY_PROVIDER", "deterministic")
-    if name == "deterministic":
-        return DeterministicProvider()
-    if name != "openai":
-        raise ValueError("Set CLEAR_SKY_PROVIDER to deterministic or openai.")
-    key = os.environ.get("OPENAI_API_KEY")
-    if not key:
-        raise ValueError("Set OPENAI_API_KEY to use the OpenAI provider.")
-    models = openai_models()
-    logging.getLogger("openai").setLevel(logging.WARNING)
-    return OpenAIProvider(
-        AsyncOpenAI(api_key=key, base_url="https://api.openai.com/v1", max_retries=0),
-        models,
-        library_hosts=library_hosts,
-    )
 
 
 def create_app(provider: GenerationProvider | None = None) -> FastAPI:

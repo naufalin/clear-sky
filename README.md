@@ -70,15 +70,46 @@ If a revision request could refer to several artifacts, the agent asks which one
 
 With the deterministic provider, create the sales dashboard and send **Create an interactive calculator** in the same conversation. Send **Add a date filter to the dashboard**. Open version 2 and use the **Date** filter. The calculator and the original dashboard stay available.
 
+## Run baseline evals
+
+Create a PostgreSQL database for evals. From the repo root, apply the migrations and run the dataset with the deterministic provider. Use a new output directory for each run.
+
+```sh
+createdb -h 127.0.0.1 clear_sky_eval
+cd apps/api
+export EVAL_DATABASE_URL='postgresql+psycopg://127.0.0.1/clear_sky_eval'
+DATABASE_URL="$EVAL_DATABASE_URL" uv run --locked alembic upgrade head
+uv run --locked python -m clear_sky.evals \
+  --dataset ../../evals/baseline-v1.jsonl \
+  --output ../../eval-results/local
+```
+
+The deterministic provider tests the eval workflow. Its replies can fail the checks written for live models. Each case has a stable ID, tags, user messages, a scorer, and an expected result. The available scorers are `exact_text`, `contains_text`, and `json_schema`. The CLI scores the final reply after it sends all user messages in order.
+
+Set `OPENAI_API_KEY` before you run a live comparison. Set the model IDs with `--baseline-model` and `--candidate-model`. The CLI uses the first two configured model IDs by default. To compare system prompts, select the same model twice and set `--baseline-system-prompt` and `--candidate-system-prompt`.
+
+```sh
+uv run --locked python -m clear_sky.evals \
+  --dataset ../../evals/baseline-v1.jsonl \
+  --output ../../eval-results/live \
+  --provider openai --max-spend-usd 0.25 --concurrency 2 --repeat 2
+```
+
+The spend limit covers both configurations and all repetitions. Before each live model request, the CLI reserves its uncached input cost and its maximum output cost. It keeps the reservation for the rest of the eval. Requests that exceed the remaining budget are skipped. [OpenAI pricing](https://developers.openai.com/api/docs/pricing)
+
+Open `summary.md` for the comparison and `results.json` for case results, reply text, and run IDs. The summary counts provider errors and missing replies as failures. It reports budget skips and excludes them from paired pass rates. It gives coverage counts for latency, token use, and cost. The report contains system prompts. The eval database keeps the full conversation and run records.
+
 ## Run the checks
 
-From the repo root, run the Python type check and the OpenAI adapter tests.
+From the repo root, run the Python type check and tests.
 
 ```sh
 cd apps/api
 uv run --locked mypy clear_sky migrations tests
 uv run --locked python -m unittest discover -s tests
 ```
+
+To include database-backed eval tests, set `TEST_EVAL_DATABASE_URL` to the migrated eval database before you run the Python tests. GitHub Actions runs these tests and the deterministic CLI without an OpenAI API key.
 
 Create a separate database for the browser tests. From the repo root, run the TypeScript check, build, and browser tests.
 

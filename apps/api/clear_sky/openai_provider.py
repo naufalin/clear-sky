@@ -1,5 +1,6 @@
 import json
 from collections.abc import AsyncGenerator, AsyncIterator
+from typing import Literal, TypedDict
 
 from anyio import CancelScope
 from httpx2 import AsyncByteStream
@@ -152,6 +153,14 @@ def result_from_response(
     )
 
 
+class ResponsesInput(TypedDict):
+    model: str
+    input: ResponseInputParam
+    instructions: str | None
+    tools: list[FunctionToolParam]
+    parallel_tool_calls: Literal[False]
+
+
 class OpenAIProvider:
     name = "OpenAI"
     settings: GenerationSettings = {
@@ -176,22 +185,33 @@ class OpenAIProvider:
     async def close(self) -> None:
         await self.client.close()
 
-    async def stream(self, request: GenerationRequest) -> AsyncGenerator[GenerationEvent, None]:
+    def request_input(self, request: GenerationRequest) -> ResponsesInput:
         if request.revision_requested:
             tools = [self.revision_tool] if request.revision is not None else []
         elif request.artifacts:
             tools = [self.artifact_tool, self.revision_tool]
         else:
             tools = [self.artifact_tool]
+        return {
+            "model": request.model,
+            "input": response_input(request),
+            "instructions": request.system_prompt,
+            "tools": tools,
+            "parallel_tool_calls": False,
+        }
+
+    async def count_input_tokens(self, request: GenerationRequest) -> int:
+        counted = await self.client.responses.input_tokens.count(**self.request_input(request))
+        if type(counted.input_tokens) is not int or counted.input_tokens < 0:
+            raise ValueError("The provider returned an invalid input token count.")
+        return counted.input_tokens
+
+    async def stream(self, request: GenerationRequest) -> AsyncGenerator[GenerationEvent, None]:
         stream = await self.client.responses.create(
-            model=request.model,
-            input=response_input(request),
-            instructions=request.system_prompt,
+            **self.request_input(request),
             max_output_tokens=MAX_OUTPUT_TOKENS,
             store=False,
             service_tier="default",
-            tools=tools,
-            parallel_tool_calls=False,
             stream=True,
         )
         try:

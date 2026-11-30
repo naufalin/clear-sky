@@ -1,0 +1,35 @@
+name: Deterministic evals
+
+on: [push, pull_request]
+
+permissions:
+  contents: read
+
+jobs:
+  evals:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: apps/api
+    services:
+      postgres:
+        image: postgres:18
+        env:
+          POSTGRES_DB: clear_sky_eval
+          POSTGRES_PASSWORD: postgres
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d clear_sky_eval"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      EVAL_DATABASE_URL: postgresql+psycopg://postgres:postgres@127.0.0.1:5432/clear_sky_eval
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+      - run: uv sync --locked --python 3.12
+      - run: DATABASE_URL="$EVAL_DATABASE_URL" uv run --locked alembic upgrade head
+      - run: TEST_EVAL_DATABASE_URL="$EVAL_DATABASE_URL" uv run --locked python -m unittest discover -s tests
+      - run: uv run --locked python -m clear_sky.evals --dataset ../../evals/baseline-v1.jsonl --output "$RUNNER_TEMP/clear-sky-eval"

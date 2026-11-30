@@ -7,9 +7,11 @@ dependencies = [
     "anyio>=4.16.0",
     "fastapi",
     "httpx2>=2.16.2",
+    "jsonschema>=4.26.0",
     "openai>=3.60.0",
     "psycopg[binary]",
     "pydantic>=2.14.4",
+    "referencing>=0.37.0",
     "sqlalchemy[asyncio]",
     "uvicorn",
 ]
@@ -17,6 +19,7 @@ dependencies = [
 [dependency-groups]
 dev = [
     "mypy",
+    "types-jsonschema>=4.26.0.20261006",
 ]
 
 [tool.mypy]

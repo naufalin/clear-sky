@@ -1,5 +1,5 @@
 import logging
-from collections.abc import AsyncGenerator
+from collections.abc import AsyncGenerator, Awaitable, Callable
 from dataclasses import dataclass, replace
 from datetime import UTC, datetime
 from time import monotonic
@@ -286,7 +286,12 @@ class Conversations:
                 raise HTTPException(status_code=404, detail="Model run not found.")
             return ModelRunRecord.model_validate(run)
 
-    async def begin(self, body: SendMessage) -> ActiveTurn:
+    async def begin(
+        self,
+        body: SendMessage,
+        *,
+        authorize: Callable[[GenerationRequest], Awaitable[None]] | None = None,
+    ) -> ActiveTurn:
         model = self.provider.models[0] if body.model is None else body.model
         if model not in self.provider.models:
             raise HTTPException(status_code=422, detail="Select a configured model.")
@@ -347,18 +352,30 @@ class Conversations:
                 source = RevisionSource(target, html)
                 settings["revision_source_version_id"] = str(target.version_id)
 
-            message = Message(conversation_id=conversation_id, role="user", content=body.content)
-            session.add(message)
             history = await session.scalars(
                 select(Message).where(Message.conversation_id == conversation_id).order_by(Message.id)
             )
             inputs = tuple(PromptMessage(role=item.role, content=item.content) for item in history)
+            request = GenerationRequest(
+                model=model,
+                system_prompt=body.system_prompt,
+                messages=(*inputs, PromptMessage(role="user", content=body.content)),
+                artifacts=artifacts,
+                revision=source,
+                revision_requested=revision_requested,
+            )
+            if authorize is not None:
+                await authorize(request)
+
+            message = Message(conversation_id=conversation_id, role="user", content=body.content)
+            session.add(message)
+            await session.flush()
             run = ModelRun(
                 conversation_id=conversation_id,
                 user_message_id=message.id,
                 model=model,
                 system_prompt=body.system_prompt,
-                input_messages=[item.model_dump() for item in inputs],
+                input_messages=[item.model_dump() for item in request.messages],
                 settings=settings,
                 status="running",
             )
@@ -371,14 +388,7 @@ class Conversations:
                     message=MessageView.model_validate(message),
                     run=ModelRunView.model_validate(run),
                 ),
-                request=GenerationRequest(
-                    model=model,
-                    system_prompt=body.system_prompt,
-                    messages=inputs,
-                    artifacts=artifacts,
-                    revision=source,
-                    revision_requested=revision_requested,
-                ),
+                request=request,
             )
 
         self.active[turn.started.run_id] = turn
