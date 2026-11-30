@@ -34,13 +34,21 @@ Open [Clear Sky](http://127.0.0.1:5173). Send a message and wait for the reply. 
 
 Set `OPENAI_API_KEY` in the API terminal. Set `CLEAR_SKY_PROVIDER=openai`, then start or restart the API. The web app uses the same local URL.
 
-The default model list is `gpt-5.4-mini,gpt-5.4-nano`. Set `OPENAI_MODELS` to a comma-separated list of at least two model IDs available to your OpenAI project. Use `CLEAR_SKY_PROVIDER=deterministic` to switch to local replies.
+The default model list is `gpt-5.4-mini,gpt-5.4-nano`. Use models that support Responses API function calling. Set `OPENAI_MODELS` to a comma-separated list of at least two model IDs available to your OpenAI project. Use `CLEAR_SKY_PROVIDER=deterministic` to switch to local replies.
 
 Choose a model and open **System prompt** to edit the instructions. Send a message, or select **Stop** while the reply streams. Open the run details below a message to see its status and metrics. Clear Sky keeps completed replies when a later run stops or fails.
 
 OpenAI receives the saved conversation messages and the system prompt for each live run. Clear Sky stores the accepted input and settings in PostgreSQL. Run logs include the run ID and outcome.
 
 Costs for supported OpenAI models use the verified standard rates for uncached input, cached input, and output tokens. Each estimate shows the rate source and date. The app shows missing usage or cost as **Unavailable**. [OpenAI pricing](https://developers.openai.com/api/docs/pricing)
+
+## Create an HTML artifact
+
+Ask for an interactive page in a conversation. For the deterministic provider, use **Create an interactive sales dashboard**. Open the preview from the reply and change the **Region** filter. Reload the conversation to open the same saved artifact version.
+
+In OpenAI mode, the model can select the HTML creation tool and supply a title and document. The tool saves the version and completes the run with a reply that links to it. Clear Sky saves the reply and the artifact version in one database transaction.
+
+The browser opens the HTML in a sandboxed iframe. The preview response also sets a sandbox policy for direct opens. The page can run its own scripts and use embedded data. The preview blocks external scripts and scripted data fetches. [Preview architecture decision](docs/adr/0001-isolate-artifact-previews.md)
 
 ## Run the checks
 
@@ -63,7 +71,7 @@ npm run build
 TEST_DATABASE_URL='postgresql+psycopg://127.0.0.1/clear_sky_test' npm test
 ```
 
-Playwright applies the migration and starts the API and web app on local ports 8011 and 5174. Chromium checks streaming, run settings, saved history, costs, failures, and cancellation against the test database.
+Playwright applies the migration and starts the API and web app on local ports 8011 and 5174. Chromium checks conversations, model runs, and interactive HTML previews against the test database.
 
 ## Conversation API
 
@@ -76,3 +84,5 @@ The server sends JSON in Server-Sent Events. Each event includes a model run ID.
 `POST /api/model-runs/{run_id}/cancel` requests cancellation. Repeat the request safely for the same run ID. Wait for the `cancelled` event or the final run status before sending a follow-up. A reply that already completed stays saved.
 
 `GET /api/conversations/{conversation_id}` returns saved messages and run details. `GET /api/model-runs/{run_id}` also returns the input snapshot.
+
+`GET /api/conversations/{conversation_id}/artifact-versions/{version_id}/preview` returns the saved HTML for that conversation and version. Message attachments contain the version ID, artifact ID, version number, and title.

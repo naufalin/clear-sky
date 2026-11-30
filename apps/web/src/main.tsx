@@ -5,6 +5,7 @@ import {
   loadConversation, loadModels, stopRun, streamReply,
   type Message, type ModelCatalog, type ModelRun,
 } from "./conversation";
+import { ArtifactPreview } from "./ArtifactPreview";
 import { ModelRunDetails } from "./ModelRunDetails";
 import "./styles.css";
 
@@ -193,8 +194,14 @@ function App() {
                   <strong>{message.role === "user" ? "You" : "Assistant"}</strong>
                   <p>{message.content}</p>
                 </article>
+                {conversationId && message.artifacts.map((artifact) => (
+                  <ArtifactPreview key={artifact.id} conversationId={conversationId} artifact={artifact} />
+                ))}
                 {runsByMessage.get(message.id)?.map((run) => (
-                  <ModelRunDetails key={run.id} run={run} />
+                  <Fragment key={run.id}>
+                    {run.tool_error && <p className="tool-error" role="alert">{run.tool_error}</p>}
+                    <ModelRunDetails run={run} />
+                  </Fragment>
                 ))}
               </Fragment>
             ))}

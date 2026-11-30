@@ -2,12 +2,14 @@ import asyncio
 from collections.abc import AsyncGenerator
 from decimal import Decimal
 
+from clear_sky.artifact_tool import HTML_TOOL_NAME, HtmlArtifactInput
 from clear_sky.generation import (
     DeterministicProvider,
     GenerationDelta,
     GenerationEvent,
     GenerationFinished,
     GenerationRequest,
+    GenerationToolCall,
     RunCost,
     TokenUsage,
 )
@@ -15,10 +17,36 @@ from clear_sky.main import create_app
 from clear_sky.pricing import STANDARD_RATES_DATE, STANDARD_RATES_SOURCE
 
 
+ISOLATION_ARTIFACT = HtmlArtifactInput(
+    title="Isolation check",
+    html="""<!doctype html>
+<meta charset="utf-8">
+<title>Isolation check</title>
+<p id="origin"></p><p id="parent"></p><p id="storage"></p><p id="requests"></p>
+<script>
+  document.querySelector("#origin").textContent = "Origin: " + window.origin;
+  function check(selector, probe, blocked) {
+    try {
+      probe();
+      document.querySelector(selector).textContent = "Unexpected access";
+    } catch {
+      document.querySelector(selector).textContent = blocked;
+    }
+  }
+  check("#parent", () => parent.document.body, "Parent document blocked");
+  check("#storage", () => localStorage.length, "Storage blocked");
+  fetch("/api/models").then(
+    () => document.querySelector("#requests").textContent = "Unexpected API access",
+    () => document.querySelector("#requests").textContent = "API fetch blocked",
+  );
+</script>""",
+)
+
+
 class BrowserProvider(DeterministicProvider):
     models = (
         *DeterministicProvider.models, "test-failure", "test-interruption",
-        "test-stall", "test-closure", "test-priced",
+        "test-stall", "test-closure", "test-priced", "test-artifact-failure", "test-isolation",
     )
 
     def __init__(self) -> None:
@@ -26,6 +54,15 @@ class BrowserProvider(DeterministicProvider):
 
     async def stream(self, request: GenerationRequest) -> AsyncGenerator[GenerationEvent, None]:
         match request.model:
+            case "test-artifact-failure":
+                yield GenerationFinished(
+                    text=None, tool_calls=(GenerationToolCall(HTML_TOOL_NAME, '{"title":"Invalid"}'),)
+                )
+            case "test-isolation":
+                yield GenerationFinished(
+                    text=None,
+                    tool_calls=(GenerationToolCall(HTML_TOOL_NAME, ISOLATION_ARTIFACT.model_dump_json()),),
+                )
             case "test-failure":
                 raise RuntimeError("Provider test failure")
             case "test-interruption":

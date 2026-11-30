@@ -1,10 +1,19 @@
 from typing import Annotated, Literal
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict, StringConstraints
+from pydantic import BaseModel, ConfigDict, Field, StringConstraints
 
 from clear_sky.generation import GenerationSettings, PromptMessage, Role, RunCost, TokenUsage
 from clear_sky.models import RunStatus
+
+
+class ArtifactVersionView(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: UUID
+    artifact_id: UUID
+    version: int
+    title: str
 
 
 class MessageView(BaseModel):
@@ -13,6 +22,7 @@ class MessageView(BaseModel):
     id: int
     role: Role
     content: str
+    artifacts: list[ArtifactVersionView] = Field(default_factory=list)
 
 
 class ModelRunView(BaseModel):
@@ -30,6 +40,7 @@ class ModelRunView(BaseModel):
     total_latency_ms: int | None
     usage: TokenUsage | None
     cost: RunCost | None
+    tool_error: str | None
 
 
 class ModelRunRecord(ModelRunView):

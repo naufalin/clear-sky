@@ -7,6 +7,8 @@ from typing import Literal, Protocol
 
 from pydantic import BaseModel, ConfigDict
 
+from clear_sky.artifact_tool import DEMO_ARTIFACT, DEMO_PROMPT, HTML_TOOL_NAME
+
 Role = Literal["user", "assistant"]
 GenerationSettings = dict[str, bool | int | str]
 
@@ -50,11 +52,19 @@ class GenerationDelta:
 
 
 @dataclass(frozen=True)
+class GenerationToolCall:
+    name: str
+    arguments: str
+
+
+@dataclass(frozen=True)
 class GenerationFinished:
     text: str | None
     resolved_model: str | None = None
     usage: TokenUsage | None = None
     cost: RunCost | None = None
+    tool_calls: tuple[GenerationToolCall, ...] = ()
+    tool_failed: bool = False
 
 
 GenerationEvent = GenerationStarted | GenerationDelta | GenerationFinished
@@ -80,6 +90,12 @@ class DeterministicProvider:
 
     async def stream(self, request: GenerationRequest) -> AsyncGenerator[GenerationEvent, None]:
         messages = request.messages
+        if messages[-1].content.casefold() == DEMO_PROMPT.casefold():
+            yield GenerationFinished(
+                text=None,
+                tool_calls=(GenerationToolCall(HTML_TOOL_NAME, DEMO_ARTIFACT.model_dump_json()),),
+            )
+            return
         previous_user = next(
             (message for message in reversed(messages[:-1]) if message.role == "user"), None
         )

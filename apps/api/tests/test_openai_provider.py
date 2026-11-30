@@ -9,15 +9,17 @@ from anyio import CancelScope, create_task_group
 from httpx2 import AsyncByteStream, AsyncClient, MockTransport, Request, Response
 from openai import AsyncOpenAI
 
+from clear_sky.artifact_tool import HTML_TOOL_NAME
 from clear_sky.generation import (
     GenerationDelta,
     GenerationFinished,
     GenerationRequest,
     GenerationStarted,
+    GenerationToolCall,
     PromptMessage,
     TokenUsage,
 )
-from clear_sky.openai_provider import MAX_OUTPUT_TOKENS, OpenAIProvider
+from clear_sky.openai_provider import HTML_TOOL, MAX_OUTPUT_TOKENS, OpenAIProvider
 from clear_sky.pricing import STANDARD_RATES_DATE, STANDARD_RATES_SOURCE, estimate_openai_cost
 
 MODEL = "gpt-5.4-mini"
@@ -115,6 +117,8 @@ class OpenAIProviderTests(unittest.IsolatedAsyncioTestCase):
                 "max_output_tokens": MAX_OUTPUT_TOKENS,
                 "store": False,
                 "service_tier": "default",
+                "tools": [HTML_TOOL],
+                "parallel_tool_calls": False,
                 "stream": True,
             })
             return Response(200, stream=wire, headers={"Content-Type": "text/event-stream"})
@@ -136,6 +140,37 @@ class OpenAIProviderTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(result.cost.kind, "estimated")
         self.assertEqual(result.cost.source, STANDARD_RATES_SOURCE)
         self.assertEqual(result.cost.rate_date, STANDARD_RATES_DATE)
+        self.assertTrue(wire.closed)
+
+    async def test_normalizes_a_completed_html_tool_call(self) -> None:
+        arguments = json.dumps({"title": "Example page", "html": "<p>Example</p>"})
+        tool_call = {
+            "type": "function_call",
+            "id": "fc_example",
+            "call_id": "call_example",
+            "name": HTML_TOOL_NAME,
+            "arguments": arguments,
+            "status": "completed",
+        }
+        wire = ResponsesWire([{
+            "type": "response.completed",
+            "sequence_number": 0,
+            "response": completion(output=[tool_call]),
+        }])
+
+        async def respond(_: Request) -> Response:
+            return Response(200, stream=wire, headers={"Content-Type": "text/event-stream"})
+
+        async with AsyncClient(transport=MockTransport(respond)) as http:
+            async with AsyncOpenAI(api_key="test-key", http_client=http) as client:
+                provider = OpenAIProvider(client, (MODEL, "gpt-5.4-nano"))
+                events = [event async for event in provider.stream(request)]
+
+        self.assertEqual(len(events), 1)
+        result = events[0]
+        assert isinstance(result, GenerationFinished)
+        self.assertEqual(result.text, "")
+        self.assertEqual(result.tool_calls, (GenerationToolCall(HTML_TOOL_NAME, arguments),))
         self.assertTrue(wire.closed)
 
     async def test_closing_generation_closes_the_upstream_stream(self) -> None:
@@ -203,6 +238,36 @@ class OpenAIProviderTests(unittest.IsolatedAsyncioTestCase):
         self.assertIsNone(result.text)
         self.assertEqual(result.resolved_model, SNAPSHOT)
         self.assertIsNotNone(result.usage)
+
+    async def test_incomplete_html_tool_call_is_a_failure_without_executable_arguments(self) -> None:
+        tool_call = {
+            "type": "function_call",
+            "id": "fc_incomplete",
+            "call_id": "call_incomplete",
+            "name": HTML_TOOL_NAME,
+            "arguments": '{"title":',
+            "status": "incomplete",
+        }
+        wire = ResponsesWire([{
+            "type": "response.incomplete",
+            "sequence_number": 0,
+            "response": completion(status="incomplete", output=[tool_call]),
+        }])
+
+        async def respond(_: Request) -> Response:
+            return Response(200, stream=wire, headers={"Content-Type": "text/event-stream"})
+
+        async with AsyncClient(transport=MockTransport(respond)) as http:
+            async with AsyncOpenAI(api_key="test-key", http_client=http) as client:
+                provider = OpenAIProvider(client, (MODEL, "gpt-5.4-nano"))
+                events = [event async for event in provider.stream(request)]
+
+        self.assertEqual(len(events), 1)
+        result = events[0]
+        assert isinstance(result, GenerationFinished)
+        self.assertTrue(result.tool_failed)
+        self.assertEqual(result.tool_calls, ())
+        self.assertIsNone(result.text)
 
     def test_unknown_rates_and_incomplete_usage_produce_no_cost(self) -> None:
         usage = TokenUsage(input_tokens=100, output_tokens=20, total_tokens=120, cached_input_tokens=0)

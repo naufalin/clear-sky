@@ -7,6 +7,7 @@ from uuid import UUID
 
 from fastapi import Depends, FastAPI, Response
 from fastapi.middleware.trustedhost import TrustedHostMiddleware
+from fastapi.responses import HTMLResponse
 from fastapi.sse import EventSourceResponse
 from openai import AsyncOpenAI
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
@@ -16,6 +17,20 @@ from clear_sky.conversations import ActiveTurn, Conversations
 from clear_sky.generation import DeterministicProvider, GenerationProvider
 from clear_sky.openai_provider import OpenAIProvider
 from clear_sky.schemas import ConversationView, ModelCatalog, ModelRunRecord, ReplyEvent, SendMessage
+
+
+# The response policy also protects the HTML when opened outside the app's iframe.
+PREVIEW_POLICY = "; ".join((
+    "sandbox allow-scripts",
+    "default-src 'none'",
+    "script-src 'unsafe-inline'",
+    "style-src 'unsafe-inline'",
+    "img-src data: blob:",
+    "font-src data:",
+    "base-uri 'none'",
+    "form-action 'none'",
+    "frame-ancestors 'self'",
+))
 
 
 def configured_provider() -> GenerationProvider:
@@ -59,6 +74,22 @@ def create_app(provider: GenerationProvider) -> FastAPI:
     @app.get("/api/conversations/{conversation_id}")
     async def read_conversation(conversation_id: UUID) -> ConversationView:
         return await conversations.read(conversation_id)
+
+    @app.get(
+        "/api/conversations/{conversation_id}/artifact-versions/{version_id}/preview",
+        response_class=HTMLResponse,
+    )
+    async def preview_artifact(conversation_id: UUID, version_id: UUID) -> HTMLResponse:
+        html = await conversations.read_artifact_html(conversation_id, version_id)
+        return HTMLResponse(
+            html,
+            headers={
+                "Content-Security-Policy": PREVIEW_POLICY,
+                "Cache-Control": "no-store",
+                "Referrer-Policy": "no-referrer",
+                "X-Content-Type-Options": "nosniff",
+            },
+        )
 
     @app.get("/api/model-runs/{run_id}")
     async def read_run(run_id: UUID) -> ModelRunRecord:

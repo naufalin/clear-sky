@@ -8,10 +8,12 @@ from uuid import UUID
 
 from anyio import CancelScope
 from fastapi import HTTPException
-from sqlalchemy import func, select, update
+from sqlalchemy import Select, func, select, update
+from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from sqlalchemy.orm import defer
 
+from clear_sky.artifact_tool import HTML_TOOL_NAME, HtmlArtifactInput
 from clear_sky.generation import (
     GenerationDelta,
     GenerationEvent,
@@ -21,8 +23,9 @@ from clear_sky.generation import (
     GenerationStarted,
     PromptMessage,
 )
-from clear_sky.models import Conversation, Message, ModelRun
+from clear_sky.models import Artifact, ArtifactVersion, Conversation, Message, ModelRun
 from clear_sky.schemas import (
+    ArtifactVersionView,
     ConversationView,
     MessageView,
     ModelRunRecord,
@@ -36,6 +39,17 @@ from clear_sky.schemas import (
 
 logger = logging.getLogger("uvicorn.error").getChild("clear_sky")
 Outcome = Literal["completed", "failed", "cancelled", "interrupted"]
+ARTIFACT_ERROR = "Could not create the HTML artifact."
+
+
+def artifact_versions_for(conversation_id: UUID) -> Select[ArtifactVersion]:
+    return (
+        select(ArtifactVersion)
+        .join(Artifact, ArtifactVersion.artifact_id == Artifact.id)
+        .options(defer(ArtifactVersion.html))
+        .where(Artifact.conversation_id == conversation_id)
+        .order_by(ArtifactVersion.created_at, ArtifactVersion.id)
+    )
 
 
 @dataclass
@@ -49,6 +63,8 @@ class ActiveTurn:
     first_text_ms: int | None = None
     resolved_model: str | None = None
     result: GenerationFinished | None = None
+    artifact: HtmlArtifactInput | None = None
+    tool_error: str | None = None
     settled: bool = False
 
     def elapsed_ms(self) -> int | None:
@@ -106,11 +122,36 @@ class Conversations:
             messages = await session.scalars(
                 select(Message).where(Message.conversation_id == conversation_id).order_by(Message.id)
             )
+            versions = await session.scalars(artifact_versions_for(conversation_id))
+            attachments: dict[int, list[ArtifactVersionView]] = {}
+            for version in versions:
+                attachments.setdefault(version.message_id, []).append(
+                    ArtifactVersionView.model_validate(version)
+                )
             return ConversationView(
                 id=conversation_id,
-                messages=[MessageView.model_validate(message) for message in messages],
+                messages=[
+                    MessageView(
+                        id=message.id,
+                        role=message.role,
+                        content=message.content,
+                        artifacts=attachments.get(message.id, []),
+                    )
+                    for message in messages
+                ],
                 model_runs=[ModelRunView.model_validate(run) for run in runs],
             )
+
+    async def read_artifact_html(self, conversation_id: UUID, version_id: UUID) -> str:
+        async with self.sessions() as session:
+            html = await session.scalar(
+                select(ArtifactVersion.html)
+                .join(Artifact, ArtifactVersion.artifact_id == Artifact.id)
+                .where(ArtifactVersion.id == version_id, Artifact.conversation_id == conversation_id)
+            )
+            if html is None:
+                raise HTTPException(status_code=404, detail="Artifact version not found.")
+            return html
 
     async def read_run(self, run_id: UUID) -> ModelRunRecord:
         async with self.sessions() as session:
@@ -189,22 +230,41 @@ class Conversations:
         turn.accepting_stop = False
         started = turn.started
         reply = None
-        async with self.sessions.begin() as session:
+        async with self.sessions() as session, session.begin():
             run = await session.get(ModelRun, started.run_id, with_for_update=True)
             assert run is not None
             if run.status == "running":
                 if outcome == "completed":
-                    assert turn.result is not None and turn.result.text is not None
+                    assert turn.result is not None
+                    content = turn.result.text
+                    if not content and turn.artifact is not None:
+                        content = f"Created {turn.artifact.title}."
+                    assert content is not None
                     message = Message(
                         conversation_id=started.conversation_id,
                         role="assistant",
-                        content=turn.result.text,
+                        content=content,
                     )
                     session.add(message)
                     await session.flush()
                     run.assistant_message_id = message.id
                     reply = MessageView.model_validate(message)
+                    if turn.artifact is not None:
+                        artifact = Artifact(conversation_id=started.conversation_id)
+                        session.add(artifact)
+                        await session.flush()
+                        version = ArtifactVersion(
+                            artifact_id=artifact.id,
+                            message_id=message.id,
+                            version=1,
+                            title=turn.artifact.title,
+                            html=turn.artifact.html,
+                        )
+                        session.add(version)
+                        await session.flush()
+                        reply.artifacts.append(ArtifactVersionView.model_validate(version))
                 run.status = outcome
+                run.tool_error = turn.tool_error if outcome == "failed" else None
                 run.resolved_model = turn.resolved_model
                 run.first_text_ms = turn.first_text_ms
                 run.total_latency_ms = turn.elapsed_ms()
@@ -212,11 +272,24 @@ class Conversations:
                     run.usage = turn.result.usage.model_dump(mode="json") if turn.result.usage else None
                     run.cost = turn.result.cost.model_dump(mode="json") if turn.result.cost else None
                 run.finished_at = datetime.now(UTC)
+            elif run.status == "completed":
+                # A retry can see a commit whose acknowledgement was lost.
+                assert run.assistant_message_id is not None
+                saved = await session.get(Message, run.assistant_message_id)
+                assert saved is not None
+                reply = MessageView.model_validate(saved)
+                versions = await session.scalars(
+                    artifact_versions_for(started.conversation_id).where(
+                        ArtifactVersion.message_id == saved.id
+                    )
+                )
+                reply.artifacts.extend(ArtifactVersionView.model_validate(version) for version in versions)
             details = ModelRunView.model_validate(run)
 
         turn.settled = True
         logger.info("Model run %s %s", started.run_id, details.status)
-        return RunFinished(type=outcome, run_id=started.run_id, run=details, message=reply)
+        assert details.status != "running"
+        return RunFinished(type=details.status, run_id=started.run_id, run=details, message=reply)
 
     async def stream(self, turn: ActiveTurn) -> AsyncGenerator[ReplyEvent, None]:
         started = turn.started
@@ -237,8 +310,22 @@ class Conversations:
                     else:
                         turn.result = event
                         turn.resolved_model = event.resolved_model or turn.resolved_model
-                        outcome = "completed" if event.text else "failed"
-                        if outcome == "completed" and turn.first_text_ms is None:
+                        if event.tool_failed:
+                            turn.tool_error = ARTIFACT_ERROR
+                        elif event.tool_calls:
+                            try:
+                                call, = event.tool_calls
+                                if call.name != HTML_TOOL_NAME:
+                                    raise ValueError("Unexpected tool.")
+                                turn.artifact = HtmlArtifactInput.model_validate_json(call.arguments)
+                            except ValueError:
+                                logger.warning("Model run %s invalid HTML tool call", started.run_id)
+                                turn.tool_error = ARTIFACT_ERROR
+                        if turn.tool_error is None and (event.text or turn.artifact is not None):
+                            outcome = "completed"
+                        else:
+                            outcome = "failed"
+                        if outcome == "completed" and event.text and turn.first_text_ms is None:
                             turn.first_text_ms = turn.elapsed_ms()
                         break
             finally:
@@ -251,5 +338,12 @@ class Conversations:
         if turn.stop_requested:
             outcome = "cancelled"
         with CancelScope(shield=True):
-            finished = await self.finish(turn, outcome)
+            try:
+                finished = await self.finish(turn, outcome)
+            except SQLAlchemyError as exc:
+                if outcome != "completed" or turn.artifact is None:
+                    raise
+                logger.warning("Model run %s artifact save error (%s)", started.run_id, type(exc).__name__)
+                turn.tool_error = ARTIFACT_ERROR
+                finished = await self.finish(turn, "failed")
         yield finished

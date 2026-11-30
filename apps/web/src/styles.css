@@ -303,3 +303,56 @@ a {
 .rate-source a {
   color: var(--accent);
 }
+
+.artifact {
+  width: min(100%, 39rem);
+  overflow: hidden;
+  border: 1px solid var(--line);
+  border-radius: 0.85rem;
+  background: #fff;
+}
+
+.artifact-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem 1rem;
+  padding: 0.75rem 1rem;
+}
+
+.artifact-header h3 {
+  margin: 0;
+  font-size: 0.95rem;
+  overflow-wrap: anywhere;
+}
+
+.artifact-header span {
+  color: var(--muted);
+  font-size: 0.8rem;
+}
+
+.artifact-header button {
+  padding: 0.45rem 0.7rem;
+  border: 1px solid var(--line);
+  border-radius: 0.45rem;
+  background: #eef4ee;
+  color: var(--accent);
+  cursor: pointer;
+  font-size: 0.85rem;
+  font-weight: 600;
+}
+
+.artifact-frame {
+  display: block;
+  width: 100%;
+  height: clamp(15rem, 47vh, 27rem);
+  border: 0;
+  border-top: 1px solid var(--line);
+}
+
+.tool-error {
+  margin: 0;
+  color: #8b2929;
+  font-size: 0.875rem;
+}

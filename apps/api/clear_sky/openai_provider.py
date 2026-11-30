@@ -3,7 +3,9 @@ from collections.abc import AsyncGenerator, AsyncIterator
 from anyio import CancelScope
 from httpx2 import AsyncByteStream
 from openai import AsyncOpenAI
-from openai.types.responses import Response, ResponseInputParam
+from openai.types.responses import FunctionToolParam, Response, ResponseInputParam
+
+from clear_sky.artifact_tool import HTML_TOOL_NAME
 
 from clear_sky.generation import (
     GenerationDelta,
@@ -12,11 +14,32 @@ from clear_sky.generation import (
     GenerationRequest,
     GenerationSettings,
     GenerationStarted,
+    GenerationToolCall,
     TokenUsage,
 )
 from clear_sky.pricing import estimate_openai_cost
 
 MAX_OUTPUT_TOKENS = 4096
+HTML_TOOL: FunctionToolParam = {
+    "type": "function",
+    "name": HTML_TOOL_NAME,
+    "description": (
+        "Create a saved interactive HTML artifact when the user asks for a web page, dashboard, "
+        "or other interactive preview. Return a self-contained HTML document with embedded data, "
+        "styles, and JavaScript. Use no external libraries or live data. "
+        "The saved artifact completes the request."
+    ),
+    "strict": True,
+    "parameters": {
+        "type": "object",
+        "properties": {
+            "title": {"type": "string", "description": "A short name for the artifact."},
+            "html": {"type": "string", "description": "The complete HTML document."},
+        },
+        "required": ["title", "html"],
+        "additionalProperties": False,
+    },
+}
 
 
 class ShieldedResponseBody(AsyncByteStream):
@@ -41,7 +64,9 @@ def response_text(response: Response) -> str:
     )
 
 
-def result_from_response(response: Response, *, completed: bool) -> GenerationFinished:
+def result_from_response(
+    response: Response, *, completed: bool, artifact_started: bool
+) -> GenerationFinished:
     usage = None
     cache_write_tokens = 0
     if (reported := response.usage) is not None:
@@ -53,8 +78,19 @@ def result_from_response(response: Response, *, completed: bool) -> GenerationFi
             cached_input_tokens=details.cached_tokens if details else None,
         )
         cache_write_tokens = getattr(details, "cache_write_tokens", 0) or 0
+    calls = [item for item in response.output if item.type == "function_call"]
+    unfinished_call = any(call.status in {"in_progress", "incomplete"} for call in calls)
+    tool_failed = unfinished_call or (
+        not completed and (artifact_started or any(call.name == HTML_TOOL_NAME for call in calls))
+    )
     return GenerationFinished(
         text=response_text(response) if completed else None,
+        tool_calls=tuple(
+            GenerationToolCall(call.name, call.arguments)
+            for call in calls
+            if completed and not tool_failed
+        ),
+        tool_failed=tool_failed,
         resolved_model=response.model,
         usage=usage,
         cost=estimate_openai_cost(response.model, usage, response.service_tier, cache_write_tokens),
@@ -67,6 +103,7 @@ class OpenAIProvider:
         "max_output_tokens": MAX_OUTPUT_TOKENS,
         "store": False,
         "service_tier": "default",
+        "parallel_tool_calls": False,
     }
 
     def __init__(self, client: AsyncOpenAI, models: tuple[str, ...]) -> None:
@@ -88,22 +125,33 @@ class OpenAIProvider:
             max_output_tokens=MAX_OUTPUT_TOKENS,
             store=False,
             service_tier="default",
+            tools=[HTML_TOOL],
+            parallel_tool_calls=False,
             stream=True,
         )
         try:
             body = stream.response.stream
             if isinstance(body, AsyncByteStream):
                 stream.response.stream = ShieldedResponseBody(body)
+            artifact_started = False
             async for event in stream:
                 if event.type == "response.created":
                     yield GenerationStarted(event.response.model)
                 elif event.type in ("response.output_text.delta", "response.refusal.delta"):
                     yield GenerationDelta(event.delta)
+                elif event.type == "response.output_item.added":
+                    item = event.item
+                    if item.type == "function_call" and item.name == HTML_TOOL_NAME:
+                        artifact_started = True
                 elif event.type in ("response.completed", "response.failed", "response.incomplete"):
-                    yield result_from_response(event.response, completed=event.type == "response.completed")
+                    yield result_from_response(
+                        event.response,
+                        completed=event.type == "response.completed",
+                        artifact_started=artifact_started,
+                    )
                     return
                 elif event.type == "error":
-                    yield GenerationFinished(text=None)
+                    yield GenerationFinished(text=None, tool_failed=artifact_started)
                     return
         finally:
             with CancelScope(shield=True):

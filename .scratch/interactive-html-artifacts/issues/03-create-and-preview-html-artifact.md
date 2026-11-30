@@ -1,6 +1,6 @@
 # 03. Create and preview an interactive HTML artifact
 
-Status: ready-for-agent
+Status: complete
 
 ## Parent
 
@@ -14,11 +14,11 @@ Ask the agent for an interactive HTML page. The agent calls the artifact tool to
 
 ## Acceptance criteria
 
-- [ ] Send a plain language request that causes a tool call through the shared agent. Verify the same flow with the deterministic fake provider.
-- [ ] Open the saved artifact version from the message that produced it. Use a control that filters or sorts data embedded in the page.
-- [ ] Reload the conversation and open the same saved artifact version from its message.
-- [ ] Run the page in a sandboxed iframe with an opaque origin. Verify that generated scripts cannot read the app's conversation state.
-- [ ] Show a tool failure in the conversation. Check that a failed tool call creates no completed attachment.
+- [x] Send a plain language request that causes a tool call through the shared agent. Verify the same flow with the deterministic fake provider.
+- [x] Open the saved artifact version from the message that produced it. Use a control that filters or sorts data embedded in the page.
+- [x] Reload the conversation and open the same saved artifact version from its message.
+- [x] Run the page in a sandboxed iframe with an opaque origin. Verify that generated scripts cannot read the app's conversation state.
+- [x] Show a tool failure in the conversation. Check that a failed tool call creates no completed attachment.
 
 ## Blocked by
 

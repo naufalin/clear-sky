@@ -1,7 +1,15 @@
+export interface ArtifactVersion {
+  id: string;
+  artifact_id: string;
+  version: number;
+  title: string;
+}
+
 export interface Message {
   id: number;
   role: "user" | "assistant";
   content: string;
+  artifacts: ArtifactVersion[];
 }
 
 export interface ModelCatalog {
@@ -37,6 +45,7 @@ export interface ModelRun {
   total_latency_ms: number | null;
   usage: Usage | null;
   cost: Cost | null;
+  tool_error: string | null;
 }
 
 interface Conversation {
