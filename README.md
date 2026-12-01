@@ -55,6 +55,20 @@ OpenAI receives the saved conversation messages and the system prompt for each l
 
 Costs for supported OpenAI models use verified Standard rates. Estimates include uncached input, cached input, billed cache writes, and output. They use long-context rates when applicable. Each estimate shows the rate source and date. The app shows missing usage or cost as **Unavailable**. [OpenAI pricing](https://developers.openai.com/api/docs/pricing)
 
+## Analyze a CSV
+
+Start local Docker and download the sandbox image once.
+
+```sh
+docker pull python@sha256:c5ba3deef00c7758561a0f03c26f44f10589263d40e732b8748e0d1f38f6dd89
+```
+
+Select **Attach CSV**, choose a UTF-8 file with a header, and send a question about its data. Each conversation accepts one CSV up to 256 KiB. Follow-up messages can use the saved file. Start a new conversation to use a different file.
+
+In OpenAI mode, the agent can write Python to answer the question. For example, ask it to sum the `amount` column. The deterministic provider counts data rows.
+
+Clear Sky sends the file to a local container with network access disabled. The sandbox includes the Python standard library. It has a 12-second time limit and a 16 KiB limit for printed output. The chat shows the printed result. Later OpenAI requests include saved chat messages, which can contain those results. [Docker none network driver](https://docs.docker.com/engine/network/drivers/none/)
+
 ## Create an HTML artifact
 
 Ask for an interactive page in a conversation. For the deterministic provider, use **Create an interactive sales dashboard**. Clear Sky reports when the tool starts. After the save, the artifact workspace opens with the preview. Change the **Region** filter to use the dashboard.
@@ -159,6 +173,8 @@ TEST_DATABASE_URL='postgresql+psycopg://127.0.0.1/clear_sky_test' npm test
 
 Playwright applies the migration and starts the API and web app on local ports 8011 and 5174. Chromium checks conversations, model runs, preview isolation, and artifact revisions against the test database.
 
+Set `TEST_CSV_SANDBOX=1` when you run the Python and browser suites to include checks that use local Docker.
+
 ## Conversation API
 
 `GET /api/models` returns the active provider, its selectable models, and the reasoning options that Clear Sky supports.
@@ -167,7 +183,9 @@ Playwright applies the migration and starts the API and web app on local ports 8
 
 `POST /api/conversations/stream` accepts `content`, an optional `conversation_id`, a model ID, and a system prompt. Set `reasoning_effort` to select an effort. Omit the conversation ID to start a conversation. Omit the model ID to use the first configured model. Set `revision_artifact_id` to select an artifact in that conversation.
 
-The server sends JSON in Server-Sent Events. Each event includes a model run ID. The `start` event includes the conversation ID, saved user message, and initial run details. The `delta` event contains new reply text. The `tool_started` event gives the artifact action. Terminal events include saved run details and, on completion, the saved reply.
+Set `csv_attachment` to an object with `filename` and `content` to attach a CSV to a conversation. The `start` event and the saved conversation return `csv_file` with its filename and size.
+
+The server sends JSON in Server-Sent Events. Each event includes a model run ID. The `start` event includes the conversation ID, saved user message, and initial run details. The `delta` event contains new reply text. The `tool_started` event gives the tool action, such as `analyze_csv`. Terminal events include saved run details and, on completion, the saved reply.
 
 `POST /api/model-runs/{run_id}/retry` starts a new run for the latest failed turn. Send a JSON object with an optional `model` and `reasoning_effort`. The stream returns the existing user message.
 

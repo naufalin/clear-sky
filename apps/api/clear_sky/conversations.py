@@ -1,4 +1,5 @@
 import logging
+import re
 from collections.abc import AsyncGenerator, Awaitable, Callable
 from dataclasses import dataclass, replace
 from datetime import UTC, datetime
@@ -23,8 +24,8 @@ from clear_sky.artifact_tool import (
     is_revision_request,
     named_revision_target,
 )
+from clear_sky.csv_analysis import CsvAttachment
 from clear_sky.generation import (
-    ArtifactAction,
     GenerationDelta,
     GenerationEvent,
     GenerationFinished,
@@ -33,12 +34,16 @@ from clear_sky.generation import (
     GenerationStarted,
     GenerationToolStarted,
     PromptMessage,
+    ToolAction,
 )
-from clear_sky.models import MAX_CONVERSATION_TITLE_LENGTH, Artifact, ArtifactVersion, Conversation, Message, ModelRun
+from clear_sky.models import (
+    MAX_CONVERSATION_TITLE_LENGTH, Artifact, ArtifactVersion, Conversation, ConversationCsv, Message, ModelRun,
+)
 from clear_sky.schemas import (
     ArtifactVersionView,
     ConversationSummary,
     ConversationView,
+    CsvFileView,
     MessageView,
     ModelRunRecord,
     ModelRunView,
@@ -179,7 +184,10 @@ def ask_for_artifact_target(turn: ActiveTurn, result: GenerationFinished) -> Non
     turn.result = replace(result, text=CLARIFICATION)
 
 
-def accept_artifact_result(turn: ActiveTurn, result: GenerationFinished) -> None:
+def accept_tool_result(turn: ActiveTurn, result: GenerationFinished) -> None:
+    if result.csv_error is not None:
+        turn.tool_error = result.csv_error
+        return
     request = turn.request
     if (
         request.revision_requested
@@ -279,6 +287,10 @@ class Conversations:
                 select(Message).where(Message.conversation_id == conversation_id).order_by(Message.id)
             )
             versions = await session.scalars(artifact_versions_for(conversation_id))
+            csv_metadata = (await session.execute(
+                select(ConversationCsv.filename, ConversationCsv.size_bytes)
+                .where(ConversationCsv.conversation_id == conversation_id)
+            )).one_or_none()
             attachments: dict[int, list[ArtifactVersionView]] = {}
             for version in versions:
                 attachments.setdefault(version.message_id, []).append(
@@ -288,6 +300,7 @@ class Conversations:
                 id=conversation_id,
                 title=conversation.title,
                 updated_at=conversation.updated_at,
+                csv_file=CsvFileView.model_validate(csv_metadata) if csv_metadata is not None else None,
                 messages=[
                     MessageView(
                         id=message.id,
@@ -400,6 +413,13 @@ class Conversations:
             history = list(await session.scalars(history_query))
 
             artifacts = await artifact_references(session, conversation_id)
+            saved_csv = await session.get(ConversationCsv, conversation_id)
+            require_csv = body.csv_attachment is not None or (
+                saved_csv is not None and (
+                    re.search(r"\bcsv\b", body.content, re.IGNORECASE) is not None
+                    or saved_csv.filename.casefold() in body.content.casefold()
+                )
+            )
             target = None
             revision_requested = body.revision_artifact_id is not None
             if revision_requested:
@@ -409,7 +429,7 @@ class Conversations:
                 )
                 if target is None:
                     raise HTTPException(status_code=404, detail="Artifact not found in this conversation.")
-            elif artifacts:
+            elif artifacts and not require_csv:
                 named = named_revision_target(body.content, artifacts)
                 if is_revision_request(body.content, named_target=named is not None):
                     revision_requested = True
@@ -430,6 +450,21 @@ class Conversations:
                 source = RevisionSource(target, html)
                 settings["revision_source_version_id"] = str(target.version_id)
 
+            if body.csv_attachment is not None:
+                if saved_csv is not None:
+                    raise HTTPException(status_code=409, detail="This conversation already has a CSV file.")
+                if revision_requested:
+                    raise HTTPException(status_code=422, detail="Attach the CSV in a separate message.")
+                saved_csv = ConversationCsv(
+                    conversation_id=conversation_id, filename=body.csv_attachment.filename,
+                    size_bytes=body.csv_attachment.size_bytes, content=body.csv_attachment.content,
+                )
+                session.add(saved_csv)
+            csv_input = None
+            if saved_csv is not None and not revision_requested:
+                csv_input = body.csv_attachment or CsvAttachment(filename=saved_csv.filename, content=saved_csv.content)
+                settings["csv_filename"] = saved_csv.filename
+
             inputs = tuple(PromptMessage(role=item.role, content=item.content) for item in history)
             request = GenerationRequest(
                 model=model,
@@ -439,6 +474,8 @@ class Conversations:
                 revision=source,
                 revision_requested=revision_requested,
                 reasoning_effort=body.reasoning_effort,
+                csv_file=csv_input,
+                require_csv=require_csv and csv_input is not None,
             )
             if authorize is not None:
                 await authorize(request)
@@ -467,6 +504,7 @@ class Conversations:
                     conversation_id=conversation_id,
                     message=MessageView.model_validate(message),
                     run=ModelRunView.model_validate(run),
+                    csv_file=CsvFileView.model_validate(saved_csv) if saved_csv is not None else None,
                 ),
                 request=request,
             )
@@ -548,7 +586,7 @@ class Conversations:
         yield started
         turn.started_at = monotonic()
         outcome: Outcome = "interrupted"
-        tool_action: ArtifactAction | None = None
+        tool_action: ToolAction | None = None
         provider_stream = self.provider.stream(turn.request)
         try:
             try:
@@ -567,7 +605,7 @@ class Conversations:
                     else:
                         turn.result = event
                         turn.resolved_model = event.resolved_model or turn.resolved_model
-                        accept_artifact_result(turn, event)
+                        accept_tool_result(turn, event)
                         if turn.artifact is not None and tool_action is None:
                             tool_action = "revise" if isinstance(turn.artifact, HtmlRevisionInput) else "create"
                             yield ToolStarted(run_id=started.run_id, action=tool_action)
@@ -585,7 +623,10 @@ class Conversations:
         except Exception as exc:
             logger.warning("Model run %s provider error (%s)", started.run_id, type(exc).__name__)
             if tool_action is not None and turn.tool_error is None:
-                turn.tool_error = REVISION_ERROR if tool_action == "revise" else ARTIFACT_ERROR
+                if tool_action == "analyze_csv":
+                    turn.tool_error = "The provider did not complete the CSV reply."
+                else:
+                    turn.tool_error = REVISION_ERROR if tool_action == "revise" else ARTIFACT_ERROR
             outcome = "failed"
 
         if turn.stop_requested:

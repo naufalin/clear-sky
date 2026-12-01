@@ -4,7 +4,8 @@ from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints
 
-from clear_sky.generation import ArtifactAction, GenerationSettings, PromptMessage, ReasoningEffort, Role, RunCost, TokenUsage
+from clear_sky.csv_analysis import CsvAttachment
+from clear_sky.generation import GenerationSettings, PromptMessage, ReasoningEffort, Role, RunCost, TokenUsage, ToolAction
 from clear_sky.models import MAX_CONVERSATION_TITLE_LENGTH, RunStatus
 
 
@@ -56,9 +57,17 @@ class ConversationSummary(BaseModel):
     updated_at: datetime
 
 
+class CsvFileView(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    filename: str
+    size_bytes: int
+
+
 class ConversationView(ConversationSummary):
     messages: list[MessageView]
     model_runs: list[ModelRunView]
+    csv_file: CsvFileView | None = None
 
 
 class RenameConversation(BaseModel):
@@ -83,6 +92,7 @@ class SendMessage(BaseModel):
     system_prompt: str | None = None
     revision_artifact_id: UUID | None = None
     reasoning_effort: ReasoningEffort | None = None
+    csv_attachment: CsvAttachment | None = None
 
 
 class RetryRun(BaseModel):
@@ -96,6 +106,7 @@ class RunStarted(BaseModel):
     conversation_id: UUID
     message: MessageView
     run: ModelRunView
+    csv_file: CsvFileView | None = None
 
 
 class TextDelta(BaseModel):
@@ -107,7 +118,7 @@ class TextDelta(BaseModel):
 class ToolStarted(BaseModel):
     type: Literal["tool_started"] = "tool_started"
     run_id: UUID
-    action: ArtifactAction
+    action: ToolAction
 
 
 class RunFinished(BaseModel):

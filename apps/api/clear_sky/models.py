@@ -25,6 +25,16 @@ class Conversation(Base):
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), index=True)
 
 
+class ConversationCsv(Base):
+    __tablename__ = "conversation_csv"
+    __table_args__ = (CheckConstraint("size_bytes BETWEEN 1 AND 262144", name="ck_conversation_csv_size"),)
+
+    conversation_id: Mapped[UUID] = mapped_column(ForeignKey("conversations.id"), primary_key=True)
+    filename: Mapped[str] = mapped_column(String(180))
+    size_bytes: Mapped[int]
+    content: Mapped[str] = mapped_column(Text)
+
+
 class Message(Base):
     __tablename__ = "messages"
     __table_args__ = (CheckConstraint("role IN ('user', 'assistant')", name="ck_message_role"),)

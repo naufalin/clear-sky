@@ -5,6 +5,7 @@ from collections.abc import AsyncIterator
 from dataclasses import replace
 from decimal import Decimal
 from typing import Any
+from unittest.mock import AsyncMock, patch
 from uuid import uuid4
 
 from anyio import CancelScope, create_task_group
@@ -12,6 +13,7 @@ from httpx2 import AsyncByteStream, AsyncClient, MockTransport, Request, Respons
 from openai import AsyncOpenAI
 
 from clear_sky.artifact_tool import HTML_TOOL_NAME, REVISE_TOOL_NAME, ArtifactReference, RevisionSource
+from clear_sky.csv_analysis import CSV_TOOL_NAME, CsvAttachment, CsvProgram
 from clear_sky.generation import (
     GenerationDelta,
     GenerationFinished,
@@ -96,6 +98,67 @@ request = GenerationRequest(
 
 
 class OpenAIProviderTests(unittest.IsolatedAsyncioTestCase):
+    async def test_csv_analysis_displays_python_result_and_records_usage(self) -> None:
+        csv_file = CsvAttachment(filename="local.csv", content="region,amount\nLocalOnlyValue,34\n")
+        code = "print(34)"
+        call = {
+            "type": "function_call", "id": "fc_csv", "call_id": "call_csv",
+            "name": CSV_TOOL_NAME, "arguments": json.dumps({"code": code}), "status": "completed",
+        }
+        payloads: list[dict[str, Any]] = []
+
+        def respond(http_request: Request) -> Response:
+            self.assertNotIn("local.csv", http_request.content.decode())
+            self.assertNotIn("LocalOnlyValue", http_request.content.decode())
+            payload = json.loads(http_request.content)
+            self.assertFalse(payload["store"])
+            payloads.append(payload)
+            self.assertTrue(any(tool["name"] == CSV_TOOL_NAME for tool in payload["tools"]))
+            self.assertEqual(payload["tool_choice"], {"type": "function", "name": CSV_TOOL_NAME})
+            return Response(
+                200, headers={"Content-Type": "text/event-stream"},
+                stream=ResponsesWire([{
+                    "type": "response.completed", "sequence_number": 0, "response": completion(output=[call]),
+                }]),
+            )
+
+        with patch("clear_sky.openai_provider.analyze_csv", new=AsyncMock(return_value="34")) as analyze:
+            async with AsyncClient(transport=MockTransport(respond)) as http:
+                async with AsyncOpenAI(api_key="test-key", http_client=http) as client:
+                    provider = OpenAIProvider(client, (MODEL, "gpt-5.4-nano"))
+                    events = [event async for event in provider.stream(
+                        replace(request, csv_file=csv_file, require_csv=True)
+                    )]
+            analyze.assert_awaited_once_with(csv_file, CsvProgram(code=code))
+        self.assertEqual(len(payloads), 1)
+        self.assertEqual(events[0], GenerationToolStarted("analyze_csv"))
+        self.assertEqual(events[1], GenerationDelta("Python result\n\n    34"))
+        result = events[-1]
+        assert isinstance(result, GenerationFinished)
+        self.assertEqual(result.text, "Python result\n\n    34")
+        assert result.usage is not None and result.cost is not None
+        self.assertEqual(result.usage.total_tokens, 120)
+        self.assertEqual(result.cost.usd, Decimal("0.00015825"))
+
+    async def test_csv_analysis_requires_reported_tool_call(self) -> None:
+        wire = ResponsesWire([{"type": "response.completed", "sequence_number": 0, "response": completion()}])
+        transport = MockTransport(lambda _: Response(
+            200, headers={"Content-Type": "text/event-stream"}, stream=wire,
+        ))
+        csv_file = CsvAttachment(filename="sales.csv", content="amount\n34\n")
+        async with AsyncClient(transport=transport) as http:
+            async with AsyncOpenAI(api_key="test-key", http_client=http) as client:
+                provider = OpenAIProvider(client, (MODEL, "gpt-5.4-nano"))
+                events = [event async for event in provider.stream(
+                    replace(request, csv_file=csv_file, require_csv=True)
+                )]
+
+        self.assertEqual(len(events), 1)
+        result = events[0]
+        assert isinstance(result, GenerationFinished)
+        self.assertIsNone(result.text)
+        self.assertEqual(result.csv_error, "The model did not finish a valid CSV tool request.")
+
     async def test_luna_uses_and_records_low_reasoning_for_count_and_generation(self) -> None:
         luna = "gpt-6-luna"
         seen: list[str] = []

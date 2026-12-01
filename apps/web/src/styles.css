@@ -400,6 +400,48 @@ a {
   margin-bottom: 0.35rem;
 }
 
+.csv-attachment {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.45rem;
+  margin-bottom: 0.6rem;
+  min-width: 0;
+}
+
+.composer .csv-picker,
+.composer .csv-remove,
+.csv-filename {
+  position: relative;
+  min-height: 0;
+  margin: 0;
+  padding: 0.28rem 0.55rem;
+  border: 1px solid var(--line);
+  border-radius: 0.45rem;
+  color: var(--accent);
+  background: #eef4ee;
+  font-size: 0.8rem;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.csv-picker input {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  opacity: 0;
+  cursor: pointer;
+}
+
+.csv-picker:focus-within {
+  outline: 2px solid var(--accent);
+  outline-offset: 3px;
+}
+
+.csv-picker[data-disabled="true"] {
+  opacity: 0.6;
+}
+
 .composer-row {
   display: flex;
   align-items: flex-end;

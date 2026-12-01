@@ -19,7 +19,17 @@ export interface ModelCatalog {
 }
 
 export type ReasoningEffort = "none" | "low" | "medium" | "high" | "xhigh" | "max";
-export type ArtifactAction = "create" | "revise";
+export type ToolAction = "create" | "revise" | "analyze_csv";
+
+export interface CsvFile {
+  filename: string;
+  size_bytes: number;
+}
+
+export interface CsvAttachment {
+  filename: string;
+  content: string;
+}
 
 interface Usage {
   input_tokens: number;
@@ -62,6 +72,7 @@ export interface ConversationSummary {
 interface Conversation extends ConversationSummary {
   messages: Message[];
   model_runs: ModelRun[];
+  csv_file: CsvFile | null;
 }
 
 export function conversationUrl(id: string): string {
@@ -93,12 +104,13 @@ interface SendMessage {
   system_prompt: string | null;
   revision_artifact_id?: string;
   reasoning_effort?: ReasoningEffort;
+  csv_attachment?: CsvAttachment;
 }
 
 export type ReplyEvent =
-  | { type: "start"; run_id: string; conversation_id: string; message: Message; run: ModelRun }
+  | { type: "start"; run_id: string; conversation_id: string; message: Message; run: ModelRun; csv_file: CsvFile | null }
   | { type: "delta"; run_id: string; text: string }
-  | { type: "tool_started"; run_id: string; action: ArtifactAction }
+  | { type: "tool_started"; run_id: string; action: ToolAction }
   | { type: RunOutcome; run_id: string; run: ModelRun; message: Message | null };
 
 export async function loadModels(signal: AbortSignal): Promise<ModelCatalog> {
@@ -141,7 +153,12 @@ async function* streamEvents(path: string, body: SendMessage | RetryOptions): As
   });
   if (!response.ok) {
     const body = await response.json().catch(() => null) as { detail?: unknown } | null;
-    throw new Error(typeof body?.detail === "string" ? body.detail : "Could not send the message.");
+    const detail = body?.detail;
+    if (Array.isArray(detail)) {
+      const fileError = detail.find((item) => Array.isArray(item?.loc) && item.loc.includes("csv_attachment"));
+      if (typeof fileError?.msg === "string") throw new Error(fileError.msg.replace(/^Value error, /, ""));
+    }
+    throw new Error(typeof detail === "string" ? detail : "Could not send the message.");
   }
   if (!response.body) throw new Error("Could not open the reply stream.");
 

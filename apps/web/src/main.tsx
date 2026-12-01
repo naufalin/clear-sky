@@ -3,18 +3,22 @@ import { createRoot } from "react-dom/client";
 
 import {
   loadConversation, loadModels, retryReply, stopRun, streamReply,
-  type ArtifactAction, type ArtifactVersion, type Message, type ModelCatalog, type ModelRun,
-  type ReasoningEffort, type ReplyEvent,
+  type ArtifactVersion, type CsvAttachment, type CsvFile, type Message, type ModelCatalog, type ModelRun,
+  type ReasoningEffort, type ReplyEvent, type ToolAction,
 } from "./conversation";
 import { ArtifactPreview } from "./ArtifactPreview";
 import { ArtifactWorkspace, NARROW_ARTIFACT_LAYOUT, type ArtifactView } from "./ArtifactWorkspace";
 import { ConversationHistory } from "./ConversationHistory";
+import { CsvAttachmentControl } from "./CsvAttachmentControl";
 import { ModelRunDetails } from "./ModelRunDetails";
 import { ReplyMarkdown } from "./ReplyMarkdown";
 import "./styles.css";
 
 const effortLabels: Record<ReasoningEffort, string> = {
   none: "None", low: "Low", medium: "Medium", high: "High", xhigh: "Extra high", max: "Maximum",
+};
+const toolProgress: Record<ToolAction, string> = {
+  create: "Creating HTML artifact…", revise: "Revising HTML artifact…", analyze_csv: "Analyzing CSV…",
 };
 
 function App() {
@@ -29,12 +33,15 @@ function App() {
   const [effort, setEffort] = useState<ReasoningEffort | "">("");
   const [systemPrompt, setSystemPrompt] = useState("");
   const [draft, setDraft] = useState("");
+  const [csvFile, setCsvFile] = useState<CsvFile | null>(null);
+  const [pendingCsv, setPendingCsv] = useState<CsvAttachment | null>(null);
+  const [readingCsv, setReadingCsv] = useState(false);
   const [revision, setRevision] = useState<ArtifactVersion | null>(null);
   const [reply, setReply] = useState("");
   const [loading, setLoading] = useState(true);
   const [unavailable, setUnavailable] = useState(false);
   const [sending, setSending] = useState(false);
-  const [toolAction, setToolAction] = useState<ArtifactAction | null>(null);
+  const [toolAction, setToolAction] = useState<ToolAction | null>(null);
   const [activeRunId, setActiveRunId] = useState<string | null>(null);
   const [stopping, setStopping] = useState(false);
   const [error, setError] = useState("");
@@ -92,6 +99,7 @@ function App() {
       setSystemPrompt(lastRun?.system_prompt ?? "");
       setMessages(conversation?.messages ?? []);
       setRuns(conversation?.model_runs ?? []);
+      setCsvFile(conversation?.csv_file ?? null);
     }).catch((cause: unknown) => {
       if (request.signal.aborted) return;
       setUnavailable(true);
@@ -114,6 +122,7 @@ function App() {
       if (saved) {
         setMessages(saved.messages);
         setRuns(saved.model_runs);
+        setCsvFile(saved.csv_file);
         if (!saved.model_runs.some((run) => run.status === "running")) return;
       }
       timer = window.setTimeout(() => void refresh(), 350);
@@ -143,6 +152,7 @@ function App() {
       system_prompt: systemPrompt || null,
       revision_artifact_id: revision?.artifact_id,
       reasoning_effort: effort || undefined,
+      csv_attachment: pendingCsv ?? undefined,
     }), content);
   }
 
@@ -166,12 +176,14 @@ function App() {
           savedId = update.conversation_id;
           setActiveRunId(runId);
           setConversationId(savedId);
+          setCsvFile(update.csv_file ?? null);
           setHistoryRefresh((value) => value + 1);
           const url = new URL(window.location.href);
           url.searchParams.set("conversation", savedId);
           window.history.replaceState(null, "", url);
           if (newMessage !== undefined) {
             setRevision(null);
+            setPendingCsv(null);
             setMessages((previous) => [...previous, update.message]);
           }
           setRuns((previous) => [...previous, update.run]);
@@ -205,6 +217,7 @@ function App() {
         if (saved) {
           setMessages(saved.messages);
           setRuns(saved.model_runs);
+          setCsvFile(saved.csv_file);
           const savedRun = saved.model_runs.find((run) => run.id === runId);
           const artifact = saved.messages.find((message) => message.id === savedRun?.assistant_message_id)
             ?.artifacts.at(-1);
@@ -232,10 +245,9 @@ function App() {
     }
   }
 
-  const cannotSend = loading || unavailable || sending || waitingForRun;
+  const cannotSend = loading || unavailable || sending || waitingForRun || readingCsv;
   const latestRun = runs.at(-1);
-  const progressText = stopping ? "Stopping reply…" : toolAction === "create" ? "Creating HTML artifact…"
-    : toolAction === "revise" ? "Revising HTML artifact…" : "Generating reply…";
+  const progressText = stopping ? "Stopping reply…" : toolAction ? toolProgress[toolAction] : "Generating reply…";
   const runsByMessage = new Map<number, ModelRun[]>();
   for (const run of runs) {
     const messageId = run.assistant_message_id ?? run.user_message_id;
@@ -304,7 +316,7 @@ function App() {
                       artifact={artifact}
                       open={showArtifacts && artifact.id === selectedArtifact?.id && artifactView === "preview"}
                       onOpen={() => openArtifact(artifact)}
-                      disabled={cannotSend}
+                      disabled={cannotSend || pendingCsv !== null}
                       onRevise={() => reviseArtifact(artifact)}
                     />
                   ))}
@@ -380,6 +392,15 @@ function App() {
                 <button type="button" onClick={() => setRevision(null)}>Clear</button>
               </div>
             )}
+            <CsvAttachmentControl
+              attached={csvFile}
+              pending={pendingCsv}
+              disabled={cannotSend || revision !== null}
+              loading={readingCsv}
+              onChange={setPendingCsv}
+              onLoading={setReadingCsv}
+              onError={setError}
+            />
             <label htmlFor="message">Message</label>
             <div className="composer-row">
               <textarea
@@ -410,7 +431,7 @@ function App() {
             onView={setArtifactView}
             onClose={closeArtifacts}
             onRevise={reviseArtifact}
-            disabled={cannotSend}
+            disabled={cannotSend || pendingCsv !== null}
           />
         )}
       </div>

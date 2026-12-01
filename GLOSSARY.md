@@ -20,6 +20,10 @@ The saved result of one creation or revision of an artifact.
 
 One use of a tool by the agent during a conversation.
 
+**CSV attachment**
+
+One CSV file saved with a conversation. Follow-up messages can use the same file.
+
 **Model run**
 
 One invocation of a model with a specific input and configuration.

@@ -14,6 +14,7 @@ from clear_sky.artifact_tool import (
     HtmlRevisionInput,
     RevisionSource,
 )
+from clear_sky.csv_analysis import CsvAnalysisError, CsvAttachment, CsvProgram, analyze_csv
 from clear_sky.demo_artifacts import (
     DATE_FILTER,
     DEMO_ARTIFACT,
@@ -24,7 +25,7 @@ from clear_sky.demo_artifacts import (
 
 Role = Literal["user", "assistant"]
 ReasoningEffort = Literal["none", "low", "medium", "high", "xhigh", "max"]
-ArtifactAction = Literal["create", "revise"]
+ToolAction = Literal["create", "revise", "analyze_csv"]
 GenerationSettings = dict[str, bool | int | str]
 
 
@@ -58,6 +59,8 @@ class GenerationRequest:
     revision: RevisionSource | None = None
     revision_requested: bool = False
     reasoning_effort: ReasoningEffort | None = None
+    csv_file: CsvAttachment | None = None
+    require_csv: bool = False
 
 
 @dataclass(frozen=True)
@@ -72,7 +75,7 @@ class GenerationDelta:
 
 @dataclass(frozen=True)
 class GenerationToolStarted:
-    action: ArtifactAction
+    action: ToolAction
 
 
 @dataclass(frozen=True)
@@ -90,6 +93,7 @@ class GenerationFinished:
     tool_calls: tuple[GenerationToolCall, ...] = ()
     tool_failed: bool = False
     output_limit_reached: bool = False
+    csv_error: str | None = None
 
 
 GenerationEvent = GenerationStarted | GenerationDelta | GenerationToolStarted | GenerationFinished
@@ -157,8 +161,23 @@ class DeterministicProvider:
 
     async def stream(self, request: GenerationRequest) -> AsyncGenerator[GenerationEvent, None]:
         messages = request.messages
-        if (tool_call := demo_artifact_call(request)) is not None:
+        if not request.require_csv and (tool_call := demo_artifact_call(request)) is not None:
             yield GenerationFinished(text=None, tool_calls=(tool_call,))
+            return
+        if request.csv_file is not None:
+            yield GenerationToolStarted("analyze_csv")
+            try:
+                result = await analyze_csv(request.csv_file, CsvProgram(code=(
+                    "import csv\n"
+                    "with open('/tmp/input.csv', encoding='utf-8-sig', newline='') as file:\n"
+                    "    print(sum(1 for _ in csv.DictReader(file)))"
+                )))
+            except CsvAnalysisError as error:
+                yield GenerationFinished(text=None, csv_error=str(error))
+                return
+            text = f"CSV data rows: {result}."
+            yield GenerationDelta(text)
+            yield GenerationFinished(text=text)
             return
         previous_user = next(
             (message for message in reversed(messages[:-1]) if message.role == "user"), None
