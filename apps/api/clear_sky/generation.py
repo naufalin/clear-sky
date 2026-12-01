@@ -89,7 +89,8 @@ GenerationEvent = GenerationStarted | GenerationDelta | GenerationFinished
 class GenerationProvider(Protocol):
     name: str
     models: tuple[str, ...]
-    settings: GenerationSettings
+
+    def settings_for(self, model: str) -> GenerationSettings: ...
 
     def stream(self, request: GenerationRequest) -> AsyncGenerator[GenerationEvent, None]: ...
 
@@ -133,7 +134,9 @@ def demo_artifact_call(request: GenerationRequest) -> GenerationToolCall | None:
 class DeterministicProvider:
     name = "Deterministic provider"
     models: tuple[str, ...] = ("deterministic", "deterministic-alt")
-    settings: GenerationSettings = {}
+
+    def settings_for(self, model: str) -> GenerationSettings:
+        return {}
 
     async def close(self) -> None:
         pass

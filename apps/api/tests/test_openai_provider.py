@@ -2,6 +2,7 @@ import asyncio
 import json
 import unittest
 from collections.abc import AsyncIterator
+from dataclasses import replace
 from decimal import Decimal
 from typing import Any
 from uuid import uuid4
@@ -94,6 +95,35 @@ request = GenerationRequest(
 
 
 class OpenAIProviderTests(unittest.IsolatedAsyncioTestCase):
+    async def test_luna_uses_and_records_low_reasoning_for_count_and_generation(self) -> None:
+        luna = "gpt-6-luna"
+        seen: list[str] = []
+        wire = ResponsesWire([{
+            "type": "response.completed", "sequence_number": 0, "response": completion(model=luna),
+        }])
+
+        async def respond(http_request: Request) -> Response:
+            self.assertEqual(json.loads(http_request.content)["reasoning"], {"effort": "low"})
+            seen.append(http_request.url.path)
+            if http_request.url.path.endswith("/input_tokens"):
+                return Response(200, json={"object": "response.input_tokens", "input_tokens": 100})
+            return Response(200, stream=wire, headers={"Content-Type": "text/event-stream"})
+
+        async with AsyncClient(transport=MockTransport(respond)) as http:
+            async with AsyncOpenAI(api_key="test-key", http_client=http) as client:
+                provider = OpenAIProvider(client, (MODEL, luna))
+                luna_request = replace(request, model=luna)
+                self.assertEqual(await provider.count_input_tokens(luna_request), 100)
+                result = [event async for event in provider.stream(luna_request)][-1]
+                self.assertEqual(provider.settings_for(luna)["reasoning_effort"], "low")
+                self.assertNotIn("reasoning_effort", provider.settings_for(MODEL))
+
+        self.assertEqual(seen, ["/v1/responses/input_tokens", "/v1/responses"])
+        assert isinstance(result, GenerationFinished)
+        self.assertEqual(result.resolved_model, luna)
+        assert result.cost is not None
+        self.assertEqual(result.cost.usd, Decimal("0.0000191"))
+
     async def test_sends_settings_and_normalizes_the_completed_stream(self) -> None:
         hosts = ("cdn.jsdelivr.net", "library-assets.example.test")
         wire = ResponsesWire([

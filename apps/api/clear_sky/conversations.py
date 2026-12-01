@@ -343,7 +343,7 @@ class Conversations:
                             target = answer
 
             source = None
-            settings = dict(self.provider.settings)
+            settings = self.provider.settings_for(model)
             if target is not None:
                 html = await session.scalar(
                     select(ArtifactVersion.html).where(ArtifactVersion.id == target.version_id)

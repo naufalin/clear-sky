@@ -45,6 +45,8 @@ The default model list is `gpt-5.4-mini,gpt-5.4-nano`. Use models that support R
 
 Choose a model and open **System prompt** to edit the instructions. Send a message, or select **Stop** while the reply streams. Open the run details below a message to see its status and metrics. Clear Sky keeps completed replies when a later run stops or fails.
 
+Time to first text measures the wait from the provider call to the first visible text. Clear Sky requests low reasoning effort for `gpt-6-luna` and records that setting with the run. [OpenAI reasoning guide](https://developers.openai.com/api/docs/guides/reasoning)
+
 OpenAI receives the saved conversation messages and the system prompt for each live run. Clear Sky stores the accepted input and settings in PostgreSQL. Run logs include the run ID and outcome.
 
 Costs for supported OpenAI models use verified Standard rates. Estimates include uncached input, cached input, billed cache writes, and output. They use long-context rates when applicable. Each estimate shows the rate source and date. The app shows missing usage or cost as **Unavailable**. [OpenAI pricing](https://developers.openai.com/api/docs/pricing)

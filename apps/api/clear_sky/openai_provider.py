@@ -1,11 +1,12 @@
 import json
 from collections.abc import AsyncGenerator, AsyncIterator
-from typing import Literal, TypedDict
+from typing import Literal, NotRequired, TypedDict
 
 from anyio import CancelScope
 from httpx2 import AsyncByteStream
 from openai import AsyncOpenAI
 from openai.types.responses import FunctionToolParam, Response, ResponseInputParam
+from openai.types.shared_params import Reasoning, ReasoningEffort
 
 from clear_sky.artifact_tool import HTML_TOOL_NAME, REVISE_TOOL_NAME
 from clear_sky.config import DEFAULT_PREVIEW_LIBRARY_HOSTS
@@ -22,6 +23,7 @@ from clear_sky.generation import (
 from clear_sky.pricing import estimate_openai_cost
 
 MAX_OUTPUT_TOKENS = 4096
+REASONING_EFFORTS: dict[str, ReasoningEffort] = {"gpt-6-luna": "low"}
 
 
 def html_tool(library_hosts: tuple[str, ...], *, revision: bool = False) -> FunctionToolParam:
@@ -165,16 +167,11 @@ class ResponsesInput(TypedDict):
     instructions: str | None
     tools: list[FunctionToolParam]
     parallel_tool_calls: Literal[False]
+    reasoning: NotRequired[Reasoning]
 
 
 class OpenAIProvider:
     name = "OpenAI"
-    settings: GenerationSettings = {
-        "max_output_tokens": MAX_OUTPUT_TOKENS,
-        "store": False,
-        "service_tier": "default",
-        "parallel_tool_calls": False,
-    }
 
     def __init__(
         self,
@@ -191,6 +188,17 @@ class OpenAIProvider:
     async def close(self) -> None:
         await self.client.close()
 
+    def settings_for(self, model: str) -> GenerationSettings:
+        settings: GenerationSettings = {
+            "max_output_tokens": MAX_OUTPUT_TOKENS,
+            "store": False,
+            "service_tier": "default",
+            "parallel_tool_calls": False,
+        }
+        if (effort := REASONING_EFFORTS.get(model)) is not None:
+            settings["reasoning_effort"] = effort
+        return settings
+
     def request_input(self, request: GenerationRequest) -> ResponsesInput:
         if request.revision_requested:
             tools = [self.revision_tool] if request.revision is not None else []
@@ -198,13 +206,16 @@ class OpenAIProvider:
             tools = [self.artifact_tool, self.revision_tool]
         else:
             tools = [self.artifact_tool]
-        return {
+        options: ResponsesInput = {
             "model": request.model,
             "input": response_input(request),
             "instructions": request.system_prompt,
             "tools": tools,
             "parallel_tool_calls": False,
         }
+        if (effort := REASONING_EFFORTS.get(request.model)) is not None:
+            options["reasoning"] = {"effort": effort}
+        return options
 
     async def count_input_tokens(self, request: GenerationRequest) -> int:
         counted = await self.client.responses.input_tokens.count(**self.request_input(request))
