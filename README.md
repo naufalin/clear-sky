@@ -10,11 +10,19 @@ Install Python 3.12 or later, uv, Node.js 24, and PostgreSQL. Start PostgreSQL a
 createdb -h 127.0.0.1 clear_sky
 ```
 
-From the repo root, start the API in a terminal. Add your PostgreSQL user or credentials to the database URL if needed. Run one API instance per database.
+From the repo root, copy [the settings template](.env.example) to `.env`. Add your PostgreSQL user or credentials to `DATABASE_URL` if needed. Git ignores `.env`.
 
 ```sh
+cp -n .env.example .env
+```
+
+Load `.env` into the API terminal, then start the API. Run one API instance per database.
+
+```sh
+set -a
+. ./.env
+set +a
 cd apps/api
-export DATABASE_URL='postgresql+psycopg://127.0.0.1/clear_sky'
 uv sync --locked
 uv run --locked alembic upgrade head
 uv run --locked uvicorn clear_sky.main:app --host 127.0.0.1 --port 8000
@@ -32,7 +40,7 @@ Open [Clear Sky](http://127.0.0.1:5173). Send a message and wait for the reply. 
 
 ## Use OpenAI
 
-Set `OPENAI_API_KEY` in the API terminal. Set `CLEAR_SKY_PROVIDER=openai`, then start or restart the API. The web app uses the same local URL.
+In `.env`, uncomment `OPENAI_API_KEY` and set it to your key. Set `CLEAR_SKY_PROVIDER=openai`, reload `.env`, and restart the API. The web app uses the same local URL.
 
 The default model list is `gpt-5.4-mini,gpt-5.4-nano`. Use models that support Responses API function calling. Set `OPENAI_MODELS` to a comma-separated list of at least two model IDs available to your OpenAI project. Use `CLEAR_SKY_PROVIDER=deterministic` to switch to local replies.
 
@@ -54,10 +62,10 @@ The browser opens the HTML in a sandboxed iframe. The preview response also sets
 
 The preview includes `cdn.jsdelivr.net`, `cdnjs.cloudflare.com`, and `unpkg.com` by default.
 
-To add a host, set `CLEAR_SKY_PREVIEW_EXTRA_LIBRARY_HOSTS` in the API terminal and restart the API. Use a comma-separated list of dotted ASCII hostnames. Enter each host without a scheme, port, path, or wildcard.
+To add a host, set `CLEAR_SKY_PREVIEW_EXTRA_LIBRARY_HOSTS` in `.env`. Reload `.env` and restart the API. Use a comma-separated list of dotted ASCII hostnames. Enter each host without a scheme, port, path, or wildcard.
 
 ```sh
-export CLEAR_SKY_PREVIEW_EXTRA_LIBRARY_HOSTS='assets.example.com,static.example.com'
+CLEAR_SKY_PREVIEW_EXTRA_LIBRARY_HOSTS='assets.example.com,static.example.com'
 ```
 
 Replace the example names with your library hosts. The app uses the same list in the preview policy and the OpenAI artifact tool instructions. Ask the agent to embed any data the page needs.
@@ -72,12 +80,14 @@ With the deterministic provider, create the sales dashboard and send **Create an
 
 ## Run baseline evals
 
-Create a PostgreSQL database for evals. From the repo root, apply the migrations and run the dataset with the deterministic provider. Use a new output directory for each run.
+Create a PostgreSQL database for evals. Set its URL in `EVAL_DATABASE_URL` in `.env`. From the repo root, load the settings and apply the migrations. Use a new output directory for each run.
 
 ```sh
 createdb -h 127.0.0.1 clear_sky_eval
+set -a
+. ./.env
+set +a
 cd apps/api
-export EVAL_DATABASE_URL='postgresql+psycopg://127.0.0.1/clear_sky_eval'
 DATABASE_URL="$EVAL_DATABASE_URL" uv run --locked alembic upgrade head
 uv run --locked python -m clear_sky.evals \
   --dataset ../../evals/baseline-v1.jsonl \
