@@ -1,7 +1,7 @@
 import unittest
 from pathlib import Path
 
-from clear_sky.evals.dataset import CASE_ADAPTER, load_dataset, score
+from clear_sky.evals.dataset import ArtifactRevisionCase, CASE_ADAPTER, ExactTextCase, JsonSchemaCase, load_dataset, score
 
 BASELINE = Path(__file__).resolve().parents[3] / "evals" / "baseline-v1.jsonl"
 
@@ -19,15 +19,18 @@ class DatasetTests(unittest.TestCase):
         self.assertEqual(set(replies), {case.id for case in dataset.cases})
         for case in dataset.cases:
             with self.subTest(case=case.id):
+                assert not isinstance(case, ArtifactRevisionCase)
                 self.assertTrue(score(case, replies[case.id]))
                 self.assertFalse(score(case, "Unrelated reply."))
 
     def test_known_answer_rejects_a_contradiction(self) -> None:
         case = next(case for case in load_dataset(BASELINE).cases if case.id == "known-capital")
+        assert isinstance(case, ExactTextCase)
         self.assertFalse(score(case, "Mombasa is the capital of Kenya, not Nairobi."))
 
     def test_structured_scorer_checks_json_and_expected_values(self) -> None:
         case = next(case for case in load_dataset(BASELINE).cases if case.id == "extract-order")
+        assert isinstance(case, JsonSchemaCase)
         for reply in (
             '{"order_id":"A17","units":5,"paid":true}',
             '{"order_id":"A17","units":NaN,"paid":true}',
@@ -44,4 +47,5 @@ class DatasetTests(unittest.TestCase):
             "scorer": "json_schema",
             "expected": {"$ref": "https://example.invalid/schema.json"},
         })
+        assert isinstance(case, JsonSchemaCase)
         self.assertFalse(score(case, "{}"))

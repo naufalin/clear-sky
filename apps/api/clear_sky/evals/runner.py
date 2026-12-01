@@ -8,7 +8,8 @@ from openai import OpenAIError
 from pydantic import BaseModel, Field
 
 from clear_sky.conversations import Conversations
-from clear_sky.evals.dataset import Dataset, EvalCase, score
+from clear_sky.evals.artifact_revision import ArtifactRevisionResult, ArtifactRevisionScorer
+from clear_sky.evals.dataset import ArtifactRevisionCase, Dataset, EvalCase, score
 from clear_sky.generation import GenerationRequest
 from clear_sky.openai_provider import MAX_OUTPUT_TOKENS, OpenAIProvider
 from clear_sky.pricing import STANDARD_RATES
@@ -35,6 +36,7 @@ class EvalAttempt(BaseModel):
     answer: str | None = None
     detail: str | None = None
     runs: list[ModelRunView] = Field(default_factory=list)
+    artifact_result: ArtifactRevisionResult | None = None
 
 
 class TokenCountFailed(Exception):
@@ -76,6 +78,7 @@ async def run_case(
     repetition: int,
     budget: SpendBudget | None,
 ) -> EvalAttempt:
+    artifact_scorer = ArtifactRevisionScorer(case.expected) if isinstance(case, ArtifactRevisionCase) else None
     attempt = EvalAttempt(
         case_id=case.id,
         tags=case.tags,
@@ -83,8 +86,9 @@ async def run_case(
         configuration=configuration.name,
         repetition=repetition,
         outcome="missing_response",
+        artifact_result=artifact_scorer.result if artifact_scorer is not None else None,
     )
-    for message in case.messages:
+    for turn_number, message in enumerate(case.messages, start=1):
         attempt.answer = None
         try:
             turn = await agent.begin(
@@ -115,6 +119,8 @@ async def run_case(
             await agent.cleanup(turn)
         run = terminal.run if terminal is not None else await agent.read_run(turn.started.run_id)
         attempt.runs.append(run)
+        if artifact_scorer is not None:
+            await artifact_scorer.observe(agent, attempt.conversation_id, turn_number, run.assistant_message_id)
 
         empty_reply = turn.result is not None and turn.result.text == ""
         if terminal is not None and terminal.type == "failed" and (not empty_reply or terminal.run.tool_error):
@@ -127,7 +133,12 @@ async def run_case(
         attempt.answer = terminal.message.content
 
     if attempt.answer is not None:
-        attempt.outcome = "passed" if score(case, attempt.answer) else "failed_check"
+        if isinstance(case, ArtifactRevisionCase):
+            assert artifact_scorer is not None
+            passed = artifact_scorer.result.passed
+        else:
+            passed = score(case, attempt.answer)
+        attempt.outcome = "passed" if passed else "failed_check"
     return attempt
 
 

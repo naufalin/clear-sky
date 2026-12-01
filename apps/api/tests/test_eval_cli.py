@@ -7,6 +7,7 @@ import unittest
 from pathlib import Path
 
 DATABASE_URL = os.environ.get("TEST_EVAL_DATABASE_URL")
+ARTIFACT_DATASET = Path(__file__).resolve().parents[3] / "evals" / "artifact-revision-v1.jsonl"
 
 
 @unittest.skipUnless(DATABASE_URL, "Set TEST_EVAL_DATABASE_URL for the PostgreSQL eval checks.")
@@ -64,3 +65,77 @@ class EvalCliTests(unittest.TestCase):
             self.assertEqual(retry.returncode, 2)
             self.assertIn("output directory", retry.stderr)
             self.assertEqual(json.loads((output / "results.json").read_text()), result)
+
+    def test_checks_artifact_revision_and_keeps_originals_readable(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            output = Path(temporary) / "result"
+            self.run_artifact_eval(ARTIFACT_DATASET, output)
+            result = json.loads((output / "results.json").read_text())
+            self.assertEqual(result["dataset"]["version"], "artifact-revision-v1")
+            self.assertEqual(result["scorer_versions"], {"artifact_revision": 1})
+            self.assertEqual(len(result["attempts"]), 2)
+            expected_checks = {
+                "created_dashboard": True,
+                "created_calculator": True,
+                "asked_for_clarification": True,
+                "saved_no_version_before_clarification": True,
+                "added_one_dashboard_version": True,
+                "kept_only_the_original_calculator_version": True,
+                "kept_original_message_links": True,
+                "read_original_versions": True,
+            }
+            for attempt in result["attempts"]:
+                with self.subTest(configuration=attempt["configuration"]):
+                    self.assertEqual(attempt["outcome"], "passed")
+                    self.assertEqual(len(attempt["runs"]), 4)
+                    artifacts = attempt["artifact_result"]
+                    self.assertEqual(artifacts["checks"], expected_checks)
+                    dashboard = artifacts["dashboard_original"]
+                    calculator = artifacts["calculator_original"]
+                    revision = artifacts["dashboard_revision"]
+                    self.assertEqual(revision["artifact_id"], dashboard["artifact_id"])
+                    self.assertNotEqual(revision["id"], dashboard["id"])
+                    self.assertNotEqual(calculator["artifact_id"], dashboard["artifact_id"])
+                    self.assertEqual([dashboard["version"], calculator["version"], revision["version"]], [1, 1, 2])
+            summary = (output / "summary.md").read_text()
+            self.assertIn("| Asked for clarification | Pass | Pass |", summary)
+            self.assertIn("| Read original versions | Pass | Pass |", summary)
+
+    def test_flags_a_version_saved_at_the_clarification_step(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            output = root / "result"
+            dataset = root / "early-revision.jsonl"
+            header, record = ARTIFACT_DATASET.read_text().splitlines()
+            case = json.loads(record)
+            case["messages"][2] = case["messages"][3]
+            dataset.write_text(f"{header}\n{json.dumps(case)}\n", encoding="utf-8")
+            self.run_artifact_eval(dataset, output)
+
+            result = json.loads((output / "results.json").read_text())
+            for attempt in result["attempts"]:
+                with self.subTest(configuration=attempt["configuration"]):
+                    self.assertEqual(attempt["outcome"], "failed_check")
+                    artifact_result = attempt["artifact_result"]
+                    self.assertEqual(artifact_result["dashboard_revision"]["version"], 3)
+                    checks = artifact_result["checks"]
+                    self.assertFalse(checks["asked_for_clarification"])
+                    self.assertFalse(checks["saved_no_version_before_clarification"])
+                    self.assertFalse(checks["added_one_dashboard_version"])
+                    self.assertTrue(checks["kept_only_the_original_calculator_version"])
+                    self.assertTrue(checks["read_original_versions"])
+            self.assertIn(
+                "| Saved no version before clarification | Fail | Fail |",
+                (output / "summary.md").read_text(),
+            )
+
+    def run_artifact_eval(self, dataset: Path, output: Path) -> None:
+        finished = subprocess.run(
+            [
+                sys.executable, "-m", "clear_sky.evals",
+                "--dataset", str(dataset), "--output", str(output),
+            ],
+            env={**os.environ, "EVAL_DATABASE_URL": DATABASE_URL or "", "OPENAI_API_KEY": ""},
+            capture_output=True, text=True, timeout=30,
+        )
+        self.assertEqual(finished.returncode, 0, finished.stderr)

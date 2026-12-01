@@ -98,10 +98,13 @@ class GenerationProvider(Protocol):
 
 def demo_artifact_call(request: GenerationRequest) -> GenerationToolCall | None:
     prompt = request.messages[-1].content.casefold()
-    if prompt == DEMO_PROMPT.casefold():
-        return GenerationToolCall(HTML_TOOL_NAME, DEMO_ARTIFACT.model_dump_json())
-    if prompt == DEMO_CALCULATOR_PROMPT.casefold():
-        return GenerationToolCall(HTML_TOOL_NAME, DEMO_CALCULATOR.model_dump_json())
+    for creation_prompt, artifact in (
+        (DEMO_PROMPT, DEMO_ARTIFACT),
+        (DEMO_CALCULATOR_PROMPT, DEMO_CALCULATOR),
+    ):
+        titled_prompt = f"{creation_prompt}. Title it {artifact.title}."
+        if prompt in (creation_prompt.casefold(), titled_prompt.casefold()):
+            return GenerationToolCall(HTML_TOOL_NAME, artifact.model_dump_json())
 
     if not request.revision_requested:
         return None

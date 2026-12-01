@@ -1,6 +1,6 @@
 # 07. Evaluate artifact creation and revision
 
-Status: ready-for-agent
+Status: complete
 
 ## Parent
 
@@ -14,11 +14,11 @@ Add a versioned eval case that creates a dashboard and a calculator, then revise
 
 ## Acceptance criteria
 
-- [ ] From the eval CLI, create both artifacts in one conversation and request a date filter on the dashboard.
-- [ ] Score whether the dashboard gets exactly one new version and the calculator keeps its original version.
-- [ ] Check that the original messages still refer to their original versions and that those versions can be read.
-- [ ] Check that an unclear revision request produces a clarification before any new version is saved.
-- [ ] Include the artifact outcomes in the JSON results and readable summary. Run the case in CI with the deterministic fake provider.
+- [x] From the eval CLI, create both artifacts in one conversation and request a date filter on the dashboard.
+- [x] Score whether the dashboard gets exactly one new version and the calculator keeps its original version.
+- [x] Check that the original messages still refer to their original versions and that those versions can be read.
+- [x] Check that an unclear revision request produces a clarification before any new version is saved.
+- [x] Include the artifact outcomes in the JSON results and readable summary. Run the case in CI with the deterministic fake provider.
 
 ## Blocked by
 

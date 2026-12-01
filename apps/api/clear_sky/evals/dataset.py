@@ -55,9 +55,25 @@ class JsonSchemaCase(CaseInput):
     expected: dict[str, JsonValue]
 
 
-EvalCase = Annotated[ExactTextCase | ContainsTextCase | JsonSchemaCase, Field(discriminator="scorer")]
+class ArtifactRevisionExpected(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    dashboard_title_contains: NonemptyText
+    calculator_title_contains: NonemptyText
+    clarification: NonemptyText
+
+
+class ArtifactRevisionCase(CaseInput):
+    scorer: Literal["artifact_revision"]
+    # Create the dashboard, create the calculator, ask for an unclear edit, then name the dashboard.
+    messages: Annotated[tuple[UserTurn, ...], Field(min_length=4, max_length=4)]
+    expected: ArtifactRevisionExpected
+
+
+TextCase = ExactTextCase | ContainsTextCase | JsonSchemaCase
+EvalCase = Annotated[TextCase | ArtifactRevisionCase, Field(discriminator="scorer")]
 CASE_ADAPTER: TypeAdapter[EvalCase] = TypeAdapter(EvalCase)
-SCORER_VERSIONS = {"exact_text": 1, "contains_text": 1, "json_schema": 1}
+SCORER_VERSIONS = {"exact_text": 1, "contains_text": 1, "json_schema": 1, "artifact_revision": 1}
 
 
 @dataclass(frozen=True)
@@ -108,7 +124,7 @@ def reject_non_json_number(value: str) -> Never:
     raise ValueError("Use a finite JSON number.")
 
 
-def score(case: EvalCase, answer: str) -> bool:
+def score(case: TextCase, answer: str) -> bool:
     if isinstance(case, ExactTextCase):
         return normalize_text(answer) == normalize_text(case.expected)
     if isinstance(case, ContainsTextCase):

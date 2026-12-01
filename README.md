@@ -84,7 +84,7 @@ uv run --locked python -m clear_sky.evals \
   --output ../../eval-results/local
 ```
 
-The deterministic provider tests the eval workflow. Its replies can fail the checks written for live models. Each case has a stable ID, tags, user messages, a scorer, and an expected result. The available scorers are `exact_text`, `contains_text`, and `json_schema`. The CLI scores the final reply after it sends all user messages in order.
+The deterministic provider tests the eval workflow. Its replies can fail the checks written for live models. Each case has a stable ID, tags, user messages, a scorer, and an expected result. The baseline dataset uses `exact_text`, `contains_text`, and `json_schema` to score the final reply.
 
 Set `OPENAI_API_KEY` before you run a live comparison. Set the model IDs with `--baseline-model` and `--candidate-model`. The CLI uses the first two configured model IDs by default. To compare system prompts, select the same model twice and set `--baseline-system-prompt` and `--candidate-system-prompt`.
 
@@ -98,6 +98,20 @@ uv run --locked python -m clear_sky.evals \
 The spend limit covers both configurations and all repetitions. Before each live model request, the CLI reserves its uncached input cost and its maximum output cost. It keeps the reservation for the rest of the eval. Requests that exceed the remaining budget are skipped. [OpenAI pricing](https://developers.openai.com/api/docs/pricing)
 
 Open `summary.md` for the comparison and `results.json` for case results, reply text, and run IDs. The summary counts provider errors and missing replies as failures. It reports budget skips and excludes them from paired pass rates. It gives coverage counts for latency, token use, and cost. The report contains system prompts. The eval database keeps the full conversation and run records.
+
+### Run the artifact revision eval
+
+From `apps/api`, use the same eval database to run the artifact case.
+
+```sh
+uv run --locked python -m clear_sky.evals \
+  --dataset ../../evals/artifact-revision-v1.jsonl \
+  --output ../../eval-results/artifact-revision
+```
+
+The case creates a dashboard and a calculator in one conversation. It asks for a date filter without naming the artifact. The `artifact_revision` scorer checks for a clarification and verifies that the version list stays the same. The final request names the dashboard.
+
+The scorer checks that only the dashboard gains a version. It also checks that each original message still links to its original version. It reads both original HTML documents and compares them with the versions read before the edit. The JSON report records the artifact and version IDs. The summary shows which checks pass, fail, or do not run. GitHub Actions verifies that the deterministic provider passes this case.
 
 ## Run the checks
 

@@ -4,14 +4,15 @@ import os
 import unittest
 from collections.abc import AsyncGenerator
 from decimal import Decimal
+from pathlib import Path
 
 from httpx2 import AsyncClient, MockTransport, Request, Response
 from openai import AsyncOpenAI
 from sqlalchemy.ext.asyncio import AsyncEngine, async_sessionmaker, create_async_engine
 
 from clear_sky.conversations import Conversations
-from clear_sky.evals.dataset import Dataset, DatasetInfo, ExactTextCase, UserTurn
-from clear_sky.evals.report import CodeRevision, make_report
+from clear_sky.evals.dataset import Dataset, DatasetInfo, ExactTextCase, UserTurn, load_dataset
+from clear_sky.evals.report import CodeRevision, make_report, summary_markdown
 from clear_sky.evals.runner import EvalConfiguration, SpendBudget, run_dataset
 from clear_sky.generation import (
     DeterministicProvider, GenerationDelta, GenerationEvent, GenerationFinished, GenerationRequest,
@@ -68,6 +69,14 @@ class OutcomeProvider(DeterministicProvider):
             self.active -= 1
 
 
+class ClarificationErrorProvider(DeterministicProvider):
+    async def stream(self, request: GenerationRequest) -> AsyncGenerator[GenerationEvent, None]:
+        if request.messages[-1].content == "Add a date filter":
+            raise RuntimeError("Fixture provider error")
+        async for event in super().stream(request):
+            yield event
+
+
 @unittest.skipUnless(DATABASE_URL, "Set TEST_EVAL_DATABASE_URL for the PostgreSQL eval checks.")
 class EvalRunnerTests(unittest.IsolatedAsyncioTestCase):
     async def asyncSetUp(self) -> None:
@@ -95,6 +104,23 @@ class EvalRunnerTests(unittest.IsolatedAsyncioTestCase):
         self.assertIsNone(report.summaries["candidate"].cost_usd)
         self.assertEqual(report.summaries["candidate"].cost_covered_runs, 0)
         self.assertEqual(len({attempt.conversation_id for attempt in attempts}), 8)
+
+    async def test_reports_artifact_checks_that_a_provider_error_prevented(self) -> None:
+        dataset = load_dataset(Path(__file__).resolve().parents[3] / "evals" / "artifact-revision-v1.jsonl")
+        provider = ClarificationErrorProvider()
+        agent = Conversations(async_sessionmaker(self.engine, expire_on_commit=False), provider)
+        pair = configurations(*provider.models)
+        attempts = await run_dataset(agent, dataset, pair, repetitions=1, concurrency=2)
+        report = make_report(
+            dataset, CodeRevision(revision=None, dirty=None), provider.name, pair, attempts,
+            repetitions=1, concurrency=2, budget=None,
+        )
+        summary = summary_markdown(report)
+        self.assertIn("| Created dashboard | Pass | Pass |", summary)
+        self.assertIn("| Added one dashboard version | Not run | Not run |", summary)
+        for attempt in report.model_dump(mode="json")["attempts"]:
+            self.assertEqual(attempt["outcome"], "provider_error")
+            self.assertIsNone(attempt["artifact_result"]["checks"]["read_original_versions"])
 
     async def test_reserves_spend_before_any_generation_and_counts_the_same_input(self) -> None:
         counted = []

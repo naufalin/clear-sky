@@ -236,11 +236,28 @@ def summary_markdown(report: EvalReport) -> str:
         ])
 
     lines.extend(["", "| Eval case | Repetition | Baseline | Candidate |", "| --- | --- | --- | --- |"])
-    for first_attempt, second_attempt in zip(report.attempts[::2], report.attempts[1::2], strict=True):
+    pairs = list(zip(report.attempts[::2], report.attempts[1::2], strict=True))
+    for first_attempt, second_attempt in pairs:
         lines.append(
             f"| {cell(first_attempt.case_id)} | {first_attempt.repetition} | "
             f"{first_attempt.outcome.replace('_', ' ')} | {second_attempt.outcome.replace('_', ' ')} |"
         )
+    for first_attempt, second_attempt in pairs:
+        first_checks = first_attempt.artifact_result.checks.model_dump() if first_attempt.artifact_result else {}
+        second_checks = second_attempt.artifact_result.checks.model_dump() if second_attempt.artifact_result else {}
+        names = dict.fromkeys((*first_checks, *second_checks))
+        if names:
+            lines.extend([
+                "",
+                f"### {cell(first_attempt.case_id)}, repetition {first_attempt.repetition}",
+                "",
+                "| Artifact check | Baseline | Candidate |",
+                "| --- | --- | --- |",
+            ])
+            labels = {True: "Pass", False: "Fail", None: "Not run"}
+            for name in names:
+                label = name.replace("_", " ").capitalize()
+                lines.append(f"| {label} | {labels[first_checks.get(name)]} | {labels[second_checks.get(name)]} |")
     return "\n".join(lines) + "\n"
 
 
