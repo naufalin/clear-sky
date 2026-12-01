@@ -55,7 +55,9 @@ Costs for supported OpenAI models use verified Standard rates. Estimates include
 
 ## Create an HTML artifact
 
-Ask for an interactive page in a conversation. For the deterministic provider, use **Create an interactive sales dashboard**. Open the preview from the reply and change the **Region** filter. Reload the conversation to open the same saved artifact version.
+Ask for an interactive page in a conversation. For the deterministic provider, use **Create an interactive sales dashboard**. The artifact workspace opens with the preview. Change the **Region** filter to use the dashboard.
+
+Use **Artifacts** to reopen the workspace. Use its selectors to switch artifacts or versions. Select **HTML source** to read the saved markup or **Download HTML** to save a file. Open a preview from a reply to see the exact version that reply produced.
 
 In OpenAI mode, the model can select the HTML creation tool and supply a title and document. The tool saves the version and completes the run with a reply that links to it. Clear Sky saves the reply and the artifact version in one database transaction.
 
@@ -75,7 +77,7 @@ Replace the example names with your library hosts. The app uses the same list in
 
 ### Revise an artifact
 
-Name the artifact in a follow-up or select **Revise** on its card. The agent uses the latest saved version as the source. The reply links to the new version. Open earlier versions from the messages that produced them. In OpenAI mode, an edit sends the selected version's HTML as context.
+Name the artifact in a follow-up, select **Revise** on its card, or select **Revise latest** in the artifact workspace. The agent uses the latest saved version as the source. The reply links to the new version. In OpenAI mode, an edit sends the source HTML as context.
 
 If a revision request could refer to several artifacts, the agent asks which one to change. Give its title or select **Revise** on the intended card.
 
@@ -166,3 +168,5 @@ The server sends JSON in Server-Sent Events. Each event includes a model run ID.
 `GET /api/conversations/{conversation_id}` returns saved messages and run details. `GET /api/model-runs/{run_id}` also returns the input snapshot.
 
 `GET /api/conversations/{conversation_id}/artifact-versions/{version_id}/preview` returns the saved HTML for that conversation and version. Message attachments contain the version ID, artifact ID, version number, and title.
+
+`GET /api/conversations/{conversation_id}/artifact-versions/{version_id}/source` returns the same document as plain text. The artifact workspace uses this endpoint for source and downloads.

@@ -88,6 +88,12 @@ a {
   min-height: 0;
 }
 
+.topbar-actions {
+  display: flex;
+  gap: 0.4rem;
+  margin-left: auto;
+}
+
 .history-toggle {
   display: none;
 }
@@ -177,7 +183,8 @@ a {
 }
 
 .history button,
-.history-toggle {
+.history-toggle,
+.artifacts-toggle {
   padding: 0.25rem 0.45rem;
   border: 1px solid var(--line);
   border-radius: 0.35rem;
@@ -185,6 +192,11 @@ a {
   color: var(--accent);
   font-size: 0.75rem;
   cursor: pointer;
+}
+
+.artifacts-toggle[aria-expanded="true"] {
+  border-color: #b8cdbd;
+  background: #e3ece2;
 }
 
 .history button:disabled {
@@ -225,7 +237,6 @@ a {
 @media (max-width: 44rem) {
   .history-toggle {
     display: inline-block;
-    margin-left: auto;
   }
 
   .history[data-open="false"] {
@@ -579,9 +590,131 @@ a {
 .artifact-frame {
   display: block;
   width: 100%;
-  height: clamp(15rem, 47vh, 27rem);
+  flex: 1;
+  min-height: 0;
   border: 0;
-  border-top: 1px solid var(--line);
+}
+
+.artifact-workspace {
+  display: flex;
+  flex: 0 0 min(44%, 66rem);
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  border-left: 1px solid var(--line);
+  background: #fff;
+}
+
+.artifact-workspace-header,
+.artifact-workspace-tools {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.6rem;
+  padding: 0.7rem 0.95rem;
+}
+
+.artifact-workspace-header {
+  background: #f1f4ee;
+}
+
+.artifact-workspace-header h2 {
+  margin: 0;
+  font-size: 1rem;
+  font-weight: 680;
+}
+
+.artifact-pickers {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(6.5rem, auto);
+  gap: 0.6rem;
+  padding: 0.75rem 0.95rem 0;
+}
+
+.artifact-pickers label {
+  display: grid;
+  gap: 0.22rem;
+  min-width: 0;
+  color: var(--muted);
+  font-size: 0.78rem;
+  font-weight: 650;
+}
+
+.artifact-pickers select {
+  width: 100%;
+  min-width: 0;
+  padding: 0.42rem 0.5rem;
+  border: 1px solid #aebbb0;
+  border-radius: 0.4rem;
+  background: #fff;
+  color: #222a26;
+  font: inherit;
+  font-size: 0.875rem;
+}
+
+.artifact-workspace-tools {
+  flex-wrap: wrap;
+  border-bottom: 1px solid var(--line);
+}
+
+.artifact-view,
+.artifact-workspace-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.3rem;
+}
+
+.artifact-workspace button,
+.artifact-workspace-actions a {
+  padding: 0.34rem 0.55rem;
+  border: 1px solid var(--line);
+  border-radius: 0.35rem;
+  background: #fff;
+  color: var(--accent);
+  font-size: 0.78rem;
+  text-decoration: none;
+  cursor: pointer;
+}
+
+.artifact-workspace :is(button:not(:disabled), a):hover {
+  background: #eef4ee;
+}
+
+.artifact-view button[aria-pressed="true"] {
+  border-color: #b8cdbd;
+  background: #e3ece2;
+  font-weight: 650;
+}
+
+.artifact-workspace button:disabled {
+  opacity: 0.6;
+  cursor: default;
+}
+
+.artifact-source,
+.artifact-source-status {
+  margin: 0;
+  padding: 1rem;
+}
+
+.artifact-source {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  background: #f5f7f2;
+  font-size: 0.84rem;
+  tab-size: 2;
+}
+
+@media (max-width: 70rem) {
+  .workspace-layout[data-artifact-open="true"] > :is(.workspace, .history) {
+    display: none;
+  }
+
+  .artifact-workspace {
+    flex: 1;
+    border-left: 0;
+  }
 }
 
 .tool-error {

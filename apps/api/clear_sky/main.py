@@ -5,7 +5,7 @@ from uuid import UUID
 
 from fastapi import Depends, FastAPI, Query, Response
 from fastapi.middleware.trustedhost import TrustedHostMiddleware
-from fastapi.responses import HTMLResponse
+from fastapi.responses import HTMLResponse, PlainTextResponse
 from fastapi.sse import EventSourceResponse
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 
@@ -92,6 +92,14 @@ def create_app(provider: GenerationProvider | None = None) -> FastAPI:
                 "X-Content-Type-Options": "nosniff",
             },
         )
+
+    @app.get(
+        "/api/conversations/{conversation_id}/artifact-versions/{version_id}/source",
+        response_class=PlainTextResponse,
+    )
+    async def artifact_source(conversation_id: UUID, version_id: UUID) -> PlainTextResponse:
+        html = await conversations.read_artifact_html(conversation_id, version_id)
+        return PlainTextResponse(html, headers={"Cache-Control": "no-store", "X-Content-Type-Options": "nosniff"})
 
     @app.get("/api/model-runs/{run_id}")
     async def read_run(run_id: UUID) -> ModelRunRecord:

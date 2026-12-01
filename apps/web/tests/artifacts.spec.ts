@@ -1,6 +1,58 @@
 import { expect, test, type Page } from "@playwright/test";
+import { readFile } from "node:fs/promises";
 
 import type { ArtifactVersion } from "../src/conversation";
+
+test("opens the artifact workspace and downloads the selected saved version", async ({ page }) => {
+  await page.goto("/");
+  await sendPrompt(page, "Create an interactive sales dashboard");
+  const workspace = page.getByRole("region", { name: "Artifact workspace" });
+  await expect(workspace).toBeVisible();
+  await expect(workspace.frameLocator("iframe").getByRole("heading", { name: "Sales dashboard" })).toBeVisible();
+
+  await sendPrompt(page, "Create an interactive calculator");
+  await expect(workspace.getByRole("combobox", { name: "Artifact", exact: true })).toHaveValue(
+    (await savedArtifacts(page))[1].artifact_id,
+  );
+  await sendPrompt(page, "Add a date filter to the dashboard");
+  const [original, calculator, revision] = await savedArtifacts(page);
+  const version = workspace.getByRole("combobox", { name: "Version", exact: true });
+  await expect(version).toHaveValue(revision.id);
+  await expect(workspace.frameLocator("iframe").getByLabel("Date")).toBeVisible();
+
+  await version.selectOption(original.id);
+  await workspace.getByRole("button", { name: "HTML source" }).click();
+  await expect(workspace.locator("pre")).toContainText("<!-- date-filter -->");
+  await expect(workspace.locator("iframe")).toHaveCount(0);
+  const downloadReady = page.waitForEvent("download");
+  await workspace.getByRole("link", { name: "Download HTML" }).click();
+  const download = await downloadReady;
+  expect(download.suggestedFilename()).toBe("sales-dashboard-v1.html");
+  expect(await readFile(await download.path(), "utf8")).toContain("<!-- date-filter -->");
+
+  await workspace.getByRole("combobox", { name: "Artifact", exact: true }).selectOption(calculator.artifact_id);
+  await expect(version).toHaveValue(calculator.id);
+  await expect(workspace.locator("pre")).toContainText("<title>Calculator</title>");
+  await page.getByRole("region", { name: "Sales dashboard version 2" })
+    .getByRole("button", { name: "Open Sales dashboard preview" }).click();
+  await expect(version).toHaveValue(revision.id);
+  await expect(workspace.frameLocator("iframe").getByLabel("Date")).toBeVisible();
+});
+
+test("returns from the artifact workspace to a targeted revision on a narrow screen", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto("/");
+  const message = page.getByRole("textbox", { name: "Message" });
+  await message.fill("Create an interactive sales dashboard");
+  await page.getByRole("button", { name: "Send" }).click();
+  const workspace = page.getByRole("region", { name: "Artifact workspace" });
+  await expect(workspace.frameLocator("iframe").getByLabel("Region")).toBeVisible();
+  await expect(message).toBeHidden();
+  await workspace.getByRole("button", { name: "Revise latest" }).click();
+  await expect(workspace).toBeHidden();
+  await expect(message).toBeFocused();
+  await expect(page.getByText("Revising Sales dashboard", { exact: true })).toBeVisible();
+});
 
 test("creates, filters, and reopens an interactive HTML artifact", async ({ page }) => {
   await page.goto("/");
@@ -43,6 +95,12 @@ test("isolates scripts in the iframe and when the preview URL opens directly", a
   await expect(contents.getByText("API fetch blocked", { exact: true })).toBeVisible();
 
   const path = await iframe.getAttribute("src");
+  const sourcePath = path!.replace(/\/preview$/, "/source");
+  const rawSource = await page.request.get(sourcePath);
+  await expect(rawSource).toBeOK();
+  expect(rawSource.headers()["content-type"]).toContain("text/plain");
+  expect(rawSource.headers()["x-content-type-options"]).toBe("nosniff");
+  expect(await rawSource.text()).toContain("<script>");
   const direct = await context.newPage();
   await direct.goto(new URL(path!, page.url()).href);
   await expect(direct.getByText("Origin: null", { exact: true })).toBeVisible();
@@ -51,6 +109,7 @@ test("isolates scripts in the iframe and when the preview URL opens directly", a
     /\/api\/conversations\/[^/]+\//, "/api/conversations/00000000-0000-4000-8000-000000000000/",
   );
   expect((await page.request.get(wrongConversation)).status()).toBe(404);
+  expect((await page.request.get(wrongConversation.replace(/\/preview$/, "/source"))).status()).toBe(404);
 });
 
 test("keeps a tool failure visible without an attachment", async ({ page }) => {
@@ -158,22 +217,23 @@ test("revises the named dashboard and keeps the original versions after reload",
   await expect(page.getByRole("region", { name: "Calculator version 2" })).toHaveCount(0);
   await page.reload();
 
+  const workspace = page.getByRole("region", { name: "Artifact workspace" });
   await dashboardV1.getByRole("button", { name: "Open Sales dashboard preview" }).click();
-  const original = dashboardV1.frameLocator("iframe");
+  const original = workspace.frameLocator("iframe");
   await expect(original.getByRole("row", { name: /Harbor Store/ })).toBeVisible();
   await expect(original.getByLabel("Date")).toHaveCount(0);
-  await dashboardV1.getByRole("button", { name: "Close Sales dashboard preview" }).click();
+  await workspace.getByRole("button", { name: "Close artifact workspace" }).click();
 
   await calculatorV1.getByRole("button", { name: "Open Calculator preview" }).click();
-  const calculator = calculatorV1.frameLocator("iframe");
+  const calculator = workspace.frameLocator("iframe");
   await calculator.getByLabel("First number").fill("3");
   await calculator.getByLabel("Second number").fill("4");
   await calculator.getByRole("button", { name: "Add" }).click();
   await expect(calculator.getByText("Sum: 7", { exact: true })).toBeVisible();
-  await calculatorV1.getByRole("button", { name: "Close Calculator preview" }).click();
+  await workspace.getByRole("button", { name: "Close artifact workspace" }).click();
 
   await dashboardV2.getByRole("button", { name: "Open Sales dashboard preview" }).click();
-  const revised = dashboardV2.frameLocator("iframe");
+  const revised = workspace.frameLocator("iframe");
   await revised.getByLabel("Date").selectOption("2026-11-30");
   await expect(revised.getByRole("row", { name: /Harbor Store/ })).toBeHidden();
   await expect(revised.getByRole("row", { name: /Valley Store/ })).toBeVisible();

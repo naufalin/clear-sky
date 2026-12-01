@@ -6,6 +6,7 @@ import {
   type ArtifactVersion, type Message, type ModelCatalog, type ModelRun,
 } from "./conversation";
 import { ArtifactPreview } from "./ArtifactPreview";
+import { ArtifactWorkspace, NARROW_ARTIFACT_LAYOUT, type ArtifactView } from "./ArtifactWorkspace";
 import { ConversationHistory } from "./ConversationHistory";
 import { ModelRunDetails } from "./ModelRunDetails";
 import { ReplyMarkdown } from "./ReplyMarkdown";
@@ -32,10 +33,38 @@ function App() {
   const [error, setError] = useState("");
   const [historyOpen, setHistoryOpen] = useState(false);
   const [historyRefresh, setHistoryRefresh] = useState(0);
+  const [artifactOpen, setArtifactOpen] = useState(false);
+  const [artifactVersionId, setArtifactVersionId] = useState<string | null>(null);
+  const [artifactView, setArtifactView] = useState<ArtifactView>("preview");
   const transcript = useRef<HTMLDivElement>(null);
   const composer = useRef<HTMLTextAreaElement>(null);
+  const artifactsButton = useRef<HTMLButtonElement>(null);
   const followLatest = useRef(true);
   const waitingForRun = !sending && runs.some((run) => run.status === "running");
+  const versions = messages.flatMap((message) => message.artifacts);
+  const selectedArtifact = versions.find((version) => version.id === artifactVersionId) ?? versions.at(-1);
+  const showArtifacts = artifactOpen && conversationId !== null && selectedArtifact !== undefined;
+
+  function openArtifact(artifact: ArtifactVersion) {
+    setArtifactVersionId(artifact.id);
+    setArtifactView("preview");
+    setArtifactOpen(true);
+  }
+
+  function closeArtifacts() {
+    setArtifactOpen(false);
+    artifactsButton.current?.focus();
+  }
+
+  function reviseArtifact(artifact: ArtifactVersion) {
+    setRevision(artifact);
+    if (window.matchMedia(NARROW_ARTIFACT_LAYOUT).matches) {
+      setArtifactOpen(false);
+      requestAnimationFrame(() => composer.current?.focus());
+    } else {
+      composer.current?.focus();
+    }
+  }
 
   useEffect(() => {
     const request = new AbortController();
@@ -129,6 +158,8 @@ function App() {
           if (update.message) {
             const response = update.message;
             setMessages((previous) => [...previous, response]);
+            const artifact = response.artifacts.at(-1);
+            if (artifact) openArtifact(artifact);
           }
           return;
         }
@@ -143,6 +174,10 @@ function App() {
         if (saved) {
           setMessages(saved.messages);
           setRuns(saved.model_runs);
+          const savedRun = saved.model_runs.find((run) => run.id === runId);
+          const artifact = saved.messages.find((message) => message.id === savedRun?.assistant_message_id)
+            ?.artifacts.at(-1);
+          if (artifact) openArtifact(artifact);
         }
       }
     } finally {
@@ -180,16 +215,34 @@ function App() {
         <div className="topbar-inner">
           <h1>Clear Sky</h1>
           {catalog && <span className="provider">{catalog.provider}</span>}
-          <button
-            type="button"
-            className="history-toggle"
-            aria-expanded={historyOpen}
-            aria-controls="conversation-history"
-            onClick={() => setHistoryOpen((value) => !value)}
-          >Conversations</button>
+          <div className="topbar-actions">
+            {selectedArtifact && (
+              <button
+                ref={artifactsButton}
+                type="button"
+                className="artifacts-toggle"
+                aria-expanded={showArtifacts}
+                aria-controls={showArtifacts ? "artifact-workspace" : undefined}
+                onClick={() => {
+                  setHistoryOpen(false);
+                  setArtifactOpen((value) => !value);
+                }}
+              >Artifacts</button>
+            )}
+            <button
+              type="button"
+              className="history-toggle"
+              aria-expanded={historyOpen && !showArtifacts}
+              aria-controls="conversation-history"
+              onClick={() => {
+                setArtifactOpen(false);
+                setHistoryOpen((value) => !value);
+              }}
+            >Conversations</button>
+          </div>
         </div>
       </header>
-      <div className="workspace-layout">
+      <div className="workspace-layout" data-artifact-open={showArtifacts}>
         <ConversationHistory activeId={conversationId} open={historyOpen} refresh={historyRefresh} />
         <main className="workspace">
           <div
@@ -213,13 +266,11 @@ function App() {
                   {conversationId && message.artifacts.map((artifact) => (
                     <ArtifactPreview
                       key={artifact.id}
-                      conversationId={conversationId}
                       artifact={artifact}
+                      open={showArtifacts && artifact.id === selectedArtifact?.id && artifactView === "preview"}
+                      onOpen={() => openArtifact(artifact)}
                       disabled={cannotSend}
-                      onRevise={() => {
-                        setRevision(artifact);
-                        composer.current?.focus();
-                      }}
+                      onRevise={() => reviseArtifact(artifact)}
                     />
                   ))}
                   {runsByMessage.get(message.id)?.map((run) => (
@@ -291,6 +342,19 @@ function App() {
             </div>
           </form>
         </main>
+        {artifactOpen && conversationId && selectedArtifact && (
+          <ArtifactWorkspace
+            conversationId={conversationId}
+            versions={versions}
+            selected={selectedArtifact}
+            view={artifactView}
+            onSelect={(version) => setArtifactVersionId(version.id)}
+            onView={setArtifactView}
+            onClose={closeArtifacts}
+            onRevise={reviseArtifact}
+            disabled={cannotSend}
+          />
+        )}
       </div>
     </div>
   );
