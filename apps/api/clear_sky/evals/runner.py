@@ -12,7 +12,7 @@ from clear_sky.evals.artifact_revision import ArtifactRevisionResult, ArtifactRe
 from clear_sky.evals.dataset import ArtifactRevisionCase, Dataset, EvalCase, score
 from clear_sky.generation import GenerationRequest
 from clear_sky.openai_provider import MAX_OUTPUT_TOKENS, OpenAIProvider
-from clear_sky.pricing import STANDARD_RATES
+from clear_sky.pricing import standard_cost_ceiling
 from clear_sky.schemas import ModelRunView, RunFinished, SendMessage
 
 ConfigName = Literal["baseline", "candidate"]
@@ -56,16 +56,15 @@ class SpendBudget:
         self.reserved = Decimal(0)
 
     async def reserve(self, request: GenerationRequest) -> None:
-        input_rate, _, output_rate = STANDARD_RATES[request.model]
         # Keep the full allowance for every admitted request, including failures.
-        output_allowance = MAX_OUTPUT_TOKENS * output_rate / 1_000_000
+        output_allowance = standard_cost_ceiling(request.model, 0, MAX_OUTPUT_TOKENS)
         if self.reserved + output_allowance > self.cap:
             raise SpendLimitReached
         try:
             count = await self.provider.count_input_tokens(request)
         except (OpenAIError, ValueError) as error:
             raise TokenCountFailed from error
-        allowance = output_allowance + count * input_rate / 1_000_000
+        allowance = standard_cost_ceiling(request.model, count, MAX_OUTPUT_TOKENS)
         if self.reserved + allowance > self.cap:
             raise SpendLimitReached
         self.reserved += allowance

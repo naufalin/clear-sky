@@ -167,7 +167,7 @@ test("displays reported tokens and estimated cost with its source", async ({ pag
   await expect(page.getByRole("link", { name: "Rate source" })).toHaveAttribute(
     "href", "https://developers.openai.com/api/docs/pricing",
   );
-  await expect(page.getByText("2026-11-29", { exact: false })).toBeVisible();
+  await expect(page.getByText("2026-12-01", { exact: false })).toBeVisible();
 });
 
 test("refreshes a reopened run after the original tab disconnects", async ({ page, context }) => {

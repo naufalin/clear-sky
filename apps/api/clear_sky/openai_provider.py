@@ -124,7 +124,8 @@ def result_from_response(
     response: Response, *, completed: bool, artifact_started: bool
 ) -> GenerationFinished:
     usage = None
-    cache_write_tokens = 0
+    cache_write_tokens = None
+    write_details = None
     if (reported := response.usage) is not None:
         details = reported.input_tokens_details
         usage = TokenUsage(
@@ -133,7 +134,8 @@ def result_from_response(
             total_tokens=reported.total_tokens,
             cached_input_tokens=details.cached_tokens if details else None,
         )
-        cache_write_tokens = getattr(details, "cache_write_tokens", 0) or 0
+        cache_write_tokens = getattr(details, "cache_write_tokens", None)
+        write_details = details.cache_write_tokens_details if details is not None else None
     calls = [item for item in response.output if item.type == "function_call"]
     unfinished_call = any(call.status in {"in_progress", "incomplete"} for call in calls)
     tool_failed = unfinished_call or (
@@ -149,7 +151,11 @@ def result_from_response(
         tool_failed=tool_failed,
         resolved_model=response.model,
         usage=usage,
-        cost=estimate_openai_cost(response.model, usage, response.service_tier, cache_write_tokens),
+        cost=estimate_openai_cost(
+            response.model, usage, response.service_tier, cache_write_tokens,
+            write_30m_tokens=write_details.ttl_30m_tokens if write_details is not None else None,
+            write_12h_tokens=write_details.ttl_12h_tokens if write_details is not None else None,
+        ),
     )
 
 

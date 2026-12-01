@@ -47,7 +47,7 @@ Choose a model and open **System prompt** to edit the instructions. Send a messa
 
 OpenAI receives the saved conversation messages and the system prompt for each live run. Clear Sky stores the accepted input and settings in PostgreSQL. Run logs include the run ID and outcome.
 
-Costs for supported OpenAI models use the verified standard rates for uncached input, cached input, and output tokens. Each estimate shows the rate source and date. The app shows missing usage or cost as **Unavailable**. [OpenAI pricing](https://developers.openai.com/api/docs/pricing)
+Costs for supported OpenAI models use verified Standard rates. Estimates include uncached input, cached input, billed cache writes, and output. They use long-context rates when applicable. Each estimate shows the rate source and date. The app shows missing usage or cost as **Unavailable**. [OpenAI pricing](https://developers.openai.com/api/docs/pricing)
 
 ## Create an HTML artifact
 
@@ -104,7 +104,7 @@ uv run --locked python -m clear_sky.evals \
   --provider openai --max-spend-usd 0.25 --concurrency 2 --repeat 2
 ```
 
-The spend limit covers both configurations and all repetitions. Before each live model request, the CLI reserves its uncached input cost and its maximum output cost. It keeps the reservation for the rest of the eval. Requests that exceed the remaining budget are skipped. [OpenAI pricing](https://developers.openai.com/api/docs/pricing)
+The spend limit covers both configurations and all repetitions. Before each live model request, the CLI reserves the maximum input and output cost. The limit includes applicable cache-write and long-context rates. The CLI keeps the reservation for the rest of the eval. It skips requests that exceed the remaining budget. [OpenAI pricing](https://developers.openai.com/api/docs/pricing)
 
 Open `summary.md` for the comparison and `results.json` for case results, reply text, and run IDs. The summary counts provider errors and missing replies as failures. It reports budget skips and excludes them from paired pass rates. It gives coverage counts for latency, token use, and cost. The report contains system prompts. The eval database keeps the full conversation and run records.
 

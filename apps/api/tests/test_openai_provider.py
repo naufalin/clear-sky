@@ -21,7 +21,7 @@ from clear_sky.generation import (
     TokenUsage,
 )
 from clear_sky.openai_provider import MAX_OUTPUT_TOKENS, OpenAIProvider, html_tool
-from clear_sky.pricing import STANDARD_RATES_DATE, STANDARD_RATES_SOURCE, estimate_openai_cost
+from clear_sky.pricing import STANDARD_RATES_DATE, STANDARD_RATES_SOURCE, estimate_openai_cost, standard_cost_ceiling
 
 MODEL = "gpt-5.4-mini"
 SNAPSHOT = "gpt-5.4-mini-2026-03-17"
@@ -341,3 +341,32 @@ class OpenAIProviderTests(unittest.IsolatedAsyncioTestCase):
         self.assertIsNone(estimate_openai_cost(MODEL, usage, "default", 2))
         self.assertIsNone(estimate_openai_cost(MODEL, usage.model_copy(update={"cached_input_tokens": None}),
                                                "default", 0))
+
+    def test_prices_short_requests_for_all_configured_gpt6_models(self) -> None:
+        usage = TokenUsage(input_tokens=216, output_tokens=22, total_tokens=238, cached_input_tokens=0)
+        for model, amount in (
+            ("gpt-6-luna", "0.0000326"),
+            ("gpt-6.1-terra", "0.000326"),
+            ("gpt-6.2-sol", "0.000652"),
+            ("gpt-6.2-astra", "0.002608"),
+        ):
+            with self.subTest(model=model):
+                cost = estimate_openai_cost(model, usage, "default", 0)
+                assert cost is not None
+                self.assertEqual(cost.usd, Decimal(amount))
+
+    def test_charges_cache_reads_and_writes_once(self) -> None:
+        usage = TokenUsage(input_tokens=12_000, output_tokens=22, total_tokens=12_022, cached_input_tokens=4_000)
+        cost = estimate_openai_cost(
+            "gpt-6-luna", usage, "default", 7_000, write_30m_tokens=3_000, write_12h_tokens=4_000,
+        )
+        assert cost is not None
+        self.assertEqual(cost.usd, Decimal("0.001526"))
+        self.assertIsNone(estimate_openai_cost("gpt-6-luna", usage, "default", 7_000))
+
+    def test_uses_long_context_rates_for_estimates_and_spend_ceiling(self) -> None:
+        usage = TokenUsage(input_tokens=272_001, output_tokens=22, total_tokens=272_023, cached_input_tokens=0)
+        cost = estimate_openai_cost("gpt-6-luna", usage, "default", 0)
+        assert cost is not None
+        self.assertEqual(cost.usd, Decimal("0.0544167"))
+        self.assertEqual(standard_cost_ceiling("gpt-6-luna", usage.input_tokens, 22), Decimal("0.136017"))
