@@ -16,17 +16,16 @@ From the repo root, copy [the settings template](.env.example) to `.env`. Add yo
 cp -n .env.example .env
 ```
 
-Load `.env` into the API terminal, then start the API. Run one API instance per database.
+Start the API with the commands below. They load `.env` from the repo root. Run one API instance per database.
 
 ```sh
-set -a
-. ./.env
-set +a
 cd apps/api
 uv sync --locked
-uv run --locked alembic upgrade head
-uv run --locked uvicorn clear_sky.main:app --host 127.0.0.1 --port 8000
+uv run --locked --env-file ../../.env alembic upgrade head
+uv run --locked --env-file ../../.env uvicorn clear_sky.main:app --host 127.0.0.1 --port 8000
 ```
+
+Exported variables in the API terminal take precedence over `.env`. If the API still uses the old provider, run `unset CLEAR_SKY_PROVIDER` before you restart it.
 
 From the repo root, start the web app in a second terminal.
 
@@ -40,7 +39,7 @@ Open [Clear Sky](http://127.0.0.1:5173). Send a message and wait for the reply. 
 
 ## Use OpenAI
 
-In `.env`, uncomment `OPENAI_API_KEY` and set it to your key. Set `CLEAR_SKY_PROVIDER=openai`, reload `.env`, and restart the API. The web app uses the same local URL.
+In `.env`, uncomment `OPENAI_API_KEY` and set it to your key. Set `CLEAR_SKY_PROVIDER=openai`. Restart the API with the startup command above and refresh the web app.
 
 The default model list is `gpt-5.4-mini,gpt-5.4-nano`. Use models that support Responses API function calling. Set `OPENAI_MODELS` to a comma-separated list of at least two model IDs available to your OpenAI project. Use `CLEAR_SKY_PROVIDER=deterministic` to switch to local replies.
 
@@ -62,7 +61,7 @@ The browser opens the HTML in a sandboxed iframe. The preview response also sets
 
 The preview includes `cdn.jsdelivr.net`, `cdnjs.cloudflare.com`, and `unpkg.com` by default.
 
-To add a host, set `CLEAR_SKY_PREVIEW_EXTRA_LIBRARY_HOSTS` in `.env`. Reload `.env` and restart the API. Use a comma-separated list of dotted ASCII hostnames. Enter each host without a scheme, port, path, or wildcard.
+To add a host, set `CLEAR_SKY_PREVIEW_EXTRA_LIBRARY_HOSTS` in `.env` and restart the API. Use a comma-separated list of dotted ASCII hostnames. Enter each host without a scheme, port, path, or wildcard.
 
 ```sh
 CLEAR_SKY_PREVIEW_EXTRA_LIBRARY_HOSTS='assets.example.com,static.example.com'
