@@ -23,6 +23,8 @@ from clear_sky.demo_artifacts import (
 )
 
 Role = Literal["user", "assistant"]
+ReasoningEffort = Literal["none", "low", "medium", "high", "xhigh", "max"]
+ArtifactAction = Literal["create", "revise"]
 GenerationSettings = dict[str, bool | int | str]
 
 
@@ -55,6 +57,7 @@ class GenerationRequest:
     artifacts: tuple[ArtifactReference, ...] = ()
     revision: RevisionSource | None = None
     revision_requested: bool = False
+    reasoning_effort: ReasoningEffort | None = None
 
 
 @dataclass(frozen=True)
@@ -65,6 +68,11 @@ class GenerationStarted:
 @dataclass(frozen=True)
 class GenerationDelta:
     text: str
+
+
+@dataclass(frozen=True)
+class GenerationToolStarted:
+    action: ArtifactAction
 
 
 @dataclass(frozen=True)
@@ -83,14 +91,16 @@ class GenerationFinished:
     tool_failed: bool = False
 
 
-GenerationEvent = GenerationStarted | GenerationDelta | GenerationFinished
+GenerationEvent = GenerationStarted | GenerationDelta | GenerationToolStarted | GenerationFinished
 
 
 class GenerationProvider(Protocol):
     name: str
     models: tuple[str, ...]
 
-    def settings_for(self, model: str) -> GenerationSettings: ...
+    def reasoning_options(self, model: str) -> tuple[ReasoningEffort, ...]: ...
+
+    def settings_for(self, model: str, effort: ReasoningEffort | None = None) -> GenerationSettings: ...
 
     def stream(self, request: GenerationRequest) -> AsyncGenerator[GenerationEvent, None]: ...
 
@@ -135,8 +145,11 @@ class DeterministicProvider:
     name = "Deterministic provider"
     models: tuple[str, ...] = ("deterministic", "deterministic-alt")
 
-    def settings_for(self, model: str) -> GenerationSettings:
-        return {}
+    def reasoning_options(self, model: str) -> tuple[ReasoningEffort, ...]:
+        return ()
+
+    def settings_for(self, model: str, effort: ReasoningEffort | None = None) -> GenerationSettings:
+        return {"reasoning_effort": effort} if effort is not None else {}
 
     async def close(self) -> None:
         pass

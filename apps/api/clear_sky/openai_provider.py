@@ -6,7 +6,7 @@ from anyio import CancelScope
 from httpx2 import AsyncByteStream
 from openai import AsyncOpenAI
 from openai.types.responses import FunctionToolParam, Response, ResponseInputParam
-from openai.types.shared_params import Reasoning, ReasoningEffort
+from openai.types.shared_params import Reasoning
 
 from clear_sky.artifact_tool import HTML_TOOL_NAME, REVISE_TOOL_NAME
 from clear_sky.config import DEFAULT_PREVIEW_LIBRARY_HOSTS
@@ -18,12 +18,26 @@ from clear_sky.generation import (
     GenerationSettings,
     GenerationStarted,
     GenerationToolCall,
+    GenerationToolStarted,
+    ReasoningEffort,
     TokenUsage,
 )
 from clear_sky.pricing import estimate_openai_cost
 
 MAX_OUTPUT_TOKENS = 4096
-REASONING_EFFORTS: dict[str, ReasoningEffort] = {"gpt-6-luna": "low"}
+DEFAULT_EFFORTS: dict[str, ReasoningEffort] = {"gpt-6-luna": "low"}
+STANDARD_EFFORTS: tuple[ReasoningEffort, ...] = ("low", "medium", "high", "xhigh")
+MINI_EFFORTS: tuple[ReasoningEffort, ...] = ("none", *STANDARD_EFFORTS)
+REASONING_OPTIONS: dict[str, tuple[ReasoningEffort, ...]] = {
+    "gpt-5.4-mini": MINI_EFFORTS,
+    "gpt-5.4-mini-2026-03-17": MINI_EFFORTS,
+    "gpt-5.4-nano": MINI_EFFORTS,
+    "gpt-5.4-nano-2026-03-17": MINI_EFFORTS,
+    "gpt-6-luna": (*MINI_EFFORTS, "max"),
+    "gpt-6.1-terra": (*MINI_EFFORTS, "max"),
+    "gpt-6.2-sol": (*STANDARD_EFFORTS, "max"),
+    "gpt-6.2-astra": (*STANDARD_EFFORTS, "max"),
+}
 
 
 def html_tool(library_hosts: tuple[str, ...], *, revision: bool = False) -> FunctionToolParam:
@@ -188,15 +202,18 @@ class OpenAIProvider:
     async def close(self) -> None:
         await self.client.close()
 
-    def settings_for(self, model: str) -> GenerationSettings:
+    def reasoning_options(self, model: str) -> tuple[ReasoningEffort, ...]:
+        return REASONING_OPTIONS.get(model, ())
+
+    def settings_for(self, model: str, effort: ReasoningEffort | None = None) -> GenerationSettings:
         settings: GenerationSettings = {
             "max_output_tokens": MAX_OUTPUT_TOKENS,
             "store": False,
             "service_tier": "default",
             "parallel_tool_calls": False,
         }
-        if (effort := REASONING_EFFORTS.get(model)) is not None:
-            settings["reasoning_effort"] = effort
+        if (effective := effort or DEFAULT_EFFORTS.get(model)) is not None:
+            settings["reasoning_effort"] = effective
         return settings
 
     def request_input(self, request: GenerationRequest) -> ResponsesInput:
@@ -213,7 +230,7 @@ class OpenAIProvider:
             "tools": tools,
             "parallel_tool_calls": False,
         }
-        if (effort := REASONING_EFFORTS.get(request.model)) is not None:
+        if (effort := request.reasoning_effort or DEFAULT_EFFORTS.get(request.model)) is not None:
             options["reasoning"] = {"effort": effort}
         return options
 
@@ -245,6 +262,7 @@ class OpenAIProvider:
                     item = event.item
                     if item.type == "function_call" and item.name in (HTML_TOOL_NAME, REVISE_TOOL_NAME):
                         artifact_started = True
+                        yield GenerationToolStarted("create" if item.name == HTML_TOOL_NAME else "revise")
                 elif event.type in ("response.completed", "response.failed", "response.incomplete"):
                     yield result_from_response(
                         event.response,

@@ -45,9 +45,11 @@ In `.env`, uncomment `OPENAI_API_KEY` and set it to your key. Set `CLEAR_SKY_PRO
 
 The default model list is `gpt-5.4-mini,gpt-5.4-nano`. Use models that support Responses API function calling. Set `OPENAI_MODELS` to a comma-separated list of at least two model IDs available to your OpenAI project. Use `CLEAR_SKY_PROVIDER=deterministic` to switch to local replies.
 
-Choose a model and open **System prompt** to edit the instructions. Send a message, or select **Stop** while the reply streams. Open the run details below a message to see its status and metrics. Clear Sky keeps completed replies when a later run stops or fails.
+Choose a model and open **System prompt** to edit the instructions. Select **Reasoning effort** when the model offers it. Send a message, or select **Stop** while the reply streams. Open the run details to inspect the saved settings, timing, token use, and cost.
 
-Time to first text measures the wait from the provider call to the first visible text. Clear Sky requests low reasoning effort for `gpt-6-luna` and records that setting with the run. [OpenAI reasoning guide](https://developers.openai.com/api/docs/guides/reasoning)
+If the latest turn fails, select **Retry failed turn**. The retry keeps the original message, instructions, and artifact target. It uses the model and reasoning effort in the composer. Each attempt has its own model run.
+
+Time to first text measures the wait from the provider call to the first visible text. Clear Sky defaults to low reasoning effort for `gpt-6-luna`. [OpenAI reasoning guide](https://developers.openai.com/api/docs/guides/reasoning)
 
 OpenAI receives the saved conversation messages and the system prompt for each live run. Clear Sky stores the accepted input and settings in PostgreSQL. Run logs include the run ID and outcome.
 
@@ -55,7 +57,7 @@ Costs for supported OpenAI models use verified Standard rates. Estimates include
 
 ## Create an HTML artifact
 
-Ask for an interactive page in a conversation. For the deterministic provider, use **Create an interactive sales dashboard**. The artifact workspace opens with the preview. Change the **Region** filter to use the dashboard.
+Ask for an interactive page in a conversation. For the deterministic provider, use **Create an interactive sales dashboard**. Clear Sky reports when the tool starts. After the save, the artifact workspace opens with the preview. Change the **Region** filter to use the dashboard.
 
 Use **Artifacts** to reopen the workspace. Use its selectors to switch artifacts or versions. Select **HTML source** to read the saved markup or **Download HTML** to save a file. Open a preview from a reply to see the exact version that reply produced.
 
@@ -155,13 +157,15 @@ Playwright applies the migration and starts the API and web app on local ports 8
 
 ## Conversation API
 
-`GET /api/models` returns the active provider and its selectable model IDs.
+`GET /api/models` returns the active provider, its selectable models, and the reasoning options that Clear Sky supports.
 
 `GET /api/conversations` lists saved conversations by latest activity. Use `q` to search titles and messages. Use `limit` and `offset` to page through results. `PATCH /api/conversations/{conversation_id}` saves a new `title`.
 
-`POST /api/conversations/stream` accepts `content`, an optional `conversation_id`, a model ID, and a system prompt. Omit the conversation ID to start a conversation. Omit the model ID to use the first configured model. Set `revision_artifact_id` to select an artifact in that conversation.
+`POST /api/conversations/stream` accepts `content`, an optional `conversation_id`, a model ID, and a system prompt. Set `reasoning_effort` to select an effort. Omit the conversation ID to start a conversation. Omit the model ID to use the first configured model. Set `revision_artifact_id` to select an artifact in that conversation.
 
-The server sends JSON in Server-Sent Events. Each event includes a model run ID. The `start` event includes the conversation ID, saved user message, and initial run details. The `delta` event contains new reply text. Terminal events include the saved run details and, on completion, the saved reply.
+The server sends JSON in Server-Sent Events. Each event includes a model run ID. The `start` event includes the conversation ID, saved user message, and initial run details. The `delta` event contains new reply text. The `tool_started` event gives the artifact action. Terminal events include saved run details and, on completion, the saved reply.
+
+`POST /api/model-runs/{run_id}/retry` starts a new run for the latest failed turn. Send a JSON object with an optional `model` and `reasoning_effort`. The stream returns the existing user message.
 
 `POST /api/model-runs/{run_id}/cancel` requests cancellation. Repeat the request safely for the same run ID. Wait for the `cancelled` event or the final run status before sending a follow-up. A reply that already completed stays saved.
 

@@ -11,6 +11,8 @@ from clear_sky.generation import (
     GenerationFinished,
     GenerationRequest,
     GenerationToolCall,
+    GenerationToolStarted,
+    ReasoningEffort,
     RunCost,
     TokenUsage,
 )
@@ -83,14 +85,25 @@ class BrowserProvider(DeterministicProvider):
         *DeterministicProvider.models, "test-failure", "test-interruption",
         "test-stall", "test-closure", "test-priced", "test-artifact-failure", "test-isolation",
         "test-libraries", "test-revision-failure", "test-foreign-revision", "test-wrong-create",
-        "test-ordinary-answer",
+        "test-ordinary-answer", "test-agent-controls",
     )
 
     def __init__(self) -> None:
         self.stalled: set[str] = set()
 
+    def reasoning_options(self, model: str) -> tuple[ReasoningEffort, ...]:
+        return ("low", "high") if model == "test-agent-controls" else super().reasoning_options(model)
+
     async def stream(self, request: GenerationRequest) -> AsyncGenerator[GenerationEvent, None]:
         match request.model:
+            case "test-agent-controls":
+                yield GenerationToolStarted("create")
+                await asyncio.sleep(0.6)
+                if request.reasoning_effort == "high":
+                    yield GenerationFinished(text=None, tool_failed=True)
+                else:
+                    async for event in super().stream(request):
+                        yield event
             case "test-libraries":
                 yield GenerationFinished(
                     text=None,

@@ -504,13 +504,47 @@ a {
   margin-top: 0.35rem;
 }
 
-.model-run {
+.run-feedback {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: 0.45rem;
   max-width: 100%;
   margin-top: -0.7rem;
+}
+
+.run-feedback > button {
+  padding: 0.28rem 0.55rem;
+  border: 1px solid #b8cdbd;
+  border-radius: 0.45rem;
+  background: #eef4ee;
+  color: var(--accent);
+  font-size: 0.82rem;
+  cursor: pointer;
+}
+
+.run-feedback > button:disabled {
+  opacity: 0.6;
+  cursor: default;
+}
+
+.model-run {
+  max-width: 100%;
   padding: 0.3rem 0.7rem;
   border: 1px solid var(--line);
   border-radius: 0.5rem;
   background: #fff;
+}
+
+.run-instructions {
+  margin-top: 0.5rem;
+  font-size: 0.8rem;
+}
+
+.run-instructions p {
+  margin: 0.2rem 0 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
 }
 
 .model-run summary {

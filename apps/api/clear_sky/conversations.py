@@ -24,12 +24,14 @@ from clear_sky.artifact_tool import (
     named_revision_target,
 )
 from clear_sky.generation import (
+    ArtifactAction,
     GenerationDelta,
     GenerationEvent,
     GenerationFinished,
     GenerationProvider,
     GenerationRequest,
     GenerationStarted,
+    GenerationToolStarted,
     PromptMessage,
 )
 from clear_sky.models import MAX_CONVERSATION_TITLE_LENGTH, Artifact, ArtifactVersion, Conversation, Message, ModelRun
@@ -41,10 +43,12 @@ from clear_sky.schemas import (
     ModelRunRecord,
     ModelRunView,
     ReplyEvent,
+    RetryRun,
     RunFinished,
     RunStarted,
     SendMessage,
     TextDelta,
+    ToolStarted,
 )
 
 logger = logging.getLogger("uvicorn.error").getChild("clear_sky")
@@ -265,7 +269,7 @@ class Conversations:
                 select(ModelRun)
                 .options(defer(ModelRun.input_messages))
                 .where(ModelRun.conversation_id == conversation_id)
-                .order_by(ModelRun.user_message_id, ModelRun.started_at)
+                .order_by(ModelRun.user_message_id, ModelRun.started_at, ModelRun.id)
             )
             messages = await session.scalars(
                 select(Message).where(Message.conversation_id == conversation_id).order_by(Message.id)
@@ -310,19 +314,54 @@ class Conversations:
                 raise HTTPException(status_code=404, detail="Model run not found.")
             return ModelRunRecord.model_validate(run)
 
+    async def retry(self, run_id: UUID, options: RetryRun) -> ActiveTurn:
+        async with self.sessions() as session:
+            run = await session.get(ModelRun, run_id)
+            if run is None:
+                raise HTTPException(status_code=404, detail="Model run not found.")
+            message = await session.get(Message, run.user_message_id)
+            assert message is not None
+            settings = run.settings or {}
+            target_id = None
+            if isinstance(source_version := settings.get("revision_source_version_id"), str):
+                target_id = await session.scalar(
+                    select(ArtifactVersion.artifact_id)
+                    .join(Artifact, ArtifactVersion.artifact_id == Artifact.id)
+                    .where(ArtifactVersion.id == UUID(source_version), Artifact.conversation_id == run.conversation_id)
+                )
+                if target_id is None:
+                    raise HTTPException(status_code=409, detail="The original artifact is unavailable.")
+
+            model = run.model if options.model is None else options.model
+            effort = options.reasoning_effort
+            if options.model is None and "reasoning_effort" not in options.model_fields_set:
+                effort = next(
+                    (choice for choice in self.provider.reasoning_options(model) if choice == settings.get("reasoning_effort")),
+                    None,
+                )
+            body = SendMessage(
+                conversation_id=run.conversation_id, content=message.content, model=model,
+                system_prompt=run.system_prompt, revision_artifact_id=target_id, reasoning_effort=effort,
+            )
+        return await self.begin(body, retry_run_id=run_id)
+
     async def begin(
         self,
         body: SendMessage,
         *,
         authorize: Callable[[GenerationRequest], Awaitable[None]] | None = None,
+        retry_run_id: UUID | None = None,
     ) -> ActiveTurn:
         model = self.provider.models[0] if body.model is None else body.model
         if model not in self.provider.models:
             raise HTTPException(status_code=422, detail="Select a configured model.")
+        if body.reasoning_effort is not None and body.reasoning_effort not in self.provider.reasoning_options(model):
+            raise HTTPException(status_code=422, detail="Select a reasoning effort supported by this model.")
 
         async with self.sessions.begin() as session:
             conversation_id = body.conversation_id
             conversation: Conversation | None
+            retry_message: Message | None = None
             if conversation_id is None:
                 first_line = body.content.partition("\n")[0]
                 title = " ".join(first_line.split())[:MAX_CONVERSATION_TITLE_LENGTH].rstrip()
@@ -341,6 +380,20 @@ class Conversations:
                 )
                 if running is not None:
                     raise HTTPException(status_code=409, detail="Wait for the current reply.")
+                if retry_run_id is not None:
+                    latest = await session.scalar(
+                        select(ModelRun).where(ModelRun.conversation_id == conversation_id)
+                        .order_by(ModelRun.user_message_id.desc(), ModelRun.started_at.desc(), ModelRun.id.desc()).limit(1)
+                    )
+                    if latest is None or latest.id != retry_run_id or latest.status != "failed":
+                        raise HTTPException(status_code=409, detail="Only the latest failed turn can be retried.")
+                    retry_message = await session.get(Message, latest.user_message_id)
+                    assert retry_message is not None
+
+            history_query = select(Message).where(Message.conversation_id == conversation_id).order_by(Message.id)
+            if retry_message is not None:
+                history_query = history_query.where(Message.id < retry_message.id)
+            history = list(await session.scalars(history_query))
 
             artifacts = await artifact_references(session, conversation_id)
             target = None
@@ -359,19 +412,12 @@ class Conversations:
                     target = named
                 else:
                     answer = named_revision_target(body.content, artifacts, clarification=True)
-                    if answer is not None:
-                        previous_message = (await session.execute(
-                            select(Message.role, Message.content)
-                            .where(Message.conversation_id == conversation_id)
-                            .order_by(Message.id.desc())
-                            .limit(1)
-                        )).first()
-                        if previous_message == ("assistant", CLARIFICATION):
-                            revision_requested = True
-                            target = answer
+                    if answer is not None and history and (history[-1].role, history[-1].content) == ("assistant", CLARIFICATION):
+                        revision_requested = True
+                        target = answer
 
             source = None
-            settings = self.provider.settings_for(model)
+            settings = self.provider.settings_for(model, body.reasoning_effort)
             if target is not None:
                 html = await session.scalar(
                     select(ArtifactVersion.html).where(ArtifactVersion.id == target.version_id)
@@ -380,9 +426,6 @@ class Conversations:
                 source = RevisionSource(target, html)
                 settings["revision_source_version_id"] = str(target.version_id)
 
-            history = await session.scalars(
-                select(Message).where(Message.conversation_id == conversation_id).order_by(Message.id)
-            )
             inputs = tuple(PromptMessage(role=item.role, content=item.content) for item in history)
             request = GenerationRequest(
                 model=model,
@@ -391,15 +434,18 @@ class Conversations:
                 artifacts=artifacts,
                 revision=source,
                 revision_requested=revision_requested,
+                reasoning_effort=body.reasoning_effort,
             )
             if authorize is not None:
                 await authorize(request)
             if body.conversation_id is not None:
                 conversation.updated_at = datetime.now(UTC)
 
-            message = Message(conversation_id=conversation_id, role="user", content=body.content)
-            session.add(message)
-            await session.flush()
+            message = retry_message
+            if message is None:
+                message = Message(conversation_id=conversation_id, role="user", content=body.content)
+                session.add(message)
+                await session.flush()
             run = ModelRun(
                 conversation_id=conversation_id,
                 user_message_id=message.id,
@@ -498,6 +544,7 @@ class Conversations:
         yield started
         turn.started_at = monotonic()
         outcome: Outcome = "interrupted"
+        tool_action: ArtifactAction | None = None
         provider_stream = self.provider.stream(turn.request)
         try:
             try:
@@ -509,10 +556,17 @@ class Conversations:
                             if turn.first_text_ms is None:
                                 turn.first_text_ms = turn.elapsed_ms()
                             yield TextDelta(run_id=started.run_id, text=event.text)
+                    elif isinstance(event, GenerationToolStarted):
+                        if tool_action is None:
+                            tool_action = event.action
+                            yield ToolStarted(run_id=started.run_id, action=tool_action)
                     else:
                         turn.result = event
                         turn.resolved_model = event.resolved_model or turn.resolved_model
                         accept_artifact_result(turn, event)
+                        if turn.artifact is not None and tool_action is None:
+                            tool_action = "revise" if isinstance(turn.artifact, HtmlRevisionInput) else "create"
+                            yield ToolStarted(run_id=started.run_id, action=tool_action)
                         assert turn.result is not None
                         if turn.tool_error is None and (turn.result.text or turn.artifact is not None):
                             outcome = "completed"
@@ -526,6 +580,8 @@ class Conversations:
                     await provider_stream.aclose()
         except Exception as exc:
             logger.warning("Model run %s provider error (%s)", started.run_id, type(exc).__name__)
+            if tool_action is not None and turn.tool_error is None:
+                turn.tool_error = REVISION_ERROR if tool_action == "revise" else ARTIFACT_ERROR
             outcome = "failed"
 
         if turn.stop_requested:

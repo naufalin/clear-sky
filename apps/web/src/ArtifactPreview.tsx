@@ -12,7 +12,7 @@ export function ArtifactPreview({ artifact, open, onOpen, onRevise, disabled }: 
       <div className="artifact-header">
         <div>
           <h3>{artifact.title}</h3>
-          <span>HTML · Version {artifact.version}</span>
+          <span>HTML saved · Version {artifact.version}</span>
         </div>
         <div className="artifact-actions">
           <button

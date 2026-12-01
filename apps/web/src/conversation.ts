@@ -15,7 +15,11 @@ export interface Message {
 export interface ModelCatalog {
   provider: string;
   models: string[];
+  reasoning: Record<string, { efforts: ReasoningEffort[]; default: ReasoningEffort | null }>;
 }
+
+export type ReasoningEffort = "none" | "low" | "medium" | "high" | "xhigh" | "max";
+export type ArtifactAction = "create" | "revise";
 
 interface Usage {
   input_tokens: number;
@@ -40,6 +44,7 @@ export interface ModelRun {
   user_message_id: number;
   assistant_message_id: number | null;
   system_prompt: string | null;
+  settings: Record<string, string | number | boolean> | null;
   resolved_model: string | null;
   first_text_ms: number | null;
   total_latency_ms: number | null;
@@ -87,11 +92,13 @@ interface SendMessage {
   model: string;
   system_prompt: string | null;
   revision_artifact_id?: string;
+  reasoning_effort?: ReasoningEffort;
 }
 
-type ReplyEvent =
+export type ReplyEvent =
   | { type: "start"; run_id: string; conversation_id: string; message: Message; run: ModelRun }
   | { type: "delta"; run_id: string; text: string }
+  | { type: "tool_started"; run_id: string; action: ArtifactAction }
   | { type: RunOutcome; run_id: string; run: ModelRun; message: Message | null };
 
 export async function loadModels(signal: AbortSignal): Promise<ModelCatalog> {
@@ -113,11 +120,24 @@ export async function stopRun(id: string): Promise<void> {
   if (!response.ok) throw new Error("Could not stop the model run.");
 }
 
-export async function* streamReply(message: SendMessage): AsyncGenerator<ReplyEvent> {
-  const response = await fetch("/api/conversations/stream", {
+export function streamReply(message: SendMessage): AsyncGenerator<ReplyEvent> {
+  return streamEvents("/api/conversations/stream", message);
+}
+
+interface RetryOptions {
+  model: string;
+  reasoning_effort?: ReasoningEffort;
+}
+
+export function retryReply(id: string, options: RetryOptions): AsyncGenerator<ReplyEvent> {
+  return streamEvents(`/api/model-runs/${encodeURIComponent(id)}/retry`, options);
+}
+
+async function* streamEvents(path: string, body: SendMessage | RetryOptions): AsyncGenerator<ReplyEvent> {
+  const response = await fetch(path, {
     method: "POST",
     headers: { "Content-Type": "application/json", Accept: "text/event-stream" },
-    body: JSON.stringify(message),
+    body: JSON.stringify(body),
   });
   if (!response.ok) {
     const body = await response.json().catch(() => null) as { detail?: unknown } | null;

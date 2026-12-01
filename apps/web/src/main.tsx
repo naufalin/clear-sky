@@ -2,8 +2,9 @@ import { Fragment, useEffect, useRef, useState, type FormEvent } from "react";
 import { createRoot } from "react-dom/client";
 
 import {
-  loadConversation, loadModels, stopRun, streamReply,
-  type ArtifactVersion, type Message, type ModelCatalog, type ModelRun,
+  loadConversation, loadModels, retryReply, stopRun, streamReply,
+  type ArtifactAction, type ArtifactVersion, type Message, type ModelCatalog, type ModelRun,
+  type ReasoningEffort, type ReplyEvent,
 } from "./conversation";
 import { ArtifactPreview } from "./ArtifactPreview";
 import { ArtifactWorkspace, NARROW_ARTIFACT_LAYOUT, type ArtifactView } from "./ArtifactWorkspace";
@@ -11,6 +12,10 @@ import { ConversationHistory } from "./ConversationHistory";
 import { ModelRunDetails } from "./ModelRunDetails";
 import { ReplyMarkdown } from "./ReplyMarkdown";
 import "./styles.css";
+
+const effortLabels: Record<ReasoningEffort, string> = {
+  none: "None", low: "Low", medium: "Medium", high: "High", xhigh: "Extra high", max: "Maximum",
+};
 
 function App() {
   const [initialId] = useState(
@@ -21,6 +26,7 @@ function App() {
   const [runs, setRuns] = useState<ModelRun[]>([]);
   const [catalog, setCatalog] = useState<ModelCatalog | null>(null);
   const [model, setModel] = useState("");
+  const [effort, setEffort] = useState<ReasoningEffort | "">("");
   const [systemPrompt, setSystemPrompt] = useState("");
   const [draft, setDraft] = useState("");
   const [revision, setRevision] = useState<ArtifactVersion | null>(null);
@@ -28,6 +34,7 @@ function App() {
   const [loading, setLoading] = useState(true);
   const [unavailable, setUnavailable] = useState(false);
   const [sending, setSending] = useState(false);
+  const [toolAction, setToolAction] = useState<ArtifactAction | null>(null);
   const [activeRunId, setActiveRunId] = useState<string | null>(null);
   const [stopping, setStopping] = useState(false);
   const [error, setError] = useState("");
@@ -44,6 +51,7 @@ function App() {
   const versions = messages.flatMap((message) => message.artifacts);
   const selectedArtifact = versions.find((version) => version.id === artifactVersionId) ?? versions.at(-1);
   const showArtifacts = artifactOpen && conversationId !== null && selectedArtifact !== undefined;
+  const reasoning = catalog?.reasoning?.[model];
 
   function openArtifact(artifact: ArtifactVersion) {
     setArtifactVersionId(artifact.id);
@@ -74,7 +82,13 @@ function App() {
     ]).then(([available, conversation]) => {
       setCatalog(available);
       const lastRun = conversation?.model_runs.at(-1);
-      setModel(lastRun && available.models.includes(lastRun.model) ? lastRun.model : available.models[0]);
+      const availableModel = lastRun && available.models.includes(lastRun.model) ? lastRun.model : available.models[0];
+      setModel(availableModel);
+      if (lastRun?.model === availableModel) {
+        setEffort(available.reasoning?.[availableModel]?.efforts.find(
+          (option) => option === lastRun.settings?.reasoning_effort,
+        ) ?? "");
+      }
       setSystemPrompt(lastRun?.system_prompt ?? "");
       setMessages(conversation?.messages ?? []);
       setRuns(conversation?.model_runs ?? []);
@@ -117,28 +131,38 @@ function App() {
     if (element && followLatest.current) element.scrollTop = element.scrollHeight;
   }, [messages, reply, runs]);
 
-  async function send(event: FormEvent<HTMLFormElement>) {
+  function send(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const content = draft.trim();
     if (!content || !model || cannotSend) return;
+    setDraft("");
+    void runStream(streamReply({
+      conversation_id: conversationId,
+      content,
+      model,
+      system_prompt: systemPrompt || null,
+      revision_artifact_id: revision?.artifact_id,
+      reasoning_effort: effort || undefined,
+    }), content);
+  }
+
+  function retry(run: ModelRun) {
+    if (!model || cannotSend) return;
+    void runStream(retryReply(run.id, { model, reasoning_effort: effort || undefined }));
+  }
+
+  async function runStream(stream: AsyncGenerator<ReplyEvent>, newMessage?: string) {
     followLatest.current = true;
     setSending(true);
-    setDraft("");
+    setToolAction(null);
     setError("");
 
     let runId: string | null = null;
     let savedId = conversationId;
     try {
-      for await (const update of streamReply({
-        conversation_id: conversationId,
-        content,
-        model,
-        system_prompt: systemPrompt || null,
-        revision_artifact_id: revision?.artifact_id,
-      })) {
+      for await (const update of stream) {
         if (update.type === "start") {
           runId = update.run_id;
-          setRevision(null);
           savedId = update.conversation_id;
           setActiveRunId(runId);
           setConversationId(savedId);
@@ -146,11 +170,18 @@ function App() {
           const url = new URL(window.location.href);
           url.searchParams.set("conversation", savedId);
           window.history.replaceState(null, "", url);
-          setMessages((previous) => [...previous, update.message]);
+          if (newMessage !== undefined) {
+            setRevision(null);
+            setMessages((previous) => [...previous, update.message]);
+          }
           setRuns((previous) => [...previous, update.run]);
         } else if (update.run_id === runId) {
           if (update.type === "delta") {
             setReply((previous) => previous + update.text);
+            continue;
+          }
+          if (update.type === "tool_started") {
+            setToolAction(update.action);
             continue;
           }
           setReply("");
@@ -166,7 +197,7 @@ function App() {
       }
       throw new Error("The reply stream closed. Check the saved conversation before continuing.");
     } catch (cause) {
-      if (!runId) setDraft(content);
+      if (!runId && newMessage !== undefined) setDraft(newMessage);
       setError(cause instanceof Error ? cause.message : "Could not send the message.");
       // The server can save the reply before the connection closes.
       if (runId && savedId) {
@@ -183,6 +214,7 @@ function App() {
     } finally {
       if (runId) setHistoryRefresh((value) => value + 1);
       setReply("");
+      setToolAction(null);
       setActiveRunId(null);
       setStopping(false);
       setSending(false);
@@ -201,6 +233,9 @@ function App() {
   }
 
   const cannotSend = loading || unavailable || sending || waitingForRun;
+  const latestRun = runs.at(-1);
+  const progressText = stopping ? "Stopping reply…" : toolAction === "create" ? "Creating HTML artifact…"
+    : toolAction === "revise" ? "Revising HTML artifact…" : "Generating reply…";
   const runsByMessage = new Map<number, ModelRun[]>();
   for (const run of runs) {
     const messageId = run.assistant_message_id ?? run.user_message_id;
@@ -276,7 +311,12 @@ function App() {
                   {runsByMessage.get(message.id)?.map((run) => (
                     <Fragment key={run.id}>
                       {run.tool_error && <p className="tool-error" role="alert">{run.tool_error}</p>}
-                      <ModelRunDetails run={run} />
+                      <div className="run-feedback">
+                        <ModelRunDetails run={run} />
+                        {run.status === "failed" && run.id === latestRun?.id && (
+                          <button type="button" disabled={cannotSend} onClick={() => retry(run)}>Retry failed turn</button>
+                        )}
+                      </div>
                     </Fragment>
                   ))}
                 </Fragment>
@@ -292,18 +332,36 @@ function App() {
           <form className="composer" onSubmit={(event) => void send(event)}>
             {loading && <p role="status">Opening playground…</p>}
             {waitingForRun && <p role="status">Waiting for the active model run…</p>}
-            {sending && <p role="status">{stopping ? "Stopping reply…" : "Generating reply…"}</p>}
+            {sending && <p role="status">{progressText}</p>}
             {error && <p role="alert">{error}</p>}
             {catalog && (
               <div className="run-settings">
                 <div className="model-select">
                   <label htmlFor="model">Model</label>
-                  <select id="model" value={model} onChange={(event) => setModel(event.target.value)}
+                  <select id="model" value={model} onChange={(event) => {
+                    setModel(event.target.value);
+                    setEffort("");
+                  }}
                     disabled={cannotSend}
                   >
                     {catalog.models.map((option) => <option key={option}>{option}</option>)}
                   </select>
                 </div>
+                {reasoning && (
+                  <div className="model-select">
+                    <label htmlFor="reasoning-effort">Reasoning effort</label>
+                    <select id="reasoning-effort" value={effort} disabled={cannotSend} onChange={(event) => {
+                      setEffort(reasoning.efforts.find((option) => option === event.target.value) ?? "");
+                    }}>
+                      <option value="">
+                        {reasoning.default ? `Default (${effortLabels[reasoning.default]})` : "Model default"}
+                      </option>
+                      {reasoning.efforts.map((option) => (
+                        <option key={option} value={option}>{effortLabels[option]}</option>
+                      ))}
+                    </select>
+                  </div>
+                )}
                 <details className="system-prompt">
                   <summary>System prompt</summary>
                   <textarea

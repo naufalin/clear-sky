@@ -14,7 +14,8 @@ from clear_sky.conversations import ActiveTurn, Conversations
 from clear_sky.generation import GenerationProvider
 from clear_sky.providers import configured_provider
 from clear_sky.schemas import (
-    ConversationSummary, ConversationView, ModelCatalog, ModelRunRecord, RenameConversation, ReplyEvent, SendMessage,
+    ConversationSummary, ConversationView, ModelCatalog, ModelRunRecord, ReasoningOptions,
+    RenameConversation, ReplyEvent, RetryRun, SendMessage,
 )
 
 
@@ -59,7 +60,13 @@ def create_app(provider: GenerationProvider | None = None) -> FastAPI:
 
     @app.get("/api/models")
     async def list_models() -> ModelCatalog:
-        return ModelCatalog(provider=active_provider.name, models=active_provider.models)
+        reasoning = {}
+        for model in active_provider.models:
+            if options := active_provider.reasoning_options(model):
+                configured = active_provider.settings_for(model).get("reasoning_effort")
+                default = next((option for option in options if option == configured), None)
+                reasoning[model] = ReasoningOptions(efforts=options, default=default)
+        return ModelCatalog(provider=active_provider.name, models=active_provider.models, reasoning=reasoning)
 
     @app.get("/api/conversations")
     async def list_conversations(
@@ -116,6 +123,21 @@ def create_app(provider: GenerationProvider | None = None) -> FastAPI:
             yield turn
         finally:
             await conversations.cleanup(turn)
+
+    async def pending_retry(run_id: UUID, body: RetryRun) -> AsyncIterator[ActiveTurn]:
+        turn = await conversations.retry(run_id, body)
+        try:
+            yield turn
+        finally:
+            await conversations.cleanup(turn)
+
+    @app.post("/api/model-runs/{run_id}/retry", response_class=EventSourceResponse)
+    async def retry_reply(
+        turn: Annotated[ActiveTurn, Depends(pending_retry, scope="request")],
+    ) -> AsyncIterator[ReplyEvent]:
+        async with aclosing(conversations.stream(turn)) as stream:
+            async for event in stream:
+                yield event
 
     @app.post("/api/conversations/stream", response_class=EventSourceResponse)
     async def stream_reply(

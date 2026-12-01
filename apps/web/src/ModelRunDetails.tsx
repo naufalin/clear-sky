@@ -26,6 +26,11 @@ export function ModelRunDetails({ run }: { run: ModelRun }) {
       <dl>
         <div><dt>Run ID</dt><dd>{run.id}</dd></div>
         <div><dt>Resolved model</dt><dd>{run.resolved_model ?? unavailable}</dd></div>
+        <div><dt>Run reasoning effort</dt><dd>{run.settings?.reasoning_effort ?? "Model default"}</dd></div>
+        {run.settings?.max_output_tokens !== undefined && (
+          <div><dt>Output limit</dt><dd>{run.settings.max_output_tokens}</dd></div>
+        )}
+        {run.settings?.service_tier && <div><dt>Requested service tier</dt><dd>{run.settings.service_tier}</dd></div>}
         <div><dt>Time to first text</dt><dd>{milliseconds(run.first_text_ms)}</dd></div>
         <div><dt>Total latency</dt><dd>{milliseconds(run.total_latency_ms)}</dd></div>
         <div><dt>Input tokens</dt><dd>{tokens(run.usage?.input_tokens)}</dd></div>
@@ -45,6 +50,9 @@ export function ModelRunDetails({ run }: { run: ModelRun }) {
           </dd>
         </div>
       </dl>
+      {run.system_prompt && (
+        <div className="run-instructions"><strong>Run instructions</strong><p>{run.system_prompt}</p></div>
+      )}
     </details>
   );
 }

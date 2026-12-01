@@ -4,7 +4,7 @@ from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints
 
-from clear_sky.generation import GenerationSettings, PromptMessage, Role, RunCost, TokenUsage
+from clear_sky.generation import ArtifactAction, GenerationSettings, PromptMessage, ReasoningEffort, Role, RunCost, TokenUsage
 from clear_sky.models import MAX_CONVERSATION_TITLE_LENGTH, RunStatus
 
 
@@ -65,9 +65,15 @@ class RenameConversation(BaseModel):
     title: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=MAX_CONVERSATION_TITLE_LENGTH)]
 
 
+class ReasoningOptions(BaseModel):
+    efforts: tuple[ReasoningEffort, ...]
+    default: ReasoningEffort | None
+
+
 class ModelCatalog(BaseModel):
     provider: str
     models: tuple[str, ...]
+    reasoning: dict[str, ReasoningOptions] = Field(default_factory=dict)
 
 
 class SendMessage(BaseModel):
@@ -76,6 +82,12 @@ class SendMessage(BaseModel):
     model: str | None = None
     system_prompt: str | None = None
     revision_artifact_id: UUID | None = None
+    reasoning_effort: ReasoningEffort | None = None
+
+
+class RetryRun(BaseModel):
+    model: str | None = None
+    reasoning_effort: ReasoningEffort | None = None
 
 
 class RunStarted(BaseModel):
@@ -92,6 +104,12 @@ class TextDelta(BaseModel):
     text: str
 
 
+class ToolStarted(BaseModel):
+    type: Literal["tool_started"] = "tool_started"
+    run_id: UUID
+    action: ArtifactAction
+
+
 class RunFinished(BaseModel):
     type: Literal["completed", "failed", "cancelled", "interrupted"]
     run_id: UUID
@@ -99,4 +117,4 @@ class RunFinished(BaseModel):
     message: MessageView | None = None
 
 
-ReplyEvent = RunStarted | TextDelta | RunFinished
+ReplyEvent = RunStarted | TextDelta | ToolStarted | RunFinished

@@ -18,6 +18,7 @@ from clear_sky.generation import (
     GenerationRequest,
     GenerationStarted,
     GenerationToolCall,
+    GenerationToolStarted,
     PromptMessage,
     TokenUsage,
 )
@@ -189,11 +190,13 @@ class OpenAIProviderTests(unittest.IsolatedAsyncioTestCase):
             "arguments": arguments,
             "status": "completed",
         }
-        wire = ResponsesWire([{
-            "type": "response.completed",
-            "sequence_number": 0,
-            "response": completion(output=[tool_call]),
-        }])
+        wire = ResponsesWire([
+            {
+                "type": "response.output_item.added", "sequence_number": 0, "output_index": 0,
+                "item": {**tool_call, "arguments": "", "status": "in_progress"},
+            },
+            {"type": "response.completed", "sequence_number": 1, "response": completion(output=[tool_call])},
+        ])
 
         async def respond(_: Request) -> Response:
             return Response(200, stream=wire, headers={"Content-Type": "text/event-stream"})
@@ -203,8 +206,9 @@ class OpenAIProviderTests(unittest.IsolatedAsyncioTestCase):
                 provider = OpenAIProvider(client, (MODEL, "gpt-5.4-nano"))
                 events = [event async for event in provider.stream(request)]
 
-        self.assertEqual(len(events), 1)
-        result = events[0]
+        self.assertEqual(len(events), 2)
+        self.assertEqual(events[0], GenerationToolStarted("create"))
+        result = events[1]
         assert isinstance(result, GenerationFinished)
         self.assertEqual(result.text, "")
         self.assertEqual(result.tool_calls, (GenerationToolCall(HTML_TOOL_NAME, arguments),))
