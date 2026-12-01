@@ -35,7 +35,9 @@ npm ci
 npm run dev
 ```
 
-Open [Clear Sky](http://127.0.0.1:5173). Send a message and wait for the reply. Reload the page to reopen the conversation. Send a follow-up to see the provider use the saved messages. You can reopen the conversation later at the same URL.
+Open [Clear Sky](http://127.0.0.1:5173). Send a message and wait for the reply. Open a saved chat from the conversation sidebar and send a follow-up. On a narrow screen, select **Conversations** to open the sidebar.
+
+Search saved titles and messages in the sidebar. The first message supplies the title. Select **Rename** to change it. Replies support Markdown. Use **Copy code** to copy a code block.
 
 ## Use OpenAI
 
@@ -152,6 +154,8 @@ Playwright applies the migration and starts the API and web app on local ports 8
 ## Conversation API
 
 `GET /api/models` returns the active provider and its selectable model IDs.
+
+`GET /api/conversations` lists saved conversations by latest activity. Use `q` to search titles and messages. Use `limit` and `offset` to page through results. `PATCH /api/conversations/{conversation_id}` saves a new `title`.
 
 `POST /api/conversations/stream` accepts `content`, an optional `conversation_id`, a model ID, and a system prompt. Omit the conversation ID to start a conversation. Omit the model ID to use the first configured model. Set `revision_artifact_id` to select an artifact in that conversation.
 

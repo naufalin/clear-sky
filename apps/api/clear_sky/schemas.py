@@ -1,10 +1,11 @@
+from datetime import datetime
 from typing import Annotated, Literal
 from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints
 
 from clear_sky.generation import GenerationSettings, PromptMessage, Role, RunCost, TokenUsage
-from clear_sky.models import RunStatus
+from clear_sky.models import MAX_CONVERSATION_TITLE_LENGTH, RunStatus
 
 
 class ArtifactVersionView(BaseModel):
@@ -47,10 +48,21 @@ class ModelRunRecord(ModelRunView):
     input_messages: list[PromptMessage] | None
 
 
-class ConversationView(BaseModel):
+class ConversationSummary(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
     id: UUID
+    title: str
+    updated_at: datetime
+
+
+class ConversationView(ConversationSummary):
     messages: list[MessageView]
     model_runs: list[ModelRunView]
+
+
+class RenameConversation(BaseModel):
+    title: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=MAX_CONVERSATION_TITLE_LENGTH)]
 
 
 class ModelCatalog(BaseModel):

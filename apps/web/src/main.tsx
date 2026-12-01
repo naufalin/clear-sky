@@ -6,7 +6,9 @@ import {
   type ArtifactVersion, type Message, type ModelCatalog, type ModelRun,
 } from "./conversation";
 import { ArtifactPreview } from "./ArtifactPreview";
+import { ConversationHistory } from "./ConversationHistory";
 import { ModelRunDetails } from "./ModelRunDetails";
+import { ReplyMarkdown } from "./ReplyMarkdown";
 import "./styles.css";
 
 function App() {
@@ -28,6 +30,8 @@ function App() {
   const [activeRunId, setActiveRunId] = useState<string | null>(null);
   const [stopping, setStopping] = useState(false);
   const [error, setError] = useState("");
+  const [historyOpen, setHistoryOpen] = useState(false);
+  const [historyRefresh, setHistoryRefresh] = useState(0);
   const transcript = useRef<HTMLDivElement>(null);
   const composer = useRef<HTMLTextAreaElement>(null);
   const followLatest = useRef(true);
@@ -109,6 +113,7 @@ function App() {
           savedId = update.conversation_id;
           setActiveRunId(runId);
           setConversationId(savedId);
+          setHistoryRefresh((value) => value + 1);
           const url = new URL(window.location.href);
           url.searchParams.set("conversation", savedId);
           window.history.replaceState(null, "", url);
@@ -141,6 +146,7 @@ function App() {
         }
       }
     } finally {
+      if (runId) setHistoryRefresh((value) => value + 1);
       setReply("");
       setActiveRunId(null);
       setStopping(false);
@@ -174,111 +180,118 @@ function App() {
         <div className="topbar-inner">
           <h1>Clear Sky</h1>
           {catalog && <span className="provider">{catalog.provider}</span>}
-          {conversationId && (
-            <a className="new-conversation" href="/">New conversation</a>
-          )}
+          <button
+            type="button"
+            className="history-toggle"
+            aria-expanded={historyOpen}
+            aria-controls="conversation-history"
+            onClick={() => setHistoryOpen((value) => !value)}
+          >Conversations</button>
         </div>
       </header>
-      <main className="workspace">
-        <div
-          className="transcript"
-          ref={transcript}
-          onScroll={({ currentTarget }) => {
-            const { scrollHeight, scrollTop, clientHeight } = currentTarget;
-            followLatest.current = scrollHeight - scrollTop - clientHeight < 48;
-          }}
-        >
-          {!loading && !unavailable && messages.length === 0 && (
-            <div className="empty"><h2>Start a conversation</h2></div>
-          )}
-          <div className="messages" role="log" aria-label="Conversation">
-            {messages.map((message) => (
-              <Fragment key={message.id}>
-                <article className={`message ${message.role}`}>
-                  <strong>{message.role === "user" ? "You" : "Assistant"}</strong>
-                  <p>{message.content}</p>
+      <div className="workspace-layout">
+        <ConversationHistory activeId={conversationId} open={historyOpen} refresh={historyRefresh} />
+        <main className="workspace">
+          <div
+            className="transcript"
+            ref={transcript}
+            onScroll={({ currentTarget }) => {
+              const { scrollHeight, scrollTop, clientHeight } = currentTarget;
+              followLatest.current = scrollHeight - scrollTop - clientHeight < 48;
+            }}
+          >
+            {!loading && !unavailable && messages.length === 0 && (
+              <div className="empty"><h2>Start a conversation</h2></div>
+            )}
+            <div className="messages" role="log" aria-label="Conversation">
+              {messages.map((message) => (
+                <Fragment key={message.id}>
+                  <article className={`message ${message.role}`}>
+                    <strong className="message-author">{message.role === "user" ? "You" : "Assistant"}</strong>
+                    {message.role === "assistant" ? <ReplyMarkdown content={message.content} /> : <p>{message.content}</p>}
+                  </article>
+                  {conversationId && message.artifacts.map((artifact) => (
+                    <ArtifactPreview
+                      key={artifact.id}
+                      conversationId={conversationId}
+                      artifact={artifact}
+                      disabled={cannotSend}
+                      onRevise={() => {
+                        setRevision(artifact);
+                        composer.current?.focus();
+                      }}
+                    />
+                  ))}
+                  {runsByMessage.get(message.id)?.map((run) => (
+                    <Fragment key={run.id}>
+                      {run.tool_error && <p className="tool-error" role="alert">{run.tool_error}</p>}
+                      <ModelRunDetails run={run} />
+                    </Fragment>
+                  ))}
+                </Fragment>
+              ))}
+              {reply && (
+                <article className="message">
+                  <strong className="message-author">Assistant</strong>
+                  <ReplyMarkdown content={reply} />
                 </article>
-                {conversationId && message.artifacts.map((artifact) => (
-                  <ArtifactPreview
-                    key={artifact.id}
-                    conversationId={conversationId}
-                    artifact={artifact}
+              )}
+            </div>
+          </div>
+          <form className="composer" onSubmit={(event) => void send(event)}>
+            {loading && <p role="status">Opening playground…</p>}
+            {waitingForRun && <p role="status">Waiting for the active model run…</p>}
+            {sending && <p role="status">{stopping ? "Stopping reply…" : "Generating reply…"}</p>}
+            {error && <p role="alert">{error}</p>}
+            {catalog && (
+              <div className="run-settings">
+                <div className="model-select">
+                  <label htmlFor="model">Model</label>
+                  <select id="model" value={model} onChange={(event) => setModel(event.target.value)}
                     disabled={cannotSend}
-                    onRevise={() => {
-                      setRevision(artifact);
-                      composer.current?.focus();
-                    }}
+                  >
+                    {catalog.models.map((option) => <option key={option}>{option}</option>)}
+                  </select>
+                </div>
+                <details className="system-prompt">
+                  <summary>System prompt</summary>
+                  <textarea
+                    aria-label="System prompt"
+                    rows={2}
+                    value={systemPrompt}
+                    onChange={(event) => setSystemPrompt(event.target.value)}
+                    disabled={cannotSend}
                   />
-                ))}
-                {runsByMessage.get(message.id)?.map((run) => (
-                  <Fragment key={run.id}>
-                    {run.tool_error && <p className="tool-error" role="alert">{run.tool_error}</p>}
-                    <ModelRunDetails run={run} />
-                  </Fragment>
-                ))}
-              </Fragment>
-            ))}
-            {reply && (
-              <article className="message">
-                <strong>Assistant</strong>
-                <p>{reply}</p>
-              </article>
-            )}
-          </div>
-        </div>
-        <form className="composer" onSubmit={(event) => void send(event)}>
-          {loading && <p role="status">Opening playground…</p>}
-          {waitingForRun && <p role="status">Waiting for the active model run…</p>}
-          {sending && <p role="status">{stopping ? "Stopping reply…" : "Generating reply…"}</p>}
-          {error && <p role="alert">{error}</p>}
-          {catalog && (
-            <div className="run-settings">
-              <div className="model-select">
-                <label htmlFor="model">Model</label>
-                <select id="model" value={model} onChange={(event) => setModel(event.target.value)}
-                  disabled={cannotSend}
-                >
-                  {catalog.models.map((option) => <option key={option}>{option}</option>)}
-                </select>
+                </details>
               </div>
-              <details className="system-prompt">
-                <summary>System prompt</summary>
-                <textarea
-                  aria-label="System prompt"
-                  rows={2}
-                  value={systemPrompt}
-                  onChange={(event) => setSystemPrompt(event.target.value)}
-                  disabled={cannotSend}
-                />
-              </details>
-            </div>
-          )}
-          {revision && (
-            <div className="revision-target">
-              <span>Revising {revision.title}</span>
-              <button type="button" onClick={() => setRevision(null)}>Clear</button>
-            </div>
-          )}
-          <label htmlFor="message">Message</label>
-          <div className="composer-row">
-            <textarea
-              id="message"
-              ref={composer}
-              rows={2}
-              value={draft}
-              onChange={(event) => setDraft(event.target.value)}
-              disabled={cannotSend}
-            />
-            {sending ? (
-              <button type="button" onClick={() => void stop()} disabled={!activeRunId || stopping}>
-                Stop
-              </button>
-            ) : (
-              <button type="submit" disabled={cannotSend || !draft.trim()}>Send</button>
             )}
-          </div>
-        </form>
-      </main>
+            {revision && (
+              <div className="revision-target">
+                <span>Revising {revision.title}</span>
+                <button type="button" onClick={() => setRevision(null)}>Clear</button>
+              </div>
+            )}
+            <label htmlFor="message">Message</label>
+            <div className="composer-row">
+              <textarea
+                id="message"
+                ref={composer}
+                rows={2}
+                value={draft}
+                onChange={(event) => setDraft(event.target.value)}
+                disabled={cannotSend}
+              />
+              {sending ? (
+                <button type="button" onClick={() => void stop()} disabled={!activeRunId || stopping}>
+                  Stop
+                </button>
+              ) : (
+                <button type="submit" disabled={cannotSend || !draft.trim()}>Send</button>
+              )}
+            </div>
+          </form>
+        </main>
+      </div>
     </div>
   );
 }

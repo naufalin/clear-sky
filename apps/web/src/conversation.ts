@@ -48,10 +48,37 @@ export interface ModelRun {
   tool_error: string | null;
 }
 
-interface Conversation {
+export interface ConversationSummary {
   id: string;
+  title: string;
+  updated_at: string;
+}
+
+interface Conversation extends ConversationSummary {
   messages: Message[];
   model_runs: ModelRun[];
+}
+
+export function conversationUrl(id: string): string {
+  return `/?${new URLSearchParams({ conversation: id })}`;
+}
+
+export async function listConversations(
+  query: string, limit: number, offset: number, signal: AbortSignal,
+): Promise<ConversationSummary[]> {
+  const search = new URLSearchParams({ q: query, limit: String(limit), offset: String(offset) });
+  const response = await fetch(`/api/conversations?${search}`, { signal });
+  if (!response.ok) throw new Error("Could not load conversation history.");
+  return response.json() as Promise<ConversationSummary[]>;
+}
+
+export async function renameConversation(id: string, title: string): Promise<void> {
+  const response = await fetch(`/api/conversations/${encodeURIComponent(id)}`, {
+    method: "PATCH",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ title }),
+  });
+  if (!response.ok) throw new Error("Could not save the conversation title.");
 }
 
 interface SendMessage {

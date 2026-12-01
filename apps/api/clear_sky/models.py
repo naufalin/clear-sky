@@ -9,6 +9,7 @@ from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 from clear_sky.generation import Role
 
 RunStatus = Literal["running", "completed", "failed", "cancelled", "interrupted"]
+MAX_CONVERSATION_TITLE_LENGTH = 100
 
 
 class Base(DeclarativeBase):
@@ -20,6 +21,8 @@ class Conversation(Base):
 
     id: Mapped[UUID] = mapped_column(primary_key=True, default=uuid4)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    title: Mapped[str] = mapped_column(String(MAX_CONVERSATION_TITLE_LENGTH))
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), index=True)
 
 
 class Message(Base):

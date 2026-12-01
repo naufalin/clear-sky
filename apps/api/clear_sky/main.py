@@ -3,7 +3,7 @@ from contextlib import aclosing, asynccontextmanager
 from typing import Annotated
 from uuid import UUID
 
-from fastapi import Depends, FastAPI, Response
+from fastapi import Depends, FastAPI, Query, Response
 from fastapi.middleware.trustedhost import TrustedHostMiddleware
 from fastapi.responses import HTMLResponse
 from fastapi.sse import EventSourceResponse
@@ -13,7 +13,9 @@ from clear_sky.config import database_url, preview_library_hosts
 from clear_sky.conversations import ActiveTurn, Conversations
 from clear_sky.generation import GenerationProvider
 from clear_sky.providers import configured_provider
-from clear_sky.schemas import ConversationView, ModelCatalog, ModelRunRecord, ReplyEvent, SendMessage
+from clear_sky.schemas import (
+    ConversationSummary, ConversationView, ModelCatalog, ModelRunRecord, RenameConversation, ReplyEvent, SendMessage,
+)
 
 
 def preview_policy(library_hosts: tuple[str, ...]) -> str:
@@ -59,9 +61,21 @@ def create_app(provider: GenerationProvider | None = None) -> FastAPI:
     async def list_models() -> ModelCatalog:
         return ModelCatalog(provider=active_provider.name, models=active_provider.models)
 
+    @app.get("/api/conversations")
+    async def list_conversations(
+        q: Annotated[str, Query(max_length=200)] = "",
+        limit: Annotated[int, Query(ge=1, le=100)] = 30,
+        offset: Annotated[int, Query(ge=0)] = 0,
+    ) -> list[ConversationSummary]:
+        return await conversations.list_conversations(q.strip(), limit, offset)
+
     @app.get("/api/conversations/{conversation_id}")
     async def read_conversation(conversation_id: UUID) -> ConversationView:
         return await conversations.read(conversation_id)
+
+    @app.patch("/api/conversations/{conversation_id}")
+    async def rename_conversation(conversation_id: UUID, body: RenameConversation) -> ConversationSummary:
+        return await conversations.rename(conversation_id, body.title)
 
     @app.get(
         "/api/conversations/{conversation_id}/artifact-versions/{version_id}/preview",

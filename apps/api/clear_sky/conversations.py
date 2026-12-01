@@ -8,7 +8,7 @@ from uuid import UUID
 
 from anyio import CancelScope
 from fastapi import HTTPException
-from sqlalchemy import Select, func, select, update
+from sqlalchemy import Select, func, or_, select, update
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from sqlalchemy.orm import aliased, defer
@@ -32,9 +32,10 @@ from clear_sky.generation import (
     GenerationStarted,
     PromptMessage,
 )
-from clear_sky.models import Artifact, ArtifactVersion, Conversation, Message, ModelRun
+from clear_sky.models import MAX_CONVERSATION_TITLE_LENGTH, Artifact, ArtifactVersion, Conversation, Message, ModelRun
 from clear_sky.schemas import (
     ArtifactVersionView,
+    ConversationSummary,
     ConversationView,
     MessageView,
     ModelRunRecord,
@@ -233,11 +234,32 @@ class Conversations:
                 .values(status="interrupted", finished_at=func.now())
             )
 
+    async def list_conversations(self, query: str, limit: int, offset: int) -> list[ConversationSummary]:
+        statement = select(Conversation).order_by(Conversation.updated_at.desc(), Conversation.id.desc())
+        if query:
+            matching_message = select(Message.id).where(
+                Message.conversation_id == Conversation.id,
+                Message.content.icontains(query, autoescape=True),
+            ).exists()
+            statement = statement.where(or_(Conversation.title.icontains(query, autoescape=True), matching_message))
+        async with self.sessions() as session:
+            rows = await session.scalars(statement.limit(limit).offset(offset))
+            return [ConversationSummary.model_validate(conversation) for conversation in rows]
+
+    async def rename(self, conversation_id: UUID, title: str) -> ConversationSummary:
+        async with self.sessions.begin() as session:
+            conversation = await session.get(Conversation, conversation_id, with_for_update=True)
+            if conversation is None:
+                raise HTTPException(status_code=404, detail="Conversation not found.")
+            conversation.title = title
+            return ConversationSummary.model_validate(conversation)
+
     async def read(self, conversation_id: UUID) -> ConversationView:
         async with self.sessions() as session:
             # Read messages and model runs from the same database snapshot.
             await session.connection(execution_options={"isolation_level": "REPEATABLE READ"})
-            if await session.get(Conversation, conversation_id) is None:
+            conversation = await session.get(Conversation, conversation_id)
+            if conversation is None:
                 raise HTTPException(status_code=404, detail="Conversation not found.")
             runs = await session.scalars(
                 select(ModelRun)
@@ -256,6 +278,8 @@ class Conversations:
                 )
             return ConversationView(
                 id=conversation_id,
+                title=conversation.title,
+                updated_at=conversation.updated_at,
                 messages=[
                     MessageView(
                         id=message.id,
@@ -298,13 +322,17 @@ class Conversations:
 
         async with self.sessions.begin() as session:
             conversation_id = body.conversation_id
+            conversation: Conversation | None
             if conversation_id is None:
-                conversation = Conversation()
+                first_line = body.content.partition("\n")[0]
+                title = " ".join(first_line.split())[:MAX_CONVERSATION_TITLE_LENGTH].rstrip()
+                conversation = Conversation(title=title or "New conversation")
                 session.add(conversation)
                 await session.flush()
                 conversation_id = conversation.id
             else:
-                if await session.get(Conversation, conversation_id, with_for_update=True) is None:
+                conversation = await session.get(Conversation, conversation_id, with_for_update=True)
+                if conversation is None:
                     raise HTTPException(status_code=404, detail="Conversation not found.")
                 running = await session.scalar(
                     select(ModelRun.id).where(
@@ -366,6 +394,8 @@ class Conversations:
             )
             if authorize is not None:
                 await authorize(request)
+            if body.conversation_id is not None:
+                conversation.updated_at = datetime.now(UTC)
 
             message = Message(conversation_id=conversation_id, role="user", content=body.content)
             session.add(message)
