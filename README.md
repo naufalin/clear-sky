@@ -134,6 +134,8 @@ The scorer checks that only the dashboard gains a version. It also checks that e
 
 ## Run the checks
 
+The release record lists the clean setup checks and live eval results. [Release verification](docs/release-verification.md)
+
 From the repo root, run the Python type check and tests.
 
 ```sh
