@@ -100,7 +100,7 @@ class BrowserProvider(DeterministicProvider):
                 yield GenerationToolStarted("create")
                 await asyncio.sleep(0.6)
                 if request.reasoning_effort == "high":
-                    yield GenerationFinished(text=None, tool_failed=True)
+                    yield GenerationFinished(text=None, tool_failed=True, output_limit_reached=True)
                 else:
                     async for event in super().stream(request):
                         yield event

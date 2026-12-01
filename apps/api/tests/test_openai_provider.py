@@ -148,6 +148,7 @@ class OpenAIProviderTests(unittest.IsolatedAsyncioTestCase):
             self.assertIn("https://cdn.jsdelivr.net", description)
             self.assertIn("https://library-assets.example.test", description)
             self.assertIn("embed all data", description)
+            self.assertIn("small sample dataset", description)
             self.assertEqual(body, {
                 "model": MODEL,
                 "instructions": request.system_prompt,
@@ -350,7 +351,9 @@ class OpenAIProviderTests(unittest.IsolatedAsyncioTestCase):
         wire = ResponsesWire([{
             "type": "response.incomplete",
             "sequence_number": 0,
-            "response": completion(status="incomplete", output=[tool_call]),
+            "response": completion(
+                status="incomplete", output=[tool_call], incomplete_details={"reason": "max_output_tokens"},
+            ),
         }])
 
         async def respond(_: Request) -> Response:
@@ -365,6 +368,7 @@ class OpenAIProviderTests(unittest.IsolatedAsyncioTestCase):
         result = events[0]
         assert isinstance(result, GenerationFinished)
         self.assertTrue(result.tool_failed)
+        self.assertTrue(result.output_limit_reached)
         self.assertEqual(result.tool_calls, ())
         self.assertIsNone(result.text)
 

@@ -14,7 +14,7 @@ test("shows artifact progress and retries the same saved turn with a new effort"
   await page.getByRole("button", { name: "Send", exact: true }).click();
   await expect(page.getByText("Creating HTML artifact…", { exact: true })).toBeVisible();
   await expect(page.getByRole("region", { name: "Artifact workspace" })).toBeHidden();
-  await expect(page.getByRole("alert")).toContainText("Could not create the HTML artifact.");
+  await expect(page.getByRole("alert")).toContainText("The artifact reached the output limit.");
 
   const id = new URL(page.url()).searchParams.get("conversation");
   const failed = await (await page.request.get(`/api/conversations/${id}`)).json();

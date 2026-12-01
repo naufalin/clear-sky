@@ -89,6 +89,7 @@ class GenerationFinished:
     cost: RunCost | None = None
     tool_calls: tuple[GenerationToolCall, ...] = ()
     tool_failed: bool = False
+    output_limit_reached: bool = False
 
 
 GenerationEvent = GenerationStarted | GenerationDelta | GenerationToolStarted | GenerationFinished

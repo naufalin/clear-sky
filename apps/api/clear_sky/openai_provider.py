@@ -55,7 +55,8 @@ def html_tool(library_hosts: tuple[str, ...], *, revision: bool = False) -> Func
     else:
         action = (
             "Create a separate interactive HTML artifact when the user asks for a new page, "
-            "dashboard, or preview. "
+            "dashboard, or preview. For a new page, aim for under 1,500 HTML tokens. "
+            "Use a small sample dataset if the user gives no data. Keep styles and scripts concise. "
         )
     return {
         "type": "function",
@@ -165,6 +166,9 @@ def result_from_response(
             if completed and not tool_failed
         ),
         tool_failed=tool_failed,
+        output_limit_reached=(
+            response.incomplete_details is not None and response.incomplete_details.reason == "max_output_tokens"
+        ),
         resolved_model=response.model,
         usage=usage,
         cost=estimate_openai_cost(

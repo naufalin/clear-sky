@@ -55,6 +55,7 @@ logger = logging.getLogger("uvicorn.error").getChild("clear_sky")
 Outcome = Literal["completed", "failed", "cancelled", "interrupted"]
 ARTIFACT_ERROR = "Could not create the HTML artifact."
 REVISION_ERROR = "Could not revise the HTML artifact."
+ARTIFACT_OUTPUT_LIMIT = "The artifact reached the output limit. Ask for a smaller page in a follow-up."
 CLARIFICATION = "Which artifact should I revise? Name it or select Revise on its card."
 
 
@@ -190,7 +191,10 @@ def accept_artifact_result(turn: ActiveTurn, result: GenerationFinished) -> None
         ask_for_artifact_target(turn, result)
         return
     if result.tool_failed:
-        turn.tool_error = REVISION_ERROR if turn.request.revision else ARTIFACT_ERROR
+        if result.output_limit_reached:
+            turn.tool_error = ARTIFACT_OUTPUT_LIMIT
+        else:
+            turn.tool_error = REVISION_ERROR if turn.request.revision else ARTIFACT_ERROR
         return
     if not result.tool_calls:
         return
