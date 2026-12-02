@@ -1,13 +1,17 @@
-import { useEffect, useState, type FormEvent } from "react";
+import { useEffect, useState, type FormEvent, type Ref } from "react";
 import { conversationUrl, listConversations, renameConversation, type ConversationSummary } from "./conversation";
+import { WorkspaceIcon } from "./WorkspaceIcon";
 
 const pageSize = 20;
 const dateLabel = new Intl.DateTimeFormat(undefined, { month: "short", day: "numeric", year: "numeric" });
 
-export function ConversationHistory({ activeId, open, refresh }: {
+export function ConversationHistory({ activeId, open, refresh, closeButtonRef, onClose, onRename }: {
   activeId: string | null;
   open: boolean;
   refresh: number;
+  closeButtonRef: Ref<HTMLButtonElement>;
+  onClose: () => void;
+  onRename: (title: string) => void;
 }) {
   const [query, setQuery] = useState("");
   const [page, setPage] = useState(0);
@@ -44,6 +48,7 @@ export function ConversationHistory({ activeId, open, refresh }: {
     setRenameError("");
     try {
       await renameConversation(id, title.trim());
+      if (activeId === id) onRename(title.trim());
       setEditing(null);
       setReload((value) => value + 1);
     } catch {
@@ -54,20 +59,31 @@ export function ConversationHistory({ activeId, open, refresh }: {
   }
 
   return (
-    <aside className="history" id="conversation-history" aria-label="Conversation history" data-open={open}>
+    <aside className="history" id="conversation-history" aria-label="Conversation history" hidden={!open}>
+      <header className="history-header">
+        <span className="brand-mark" aria-hidden="true"><i /><i /><i /></span>
+        <strong>Clear Sky</strong>
+        <button ref={closeButtonRef} type="button" className="icon-button" aria-label="Hide sidebar" title="Hide sidebar"
+          aria-controls="conversation-history" aria-expanded={open} onClick={onClose}>
+          <WorkspaceIcon name="sidebar" />
+        </button>
+      </header>
       <div className="history-controls">
-        <a className="new-conversation" href="/">New conversation</a>
-        <input
-          aria-label="Search conversations"
-          placeholder="Search conversations"
-          type="search"
-          maxLength={200}
-          value={query}
-          onChange={(event) => {
-            setQuery(event.target.value);
-            setPage(0);
-          }}
-        />
+        <a className="new-conversation" href="/"><WorkspaceIcon name="plus" />New conversation</a>
+        <div className="history-search">
+          <WorkspaceIcon name="search" />
+          <input
+            aria-label="Search conversations"
+            placeholder="Search conversations"
+            type="search"
+            maxLength={200}
+            value={query}
+            onChange={(event) => {
+              setQuery(event.target.value);
+              setPage(0);
+            }}
+          />
+        </div>
       </div>
       <div className="history-scroll" aria-busy={loading}>
         {error ? (
@@ -105,12 +121,13 @@ export function ConversationHistory({ activeId, open, refresh }: {
                       className="history-rename"
                       type="button"
                       aria-label={`Rename ${conversation.title}`}
+                      title="Rename conversation"
                       onClick={() => {
                         setTitle(conversation.title);
                         setRenameError("");
                         setEditing(conversation.id);
                       }}
-                    >Rename</button>
+                    ><WorkspaceIcon name="rename" /></button>
                   </>
                 )}
               </li>

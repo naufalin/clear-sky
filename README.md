@@ -35,7 +35,9 @@ npm ci
 npm run dev
 ```
 
-Open [Clear Sky](http://127.0.0.1:5173). Send a message and wait for the reply. Open a saved chat from the conversation sidebar and send a follow-up. On a narrow screen, select **Conversations** to open the sidebar.
+Open [Clear Sky](http://127.0.0.1:5173). Send a message and wait for the reply. Open a saved chat from the conversation sidebar and send a follow-up.
+
+Use the sidebar icon to hide or show conversation history. Clear Sky remembers your desktop choice in this browser. On a phone, open the sidebar when you need it. Press **Escape** or select outside it to close it.
 
 Search saved titles and messages in the sidebar. The first message supplies the title. Select **Rename** to change it. Replies support Markdown. Use **Copy code** to copy a code block.
 
@@ -87,7 +89,7 @@ Ask for an interactive page in a conversation. For the deterministic provider, u
 
 The agent starts with a small sample dataset when no data is supplied. If an artifact reaches the output limit, ask for a smaller page in a follow-up.
 
-Use **Artifacts** to reopen the workspace. Use its selectors to switch artifacts or versions. Select **HTML source** to read the saved markup or **Download HTML** to save a file. Open a preview from a reply to see the exact version that reply produced.
+Use **Artifacts** to reopen the workspace beside the conversation. On a narrow screen, close the preview to return to the conversation. Use the selectors to switch artifacts or versions. Select **HTML source** to read the saved markup or **Download HTML** to save a file. Open a preview from a reply to see the version that reply produced.
 
 In OpenAI mode, the model can select the HTML creation tool and supply a title and document. The tool saves the version and completes the run with a reply that links to it. Clear Sky saves the reply and the artifact version in one database transaction.
 

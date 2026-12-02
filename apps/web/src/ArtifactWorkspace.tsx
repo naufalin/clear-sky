@@ -1,8 +1,9 @@
 import { useEffect, useRef, useState } from "react";
 import { artifactVersionPath, type ArtifactVersion } from "./conversation";
+import { WorkspaceIcon } from "./WorkspaceIcon";
 
 export type ArtifactView = "preview" | "source";
-export const NARROW_ARTIFACT_LAYOUT = "(max-width: 70rem)";
+export const NARROW_ARTIFACT_LAYOUT = "(max-width: 60rem)";
 
 function downloadName(version: ArtifactVersion): string {
   const title = version.title.normalize("NFKD").replace(/\p{Diacritic}/gu, "")
@@ -72,8 +73,14 @@ export function ArtifactWorkspace({
   return (
     <section className="artifact-workspace" id="artifact-workspace" aria-label="Artifact workspace">
       <header className="artifact-workspace-header">
-        <h2>Artifacts</h2>
-        <button ref={closeButton} type="button" aria-label="Close artifact workspace" onClick={onClose}>Close</button>
+        <div className="artifact-workspace-title">
+          <span className="artifact-mark"><WorkspaceIcon name="chart" /></span>
+          <div><h2>{selected.title}</h2><span>Interactive HTML</span></div>
+        </div>
+        <button ref={closeButton} type="button" className="icon-button"
+          aria-label="Close artifact workspace" title="Close artifact workspace" onClick={onClose}>
+          <WorkspaceIcon name="close" />
+        </button>
       </header>
       <div className="artifact-pickers">
         <label>
@@ -95,7 +102,7 @@ export function ArtifactWorkspace({
           }}>
             {currentVersions.map((version, index) => (
               <option key={version.id} value={version.id}>
-                {version.version}{index === 0 ? " (latest)" : ""}
+                Version {version.version}{index === 0 ? " (latest)" : ""}
               </option>
             ))}
           </select>

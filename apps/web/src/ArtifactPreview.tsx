@@ -1,4 +1,5 @@
 import type { ArtifactVersion } from "./conversation";
+import { WorkspaceIcon } from "./WorkspaceIcon";
 
 export function ArtifactPreview({ artifact, open, onOpen, onRevise, disabled }: {
   artifact: ArtifactVersion;
@@ -10,29 +11,28 @@ export function ArtifactPreview({ artifact, open, onOpen, onRevise, disabled }: 
   return (
     <section className="artifact" aria-label={`${artifact.title} version ${artifact.version}`}>
       <div className="artifact-header">
-        <div>
-          <h3>{artifact.title}</h3>
-          <span>HTML saved · Version {artifact.version}</span>
-        </div>
-        <div className="artifact-actions">
-          <button
-            type="button"
-            aria-expanded={open}
-            aria-controls={open ? "artifact-workspace" : undefined}
-            aria-label={`Open ${artifact.title} preview`}
-            onClick={onOpen}
-          >
-            Open preview
-          </button>
-          <button
-            type="button"
-            aria-label={`Revise ${artifact.title}`}
-            onClick={onRevise}
-            disabled={disabled}
-          >
-            Revise
-          </button>
-        </div>
+        <button
+          className="artifact-open"
+          type="button"
+          aria-expanded={open}
+          aria-controls={open ? "artifact-workspace" : undefined}
+          aria-label={`Open ${artifact.title} preview`}
+          onClick={onOpen}
+        >
+          <span className="artifact-mark"><WorkspaceIcon name="chart" /></span>
+          <span className="artifact-card-title">
+            <strong>{artifact.title}</strong>
+            <small>HTML saved · Version {artifact.version}</small>
+          </span>
+        </button>
+        <button
+          type="button"
+          aria-label={`Revise ${artifact.title}`}
+          onClick={onRevise}
+          disabled={disabled}
+        >
+          Revise
+        </button>
       </div>
     </section>
   );

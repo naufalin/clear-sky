@@ -31,6 +31,7 @@ test("finds, renames, and resumes a saved conversation from the workspace", asyn
   await history.getByRole("textbox", { name: "Conversation title" }).fill(title);
   await history.getByRole("button", { name: "Save title" }).click();
   await expect(history.getByRole("link", { name: title })).toHaveAttribute("aria-current", "page");
+  await expect(page.getByRole("heading", { name: title, exact: true })).toBeVisible();
   await page.reload();
   await expect(history.getByRole("link", { name: title })).toBeVisible();
   await send(page, "What reference did I give you?");
@@ -47,4 +48,52 @@ test("renders assistant Markdown and copies fenced code", async ({ page, context
   await log.getByRole("button", { name: "Copy code" }).click();
   await expect(log.getByRole("button", { name: "Copied" })).toBeVisible();
   expect(await page.evaluate(() => navigator.clipboard.readText())).toBe("const score = 42;");
+});
+
+test("remembers the desktop sidebar choice and keeps the artifact open", async ({ page }) => {
+  await page.goto("/");
+  await send(page, "Create an interactive sales dashboard");
+  const history = page.getByRole("complementary", { name: "Conversation history" });
+  const show = page.getByRole("button", { name: "Show sidebar" });
+  const hide = history.getByRole("button", { name: "Hide sidebar" });
+  const artifact = page.getByRole("region", { name: "Artifact workspace" });
+  const region = artifact.frameLocator("iframe").getByLabel("Region");
+  const message = page.getByRole("textbox", { name: "Message" });
+
+  await region.selectOption("South");
+  await message.fill("Keep this draft");
+  await hide.click();
+  await expect(history).toBeHidden();
+  await expect(show).toBeFocused();
+  await expect(region).toHaveValue("South");
+  await expect(message).toHaveValue("Keep this draft");
+
+  await page.reload();
+  await expect(history).toBeHidden();
+  await show.click();
+  await expect(hide).toBeFocused();
+  await page.reload();
+  await expect(history).toBeVisible();
+});
+
+test("opens and dismisses the conversation sidebar as a phone drawer", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto("/");
+  const show = page.getByRole("button", { name: "Show sidebar" });
+  const history = page.getByRole("complementary", { name: "Conversation history" });
+
+  await expect(history).toBeHidden();
+  await show.click();
+  await expect(history.getByRole("button", { name: "Hide sidebar" })).toBeFocused();
+  await history.getByRole("searchbox").focus();
+  await page.keyboard.press("Escape");
+  await expect(show).toBeFocused();
+  await expect(history).toBeHidden();
+
+  await show.click();
+  await page.getByRole("button", { name: "Dismiss sidebar" }).click({ position: { x: 365, y: 200 } });
+  await expect(show).toBeFocused();
+  await expect(history).toBeHidden();
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await expect(history).toBeVisible();
 });
