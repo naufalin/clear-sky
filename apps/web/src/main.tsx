@@ -324,7 +324,12 @@ function App() {
                     <Fragment key={run.id}>
                       {run.tool_error && <p className="tool-error" role="alert">{run.tool_error}</p>}
                       <div className="run-feedback">
-                        <ModelRunDetails run={run} />
+                        <ModelRunDetails
+                          run={run}
+                          conversationId={conversationId}
+                          artifacts={message.artifacts}
+                          onOpenArtifact={openArtifact}
+                        />
                         {run.status === "failed" && run.id === latestRun?.id && (
                           <button type="button" disabled={cannotSend} onClick={() => retry(run)}>Retry failed turn</button>
                         )}

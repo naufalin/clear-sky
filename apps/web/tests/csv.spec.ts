@@ -70,7 +70,14 @@ test("opens an interactive artifact computed from an attached CSV in one turn", 
   await expect(steps.nth(0)).toContainText(/Model request\s*Completed · [\d,.]+ ms/);
   await expect(steps.nth(1)).toContainText(/Python execution\s*Completed · [\d,.]+ ms/);
   await expect(steps.nth(2)).toContainText(/HTML request\s*Completed · [\d,.]+ ms/);
-  await page.getByRole("button", { name: "Open CSV row count preview" }).click();
+  await steps.nth(1).getByText("Python details", { exact: true }).click();
+  await expect(steps.nth(1).getByLabel("Python code")).toContainText("csv.DictReader");
+  await expect(steps.nth(1).getByLabel("Computed JSON")).toHaveText('{"row_count":3}');
+  const originalLink = page.getByRole("link", { name: "Open CSV row count · Version 1", exact: true }).first();
+  const originalPath = await originalLink.getAttribute("href");
+  expect(originalPath).toMatch(/\/artifact-versions\/[0-9a-f-]+\/preview$/);
+  await originalLink.click();
+  await expect(workspace.locator("iframe")).toHaveAttribute("src", originalPath!);
   await preview.getByRole("button", { name: "Show row count" }).click();
   await expect(preview.getByText("3 data rows")).toBeVisible();
 
@@ -79,6 +86,9 @@ test("opens an interactive artifact computed from an attached CSV in one turn", 
   await expect(page.getByRole("button", { name: "Open CSV row count preview" })).toHaveCount(2);
   expect(events.filter((event) => event.type === "tool_started").map((event) => event.action))
     .toEqual(["analyze_csv", "create"]);
+  await expect(workspace.locator("iframe")).not.toHaveAttribute("src", originalPath!);
+  await originalLink.click();
+  await expect(workspace.locator("iframe")).toHaveAttribute("src", originalPath!);
 });
 
 test("analyzes an attached CSV again after reopening the conversation", async ({ page }) => {

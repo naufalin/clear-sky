@@ -13,7 +13,7 @@ from pydantic import JsonValue
 from sqlalchemy import Select, func, or_, select, update
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
-from sqlalchemy.orm import aliased, defer, load_only
+from sqlalchemy.orm import aliased, defer, load_only, undefer
 
 from clear_sky.artifact_tool import (
     HTML_TOOL_NAME,
@@ -25,7 +25,7 @@ from clear_sky.artifact_tool import (
     is_revision_request,
     named_revision_target,
 )
-from clear_sky.csv_analysis import CsvAttachment
+from clear_sky.csv_analysis import CsvAnalysisDetails, CsvAttachment
 from clear_sky.generation import (
     AuthorizeResponse,
     GenerationDelta,
@@ -167,6 +167,7 @@ class ActiveTurn:
     settled: bool = False
     steps: list[RunStep] = field(default_factory=list)
     step_started_at: float | None = None
+    pending_csv_analysis: CsvAnalysisDetails | None = None
 
     def step_records(self) -> list[dict[str, JsonValue]]:
         return [step.model_dump(mode="json") for step in self.steps]
@@ -368,7 +369,7 @@ class Conversations:
 
     async def read_run(self, run_id: UUID) -> ModelRunRecord:
         async with self.sessions() as session:
-            run = await session.get(ModelRun, run_id)
+            run = await session.get(ModelRun, run_id, options=(undefer(ModelRun.csv_analysis),))
             if run is None:
                 raise HTTPException(status_code=404, detail="Model run not found.")
             return ModelRunRecord.model_validate(run)
@@ -562,16 +563,18 @@ class Conversations:
         if (turn := self.active.get(run_id)) is not None:
             turn.stop()
 
-    async def record_step(self, turn: ActiveTurn, step: RunStep) -> None:
+    async def record_step(self, turn: ActiveTurn, step: RunStep, analysis: CsvAnalysisDetails | None) -> None:
         if step.status == "running":
             turn.steps.append(step)
         else:
             turn.steps[-1] = step
             turn.step_started_at = None
+        if analysis is not None:
+            turn.pending_csv_analysis = analysis
         usage, cost = turn.step_metrics()
         with CancelScope(shield=True):
             async with self.sessions.begin() as session:
-                await session.execute(
+                statement = (
                     update(ModelRun)
                     .where(ModelRun.id == turn.started.run_id, ModelRun.status == "running")
                     .values(
@@ -580,6 +583,11 @@ class Conversations:
                         cost=cost.model_dump(mode="json") if cost else None,
                     )
                 )
+                if analysis is not None:
+                    statement = statement.values(csv_analysis=analysis.model_dump(mode="json"))
+                await session.execute(statement)
+            if analysis is not None:
+                turn.pending_csv_analysis = None
             if step.status == "running":
                 turn.step_started_at = monotonic()
                 if len(turn.steps) == 1 and step.kind == "model_request":
@@ -628,6 +636,8 @@ class Conversations:
                 run.first_text_ms = turn.first_text_ms
                 run.total_latency_ms = turn.elapsed_ms()
                 run.steps = turn.step_records()
+                if (analysis := turn.pending_csv_analysis) is not None:
+                    run.csv_analysis = analysis.model_dump(mode="json")
                 usage, cost = turn.step_metrics()
                 if turn.result is not None:
                     usage = usage or turn.result.usage
@@ -660,8 +670,8 @@ class Conversations:
         turn.started_at = monotonic()
         outcome: Outcome = "interrupted"
         tool_action: ToolAction | None = None
-        async def record_step(step: RunStep) -> None:
-            await self.record_step(turn, step)
+        async def record_step(step: RunStep, analysis: CsvAnalysisDetails | None) -> None:
+            await self.record_step(turn, step, analysis)
 
         provider_stream = self.provider.stream(replace(turn.request, record_step=record_step))
         try:

@@ -73,6 +73,7 @@ class ModelRun(Base):
     usage: Mapped[dict[str, int | str | None] | None] = mapped_column(JSONB(none_as_null=True))
     cost: Mapped[dict[str, int | str | None] | None] = mapped_column(JSONB(none_as_null=True))
     steps: Mapped[list[dict[str, JsonValue]]] = mapped_column(JSONB, server_default=text("'[]'::jsonb"))
+    csv_analysis: Mapped[dict[str, str | None] | None] = mapped_column(JSONB(none_as_null=True), deferred=True)
 
     tool_error: Mapped[str | None] = mapped_column(Text)
 

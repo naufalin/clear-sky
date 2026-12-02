@@ -1,5 +1,3 @@
-import json
-
 from clear_sky.artifact_tool import CSV_RESULT_ID, CSV_RESULT_MARKER, HtmlArtifactInput, bind_csv_result
 
 DEMO_PROMPT = "Create an interactive sales dashboard"
@@ -82,7 +80,7 @@ DATE_FILTER = """<label for="date">Date</label>
 DEMO_CSV_PROMPT = "Create an interactive CSV row count"
 
 
-def csv_row_count_artifact(rows: int) -> HtmlArtifactInput:
+def csv_row_count_artifact(data_json: str) -> HtmlArtifactInput:
     artifact = HtmlArtifactInput(
         title="CSV row count",
         html=f"""<!doctype html>
@@ -108,4 +106,4 @@ def csv_row_count_artifact(rows: int) -> HtmlArtifactInput:
 </script>
 </html>""",
     )
-    return bind_csv_result(artifact.model_dump_json(), json.dumps({"row_count": rows}))
+    return bind_csv_result(artifact.model_dump_json(), data_json)

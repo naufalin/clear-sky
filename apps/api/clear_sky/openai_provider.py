@@ -12,7 +12,9 @@ from openai.types.shared_params import Reasoning
 
 from clear_sky.artifact_tool import CSV_RESULT_ID, CSV_RESULT_MARKER, HTML_TOOL_NAME, REVISE_TOOL_NAME, bind_csv_result
 from clear_sky.config import DEFAULT_PREVIEW_LIBRARY_HOSTS
-from clear_sky.csv_analysis import CSV_TOOL_NAME, CsvAnalysisError, CsvProgram, analyze_csv, format_python_result
+from clear_sky.csv_analysis import (
+    CSV_TOOL_NAME, CsvAnalysisError, CsvProgram, analyze_csv, format_python_result, validate_json_result,
+)
 from clear_sky.generation import (
     GenerationDelta,
     GenerationEvent,
@@ -358,19 +360,23 @@ class OpenAIProvider:
         if make_artifact:
             yield GenerationMetrics(result.usage, result.cost)
         yield GenerationToolStarted("analyze_csv")
+        program = CsvProgram(code=tool_input.code)
         error = None
         data_json = None
-        async with request.measure_step("python_execution") as step:
+        async with request.measure_step("python_execution", program=program) as step:
             try:
-                output = await analyze_csv(file, CsvProgram(code=tool_input.code))
+                output = await analyze_csv(file, program)
             except CsvAnalysisError as cause:
                 error = str(cause)
             else:
-                if make_artifact:
-                    try:
-                        data_json = json.dumps(json.loads(output), allow_nan=False, separators=(",", ":"))
-                    except (ValueError, RecursionError):
+                try:
+                    validate_json_result(output)
+                except (ValueError, RecursionError):
+                    if make_artifact:
                         error = "Python did not print valid JSON for the HTML artifact."
+                else:
+                    data_json = output
+                    step.result_json = output
             if error is not None:
                 step.status = "failed"
         if error is not None:

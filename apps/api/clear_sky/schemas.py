@@ -4,7 +4,7 @@ from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints
 
-from clear_sky.csv_analysis import CsvAttachment
+from clear_sky.csv_analysis import CsvAnalysisDetails, CsvAttachment
 from clear_sky.generation import GenerationSettings, PromptMessage, ReasoningEffort, Role, RunCost, RunStep, TokenUsage, ToolAction
 from clear_sky.models import MAX_CONVERSATION_TITLE_LENGTH, RunStatus
 
@@ -48,6 +48,7 @@ class ModelRunView(BaseModel):
 
 class ModelRunRecord(ModelRunView):
     input_messages: list[PromptMessage] | None
+    csv_analysis: CsvAnalysisDetails | None = None
 
 
 class ConversationSummary(BaseModel):

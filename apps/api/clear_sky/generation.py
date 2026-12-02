@@ -1,4 +1,5 @@
 import asyncio
+import json
 import re
 from collections.abc import AsyncGenerator, AsyncIterator, Awaitable, Callable
 from contextlib import asynccontextmanager
@@ -17,7 +18,7 @@ from clear_sky.artifact_tool import (
     HtmlRevisionInput,
     RevisionSource,
 )
-from clear_sky.csv_analysis import CsvAnalysisError, CsvAttachment, CsvProgram, analyze_csv
+from clear_sky.csv_analysis import CsvAnalysisDetails, CsvAnalysisError, CsvAttachment, CsvProgram, analyze_csv
 from clear_sky.demo_artifacts import (
     DATE_FILTER,
     DEMO_ARTIFACT,
@@ -107,6 +108,7 @@ class StepResult:
     status: Literal["completed", "failed", "interrupted"] = "completed"
     usage: TokenUsage | None = None
     cost: RunCost | None = None
+    result_json: str | None = None
 
 
 class ResponseAuthorizationError(Exception):
@@ -127,25 +129,30 @@ class GenerationRequest:
     csv_file: CsvAttachment | None = None
     require_csv: bool = False
     authorize_continuation: AuthorizeResponse | None = None
-    record_step: Callable[[RunStep], Awaitable[None]] | None = None
+    record_step: Callable[[RunStep, CsvAnalysisDetails | None], Awaitable[None]] | None = None
 
     @property
     def requests_csv_artifact(self) -> bool:
         return self.require_csv and CSV_ARTIFACT_REQUEST.search(self.messages[-1].content) is not None
 
     @asynccontextmanager
-    async def measure_step(self, kind: RunStepKind) -> AsyncIterator[StepResult]:
+    async def measure_step(self, kind: RunStepKind, *, program: CsvProgram | None = None) -> AsyncIterator[StepResult]:
         result = StepResult()
         record = self.record_step
         if record is not None:
-            await record(RunStep(kind=kind, status="running"))
+            analysis = CsvAnalysisDetails(code=program.code) if program is not None else None
+            await record(RunStep(kind=kind, status="running"), analysis)
         started_at = monotonic()
         yield result
         if record is not None:
-            await record(RunStep(
+            step = RunStep(
                 kind=kind, status=result.status, duration_ms=round((monotonic() - started_at) * 1000),
                 usage=result.usage, cost=result.cost,
-            ))
+            )
+            analysis = (
+                CsvAnalysisDetails(code=program.code, result_json=result.result_json) if program is not None else None
+            )
+            await record(step, analysis)
 
 
 @dataclass(frozen=True)
@@ -274,14 +281,17 @@ class DeterministicProvider:
             return
 
         yield GenerationToolStarted("analyze_csv")
+        program = CsvProgram(code=(
+            "import csv, json\n"
+            "with open('/tmp/input.csv', encoding='utf-8-sig', newline='') as file:\n"
+            "    rows = sum(1 for _ in csv.DictReader(file))\n"
+            "print(json.dumps({'row_count': rows}, separators=(',', ':')))"
+        ))
         error = None
-        async with request.measure_step("python_execution") as step:
+        async with request.measure_step("python_execution", program=program) as step:
             try:
-                result = await analyze_csv(request.csv_file, CsvProgram(code=(
-                    "import csv\n"
-                    "with open('/tmp/input.csv', encoding='utf-8-sig', newline='') as file:\n"
-                    "    print(sum(1 for _ in csv.DictReader(file)))"
-                )))
+                result = await analyze_csv(request.csv_file, program)
+                step.result_json = result
             except CsvAnalysisError as cause:
                 error = str(cause)
                 step.status = "failed"
@@ -291,9 +301,9 @@ class DeterministicProvider:
         if request.requests_csv_artifact or messages[-1].content.casefold() == DEMO_CSV_PROMPT.casefold():
             yield GenerationToolStarted("create")
             async with request.measure_step("html_request"):
-                artifact = csv_row_count_artifact(int(result))
+                artifact = csv_row_count_artifact(result)
             yield GenerationFinished(text=None, tool_calls=(GenerationToolCall(HTML_TOOL_NAME, artifact.model_dump_json()),))
             return
-        text = f"CSV data rows: {result}."
+        text = f"CSV data rows: {json.loads(result)['row_count']}."
         yield GenerationDelta(text)
         yield GenerationFinished(text=text)

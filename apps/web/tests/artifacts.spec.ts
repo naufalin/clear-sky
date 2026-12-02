@@ -33,6 +33,10 @@ test("opens the artifact workspace and downloads the selected saved version", as
   await workspace.getByRole("combobox", { name: "Artifact", exact: true }).selectOption(calculator.artifact_id);
   await expect(version).toHaveValue(calculator.id);
   await expect(workspace.locator("pre")).toContainText("<title>Calculator</title>");
+  await page.getByText("Completed · deterministic", { exact: true }).first().click();
+  await page.getByRole("link", { name: "Open Sales dashboard · Version 1", exact: true }).click();
+  await expect(version).toHaveValue(original.id);
+  await expect(workspace.frameLocator("iframe").getByLabel("Date")).toHaveCount(0);
   await page.getByRole("region", { name: "Sales dashboard version 2" })
     .getByRole("button", { name: "Open Sales dashboard preview" }).click();
   await expect(version).toHaveValue(revision.id);

@@ -80,9 +80,29 @@ class CsvProgram(BaseModel):
 
     code: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=8_000)]
 
+    @field_validator("code")
+    @classmethod
+    def validate_code(cls, value: str) -> str:
+        if "\x00" in value:
+            raise ValueError("Python code contains an invalid character.")
+        return value
+
+
+class CsvAnalysisDetails(BaseModel):
+    code: str
+    result_json: str | None = None
+
 
 class CsvAnalysisError(Exception):
     pass
+
+
+def validate_json_result(output: str) -> None:
+    def reject_constant(value: str) -> None:
+        raise ValueError(f"Invalid JSON number: {value}.")
+
+    # Check the syntax without converting numbers or changing the text sent to the artifact.
+    json.loads(output, parse_int=str, parse_float=str, parse_constant=reject_constant)
 
 
 def format_python_result(result: str) -> str:

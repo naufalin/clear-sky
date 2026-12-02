@@ -1,4 +1,5 @@
-import type { ModelRun, RunStep } from "./conversation";
+import { artifactVersionPath, type ArtifactVersion, type ModelRun, type RunStep } from "./conversation";
+import { PythonRunDetails } from "./PythonRunDetails";
 
 const statusLabels: Record<ModelRun["status"], string> = {
   running: "Running",
@@ -41,7 +42,12 @@ function CostDetails({ cost }: { cost: ModelRun["cost"] }) {
   );
 }
 
-export function ModelRunDetails({ run }: { run: ModelRun }) {
+export function ModelRunDetails({ run, conversationId, artifacts, onOpenArtifact }: {
+  run: ModelRun;
+  conversationId: string | null;
+  artifacts: ArtifactVersion[];
+  onOpenArtifact: (artifact: ArtifactVersion) => void;
+}) {
   const cost = run.cost;
   const usage = run.usage;
   return (
@@ -64,9 +70,27 @@ export function ModelRunDetails({ run }: { run: ModelRun }) {
                     <div><dt>Cost</dt><dd><CostDetails cost={step.cost} /></dd></div>
                   </dl>
                 )}
+                {step.kind === "python_execution" && run.status !== "running" && <PythonRunDetails runId={run.id} />}
               </li>
             ))}
           </ol>
+        </div>
+      )}
+      {conversationId && artifacts.length > 0 && (
+        <div className="run-artifacts">
+          {artifacts.map((artifact) => (
+            <a
+              key={artifact.id}
+              href={`${artifactVersionPath(conversationId, artifact.id)}/preview`}
+              onClick={(event) => {
+                if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+                event.preventDefault();
+                onOpenArtifact(artifact);
+              }}
+            >
+              Open {artifact.title} · Version {artifact.version}
+            </a>
+          ))}
         </div>
       )}
       <dl>

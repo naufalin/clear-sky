@@ -13,7 +13,7 @@ from httpx2 import AsyncByteStream, AsyncClient, MockTransport, Request, Respons
 from openai import AsyncOpenAI
 
 from clear_sky.artifact_tool import CSV_RESULT_MARKER, HTML_TOOL_NAME, REVISE_TOOL_NAME, ArtifactReference, RevisionSource
-from clear_sky.csv_analysis import CSV_TOOL_NAME, CsvAnalysisError, CsvAttachment, CsvProgram
+from clear_sky.csv_analysis import CSV_TOOL_NAME, CsvAnalysisDetails, CsvAnalysisError, CsvAttachment, CsvProgram
 from clear_sky.generation import (
     GenerationDelta,
     GenerationFinished,
@@ -124,9 +124,12 @@ class OpenAIProviderTests(unittest.IsolatedAsyncioTestCase):
         }
         payloads: list[dict[str, Any]] = []
         recorded: list[RunStep] = []
+        analyses: list[CsvAnalysisDetails] = []
 
-        async def record_step(step: RunStep) -> None:
+        async def record_step(step: RunStep, analysis: CsvAnalysisDetails | None) -> None:
             recorded.append(step)
+            if analysis is not None:
+                analyses.append(analysis)
 
         def respond(http_request: Request) -> Response:
             payload = json.loads(http_request.content)
@@ -187,6 +190,10 @@ class OpenAIProviderTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(step.cost.usd, Decimal("0.00015825"))
         self.assertIsNone(python.usage)
         self.assertIsNone(python.cost)
+        self.assertEqual(analyses, [
+            CsvAnalysisDetails(code=code),
+            CsvAnalysisDetails(code=code, result_json=payloads[1]["input"][-1]["output"]),
+        ])
 
     async def test_failed_csv_artifact_keeps_reported_metrics_without_an_artifact(self) -> None:
         file = CsvAttachment(filename="sales.csv", content="amount\n34\n")
@@ -234,12 +241,18 @@ class OpenAIProviderTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_csv_analysis_displays_python_result_and_records_usage(self) -> None:
         csv_file = CsvAttachment(filename="local.csv", content="region,amount\nLocalOnlyValue,34\n")
-        code = "print(34)"
+        output = '{"mean": 0.123456789012345678901, "large": 1e400}'
+        code = f"print({output!r})"
         call = {
             "type": "function_call", "id": "fc_csv", "call_id": "call_csv",
             "name": CSV_TOOL_NAME, "arguments": json.dumps({"code": code}), "status": "completed",
         }
         payloads: list[dict[str, Any]] = []
+        analyses: list[CsvAnalysisDetails] = []
+
+        async def record_step(_: RunStep, analysis: CsvAnalysisDetails | None) -> None:
+            if analysis is not None:
+                analyses.append(analysis)
 
         def respond(http_request: Request) -> Response:
             self.assertNotIn("local.csv", http_request.content.decode())
@@ -256,20 +269,21 @@ class OpenAIProviderTests(unittest.IsolatedAsyncioTestCase):
                 }]),
             )
 
-        with patch("clear_sky.openai_provider.analyze_csv", new=AsyncMock(return_value="34")) as analyze:
+        with patch("clear_sky.openai_provider.analyze_csv", new=AsyncMock(return_value=output)) as analyze:
             async with AsyncClient(transport=MockTransport(respond)) as http:
                 async with AsyncOpenAI(api_key="test-key", http_client=http) as client:
                     provider = OpenAIProvider(client, (MODEL, "gpt-5.4-nano"))
                     events = [event async for event in provider.stream(
-                        replace(request, csv_file=csv_file, require_csv=True)
+                        replace(request, csv_file=csv_file, require_csv=True, record_step=record_step)
                     )]
             analyze.assert_awaited_once_with(csv_file, CsvProgram(code=code))
         self.assertEqual(len(payloads), 1)
         self.assertEqual(events[0], GenerationToolStarted("analyze_csv"))
-        self.assertEqual(events[1], GenerationDelta("Python result\n\n    34"))
+        self.assertEqual(events[1], GenerationDelta(f"Python result\n\n    {output}"))
         result = events[-1]
         assert isinstance(result, GenerationFinished)
-        self.assertEqual(result.text, "Python result\n\n    34")
+        self.assertEqual(result.text, f"Python result\n\n    {output}")
+        self.assertEqual(analyses[-1], CsvAnalysisDetails(code=code, result_json=output))
         assert result.usage is not None and result.cost is not None
         self.assertEqual(result.usage.total_tokens, 120)
         self.assertEqual(result.cost.usd, Decimal("0.00015825"))
@@ -282,8 +296,9 @@ class OpenAIProviderTests(unittest.IsolatedAsyncioTestCase):
         csv_file = CsvAttachment(filename="sales.csv", content="amount\n34\n")
         recorded: list[RunStep] = []
 
-        async def record_step(step: RunStep) -> None:
+        async def record_step(step: RunStep, analysis: CsvAnalysisDetails | None) -> None:
             recorded.append(step)
+            self.assertIsNone(analysis)
 
         async with AsyncClient(transport=transport) as http:
             async with AsyncOpenAI(api_key="test-key", http_client=http) as client:

@@ -31,6 +31,11 @@ export interface CsvAttachment {
   content: string;
 }
 
+export interface CsvAnalysisDetails {
+  code: string;
+  result_json: string | null;
+}
+
 interface Usage {
   input_tokens: number;
   output_tokens: number;
@@ -90,6 +95,10 @@ export function conversationUrl(id: string): string {
   return `/?${new URLSearchParams({ conversation: id })}`;
 }
 
+export function artifactVersionPath(conversationId: string, versionId: string): string {
+  return `/api/conversations/${encodeURIComponent(conversationId)}/artifact-versions/${encodeURIComponent(versionId)}`;
+}
+
 export async function listConversations(
   query: string, limit: number, offset: number, signal: AbortSignal,
 ): Promise<ConversationSummary[]> {
@@ -136,6 +145,13 @@ export async function loadConversation(id: string, signal?: AbortSignal): Promis
     throw new Error(response.status === 404 ? "Conversation not found." : "Could not open the conversation.");
   }
   return response.json() as Promise<Conversation>;
+}
+
+export async function loadRunAnalysis(runId: string, signal: AbortSignal): Promise<CsvAnalysisDetails | null> {
+  const response = await fetch(`/api/model-runs/${encodeURIComponent(runId)}`, { signal });
+  if (!response.ok) throw new Error("Could not load Python details.");
+  const run = await response.json() as { csv_analysis?: CsvAnalysisDetails | null };
+  return run.csv_analysis ?? null;
 }
 
 export async function stopRun(id: string): Promise<void> {

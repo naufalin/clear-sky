@@ -109,7 +109,8 @@ def create_app(provider: GenerationProvider | None = None) -> FastAPI:
         return PlainTextResponse(html, headers={"Cache-Control": "no-store", "X-Content-Type-Options": "nosniff"})
 
     @app.get("/api/model-runs/{run_id}")
-    async def read_run(run_id: UUID) -> ModelRunRecord:
+    async def read_run(run_id: UUID, response: Response) -> ModelRunRecord:
+        response.headers["Cache-Control"] = "no-store"
         return await conversations.read_run(run_id)
 
     @app.post("/api/model-runs/{run_id}/cancel", status_code=202)

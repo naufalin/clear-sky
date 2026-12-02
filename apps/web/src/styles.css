@@ -652,6 +652,44 @@ a {
   color: #8b2929;
 }
 
+.python-run-details {
+  margin-top: 0.35rem;
+}
+
+.python-run-details summary {
+  margin-bottom: 0.35rem;
+}
+
+.python-run-details p,
+.python-run-details pre {
+  margin: 0.2rem 0 0.55rem;
+}
+
+.python-run-details pre {
+  max-width: min(100%, 34rem);
+  max-height: 14rem;
+  overflow: auto;
+  padding: 0.45rem 0.6rem;
+  border-radius: 0.35rem;
+  background: #f1f4f0;
+  font-size: 0.8rem;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.run-artifacts {
+  display: grid;
+  gap: 0.2rem;
+  margin-top: 0.55rem;
+  font-size: 0.8rem;
+}
+
+.run-artifacts a {
+  width: fit-content;
+  color: var(--accent);
+  overflow-wrap: anywhere;
+}
+
 .rate-source {
   display: block;
 }

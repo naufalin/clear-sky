@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import type { ArtifactVersion } from "./conversation";
+import { artifactVersionPath, type ArtifactVersion } from "./conversation";
 
 export type ArtifactView = "preview" | "source";
 export const NARROW_ARTIFACT_LAYOUT = "(max-width: 70rem)";
@@ -66,7 +66,7 @@ export function ArtifactWorkspace({
   }
   for (const group of groups.values()) group.sort((first, second) => second.version - first.version);
   const currentVersions = groups.get(selected.artifact_id) ?? [];
-  const path = `/api/conversations/${encodeURIComponent(conversationId)}/artifact-versions/${encodeURIComponent(selected.id)}`;
+  const path = artifactVersionPath(conversationId, selected.id);
   const sourcePath = `${path}/source`;
 
   return (
