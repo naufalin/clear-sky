@@ -40,11 +40,11 @@ function SavedPythonDetails({ runId }: { runId: string }) {
   );
 }
 
-export function PythonRunDetails({ runId }: { runId: string }) {
+export function PythonRunDetails({ runId, reused = false }: { runId: string; reused?: boolean }) {
   const [open, setOpen] = useState(false);
   return (
     <details className="python-run-details" onToggle={(event) => setOpen(event.currentTarget.open)}>
-      <summary>Python details</summary>
+      <summary>{reused ? "Reused Python result" : "Python details"}</summary>
       {open && <SavedPythonDetails runId={runId} />}
     </details>
   );

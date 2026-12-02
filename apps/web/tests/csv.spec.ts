@@ -127,3 +127,43 @@ test("analyzes an attached CSV again after reopening the conversation", async ({
   });
   expect(replacement.status()).toBe(409);
 });
+
+test("retries a failed HTML step with the saved CSV result", async ({ page }) => {
+  test.skip(process.env.TEST_CSV_SANDBOX !== "1", "Requires local Docker and the CSV sandbox image.");
+  await page.goto("/");
+  const model = page.getByRole("combobox", { name: "Model" });
+  const retry = page.getByRole("button", { name: "Retry failed turn" });
+  await model.selectOption("test-csv-html-failure");
+  await page.getByLabel("Attach CSV").setInputFiles({
+    name: "sales.csv", mimeType: "text/csv", buffer: Buffer.from("region,amount\nEast,11\nWest,23\n"),
+  });
+  await page.getByRole("textbox", { name: "Message" }).fill("Create an interactive CSV row count");
+  await page.getByRole("button", { name: "Send" }).click();
+  await expect(retry).toBeEnabled({ timeout: 15_000 });
+  await page.reload();
+
+  await retry.click();
+  await expect(page.getByText("Failed · test-csv-html-failure", { exact: true })).toHaveCount(2);
+  await model.selectOption("deterministic");
+  await retry.click();
+  const preview = page.getByRole("region", { name: "Artifact workspace" }).frameLocator("iframe");
+  await preview.getByRole("button", { name: "Show row count" }).click();
+  await expect(preview.getByText("2 data rows")).toBeVisible();
+  await page.getByText("Completed · deterministic", { exact: true }).click();
+  await page.getByText("Reused Python result", { exact: true }).filter({ visible: true }).click();
+  await expect(page.getByLabel("Computed JSON")).toHaveText('{"row_count":2}');
+
+  const id = new URL(page.url()).searchParams.get("conversation");
+  const response = await page.request.get(`/api/conversations/${id}`);
+  await expect(response).toBeOK();
+  const { messages, model_runs: runs } = await response.json();
+  expect(messages.map((message: { role: string }) => message.role)).toEqual(["user", "assistant"]);
+  expect(messages[1].artifacts).toHaveLength(1);
+  expect(runs.map((run: { steps: Array<{ kind: string }> }) => run.steps.map((step) => step.kind))).toEqual([
+    ["model_request", "python_execution", "html_request"], ["html_request"], ["html_request"],
+  ]);
+  expect(runs[2].settings.csv_result_run_id).toBe(runs[0].id);
+
+  const duplicate = await page.request.post(`/api/model-runs/${runs[1].id}/retry`, { data: {} });
+  expect(duplicate.status()).toBe(409);
+});

@@ -1,3 +1,5 @@
+import json
+
 from clear_sky.artifact_tool import CSV_RESULT_ID, CSV_RESULT_MARKER, HtmlArtifactInput, bind_csv_result
 
 DEMO_PROMPT = "Create an interactive sales dashboard"
@@ -80,28 +82,40 @@ DATE_FILTER = """<label for="date">Date</label>
 DEMO_CSV_PROMPT = "Create an interactive CSV row count"
 
 
-def csv_row_count_artifact(data_json: str) -> HtmlArtifactInput:
+def csv_result_artifact(data_json: str) -> HtmlArtifactInput:
+    try:
+        data = json.loads(data_json)
+    except (ValueError, RecursionError):
+        data = None
+    row_count = (
+        isinstance(data, dict) and set(data) == {"row_count"}
+        and type(data["row_count"]) is int and 0 <= data["row_count"] < 2**53
+    )
+    title = "CSV row count" if row_count else "CSV result"
+    label = "row count" if row_count else "JSON"
+    output_tag = "p" if row_count else "pre"
+    value = 'JSON.parse(source.textContent).row_count + " data rows"' if row_count else "source.textContent"
     artifact = HtmlArtifactInput(
-        title="CSV row count",
+        title=title,
         html=f"""<!doctype html>
 <html lang="en">
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>CSV row count</title>
+<title>{title}</title>
 <style>body {{ margin: 1.5rem; color: #22372c; font: 1rem system-ui; }} button {{ font: inherit; }}</style>
-<h1>CSV row count</h1>
-<button type="button" aria-controls="row-count" aria-expanded="false">Show row count</button>
-<p id="row-count" hidden></p>
+<h1>{title}</h1>
+<button type="button" aria-controls="csv-value" aria-expanded="false">Show {label}</button>
+<{output_tag} id="csv-value" hidden></{output_tag}>
 {CSV_RESULT_MARKER}
 <script>
-  const data = JSON.parse(document.getElementById("{CSV_RESULT_ID}").textContent);
+  const source = document.getElementById("{CSV_RESULT_ID}");
   const button = document.querySelector("button");
-  const count = document.querySelector("#row-count");
-  count.textContent = data.row_count + " data rows";
+  const output = document.getElementById("csv-value");
+  output.textContent = {value};
   button.addEventListener("click", () => {{
-    count.hidden = !count.hidden;
-    button.textContent = count.hidden ? "Show row count" : "Hide row count";
-    button.setAttribute("aria-expanded", String(!count.hidden));
+    output.hidden = !output.hidden;
+    button.textContent = output.hidden ? "Show {label}" : "Hide {label}";
+    button.setAttribute("aria-expanded", String(!output.hidden));
   }});
 </script>
 </html>""",

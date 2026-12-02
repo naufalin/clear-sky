@@ -76,6 +76,9 @@ export function ModelRunDetails({ run, conversationId, artifacts, onOpenArtifact
           </ol>
         </div>
       )}
+      {typeof run.settings?.csv_result_run_id === "string" && (
+        <PythonRunDetails runId={run.id} reused />
+      )}
       {conversationId && artifacts.length > 0 && (
         <div className="run-artifacts">
           {artifacts.map((artifact) => (

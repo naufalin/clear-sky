@@ -6,14 +6,15 @@ from contextlib import aclosing
 from decimal import Decimal
 from unittest.mock import AsyncMock, patch
 
+from fastapi import HTTPException
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
 
 from clear_sky.conversations import ActiveTurn, Conversations
-from clear_sky.csv_analysis import CsvAnalysisDetails, CsvProgram
+from clear_sky.csv_analysis import CsvAnalysisDetails, CsvAnalysisError, CsvAttachment, CsvProgram
 from clear_sky.generation import (
     DeterministicProvider, GenerationEvent, GenerationFinished, GenerationRequest, RunCost, RunStep, RunStepKind, TokenUsage,
 )
-from clear_sky.schemas import RunFinished, SendMessage
+from clear_sky.schemas import RetryRun, RunFinished, SendMessage
 
 DATABASE_URL = os.environ.get("TEST_EVAL_DATABASE_URL")
 PROGRAM = CsvProgram(code='print(\'{"row_count":3}\')')
@@ -41,6 +42,46 @@ class WaitingProvider(DeterministicProvider):
 
 @unittest.skipUnless(DATABASE_URL, "Set TEST_EVAL_DATABASE_URL for the PostgreSQL run checks.")
 class RunStepTests(unittest.IsolatedAsyncioTestCase):
+    async def test_full_retry_keeps_the_csv_requirement_and_rejects_a_duplicate(self) -> None:
+        assert DATABASE_URL is not None
+        engine = create_async_engine(DATABASE_URL, hide_parameters=True)
+        self.addAsyncCleanup(engine.dispose)
+        agent = Conversations(async_sessionmaker(engine, expire_on_commit=False), DeterministicProvider())
+        initial = await agent.begin(SendMessage(
+            content="Create an interactive sales dashboard",
+            csv_attachment=CsvAttachment(filename="sales.csv", content="amount\n14\n20\n"),
+        ))
+
+        async def finish_attempt(turn: ActiveTurn) -> RunFinished:
+            try:
+                async with aclosing(agent.stream(turn)) as events:
+                    async for event in events:
+                        if isinstance(event, RunFinished):
+                            return event
+            finally:
+                await agent.cleanup(turn)
+            raise AssertionError("The run did not finish.")
+
+        with patch("clear_sky.generation.analyze_csv", new=AsyncMock(side_effect=[
+            CsvAnalysisError("Python failed."), '{"row_count":2}',
+        ])) as analyze:
+            failed = await finish_attempt(initial)
+            self.assertEqual(failed.type, "failed")
+            first, second = await asyncio.gather(
+                agent.retry(failed.run_id, RetryRun()), agent.retry(failed.run_id, RetryRun()), return_exceptions=True,
+            )
+            attempts = [attempt for attempt in (first, second) if isinstance(attempt, ActiveTurn)]
+            errors = [error for error in (first, second) if isinstance(error, HTTPException)]
+            attempt, = attempts
+            self.assertEqual([error.status_code for error in errors], [409])
+            finished = await finish_attempt(attempt)
+            self.assertEqual(analyze.await_count, 2)
+
+        self.assertEqual(finished.type, "completed")
+        self.assertEqual([step.kind for step in finished.run.steps], ["model_request", "python_execution"])
+        assert finished.message is not None
+        self.assertEqual(finished.message.content, "CSV data rows: 2.")
+
     async def test_finalization_saves_analysis_after_a_failed_step_write(self) -> None:
         class ResultProvider(DeterministicProvider):
             async def stream(self, request: GenerationRequest) -> AsyncGenerator[GenerationEvent, None]:

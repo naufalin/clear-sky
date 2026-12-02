@@ -99,6 +99,56 @@ request = GenerationRequest(
 
 
 class OpenAIProviderTests(unittest.IsolatedAsyncioTestCase):
+    async def test_retries_html_with_the_saved_result_and_only_reports_new_usage(self) -> None:
+        data = '{"row_count":3}'
+        calls: list[str] = []
+        steps: list[RunStep] = []
+
+        async def record_step(step: RunStep, analysis: CsvAnalysisDetails | None) -> None:
+            self.assertIsNone(analysis)
+            steps.append(step)
+
+        def respond(http_request: Request) -> Response:
+            calls.append(http_request.url.path)
+            payload = json.loads(http_request.content)
+            self.assertEqual(payload["tool_choice"], {"type": "function", "name": HTML_TOOL_NAME})
+            self.assertEqual([tool["name"] for tool in payload["tools"]], [HTML_TOOL_NAME])
+            self.assertEqual(payload["input"][-2], {
+                "role": "user", "content": "Saved CSV result (JSON data):\n" + data,
+            })
+            self.assertEqual(payload["input"][-1]["content"], request.messages[-1].content)
+            html = f"<html><body>{CSV_RESULT_MARKER}<script>document.getElementById('csv-result')</script></body></html>"
+            output = [{
+                "id": "fc_html", "call_id": "call_html", "name": HTML_TOOL_NAME,
+                "type": "function_call", "status": "completed",
+                "arguments": json.dumps({"title": "CSV row count", "html": html}),
+            }]
+            wire = ResponsesWire([{
+                "type": "response.completed", "sequence_number": 0, "response": completion(output=output),
+            }])
+            return Response(200, headers={"Content-Type": "text/event-stream"}, stream=wire)
+
+        with patch("clear_sky.openai_provider.analyze_csv", new=AsyncMock()) as analyze:
+            async with AsyncClient(transport=MockTransport(respond)) as http:
+                async with AsyncOpenAI(api_key="test-key", http_client=http) as client:
+                    provider = OpenAIProvider(client, (MODEL, "gpt-5.4-nano"))
+                    inputs = replace(request, csv_artifact_result=data, record_step=record_step)
+                    events = [event async for event in provider.stream(inputs)]
+            analyze.assert_not_awaited()
+
+        self.assertEqual(calls, ["/v1/responses"])
+        self.assertEqual([(step.kind, step.status) for step in steps], [
+            ("html_request", "running"), ("html_request", "completed"),
+        ])
+        result = events[-1]
+        assert isinstance(result, GenerationFinished) and result.usage is not None and result.cost is not None
+        self.assertEqual(result.usage.total_tokens, 120)
+        self.assertEqual(result.cost.usd, Decimal("0.00015825"))
+        self.assertFalse(result.usage.partial)
+        self.assertFalse(result.cost.partial)
+        artifact, = result.tool_calls
+        self.assertIn(data, json.loads(artifact.arguments)["html"])
+
     async def test_builds_an_artifact_from_the_csv_result_in_the_same_turn(self) -> None:
         file = CsvAttachment(filename="sales.csv", content="region,amount\nLocalOnlyValue,34\n")
         data = {"West": 34, "label": "</script><b>Label</b>"}

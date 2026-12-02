@@ -47,11 +47,11 @@ The default model list is `gpt-5.4-mini,gpt-5.4-nano`. Use models that support R
 
 Choose a model and open **System prompt** to edit the instructions. Select **Reasoning effort** when the model offers it. Send a message, or select **Stop** while the reply streams. Open the run details to inspect the saved settings, timing, token use, and cost.
 
-The **Steps** list in run details shows each recorded step in order. A CSV artifact run shows the first model request, Python execution, and the HTML request. Each step has a status and a duration when available. The model steps show their own token use and cost. Open the same run after reload to inspect its saved steps. An unexpected restart can leave the last step with an unavailable duration.
+The **Steps** list in run details shows each recorded step in order. A CSV artifact run starts with a model request, then runs Python and requests HTML. A retry that reuses saved JSON shows only the HTML step. Each step has a status and a duration when available. The model steps show their own token use and cost. Open the same run after reload to inspect its saved steps. An unexpected restart can leave the last step with an unavailable duration.
 
 Expand **Python details** under **Python execution** to read the saved program and its computed JSON. A run can have code without a JSON result, for example when Python fails or prints plain text. The artifact link in run details opens the version saved by that run.
 
-If the latest turn fails, select **Retry failed turn**. The retry keeps the original message, instructions, and artifact target. It uses the model and reasoning effort in the composer. Each attempt has its own model run.
+If the latest turn fails, select **Retry failed turn**. The retry keeps the original message, instructions, and artifact target. It uses the model and reasoning effort in the composer. Each attempt has its own model run. When the HTML step fails after Python has saved valid JSON, the retry reuses that result and starts with the HTML step. Expand **Reused Python result** in its run details to inspect the saved data.
 
 Time to first text measures the wait from the provider call to the first visible text. Clear Sky defaults to low reasoning effort for `gpt-6-luna`. [OpenAI reasoning guide](https://developers.openai.com/api/docs/guides/reasoning)
 
@@ -219,9 +219,9 @@ Run records include the ordered `steps` list. A step has a `kind`, `status`, `du
 
 Set `csv_attachment` to an object with `filename` and `content` to attach a CSV to a conversation. The `start` event and the saved conversation return `csv_file` with its filename and size.
 
-The server sends JSON in Server-Sent Events. Each event includes a model run ID. The `start` event includes the conversation ID, saved user message, and initial run details. The `delta` event contains new reply text. The `tool_started` event gives the tool action. A CSV artifact run sends `analyze_csv` and then `create` under the same run ID. Terminal events include saved run details and, on completion, the saved reply.
+The server sends JSON in Server-Sent Events. Each event includes a model run ID. The `start` event includes the conversation ID, saved user message, and initial run details. The `delta` event contains new reply text. The `tool_started` event gives the tool action. A CSV artifact run that starts with analysis sends `analyze_csv` and then `create` under the same run ID. A retry that reuses saved JSON sends only `create`. Terminal events include saved run details and, on completion, the saved reply.
 
-`POST /api/model-runs/{run_id}/retry` starts a new run for the latest failed turn. Send a JSON object with an optional `model` and `reasoning_effort`. The stream returns the existing user message.
+`POST /api/model-runs/{run_id}/retry` starts a new run for the latest failed turn. Send a JSON object with an optional `model` and `reasoning_effort`. The stream returns the existing user message. When the retry reuses a saved CSV result, its run settings include `csv_result_run_id` with the ID of the run that computed it.
 
 `POST /api/model-runs/{run_id}/cancel` requests cancellation. Repeat the request safely for the same run ID. Wait for the `cancelled` event or the final run status before sending a follow-up. A reply that already completed stays saved.
 

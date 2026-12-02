@@ -86,6 +86,7 @@ class BrowserProvider(DeterministicProvider):
         "test-stall", "test-closure", "test-priced", "test-artifact-failure", "test-isolation",
         "test-libraries", "test-revision-failure", "test-foreign-revision", "test-wrong-create",
         "test-ordinary-answer", "test-agent-controls",
+        "test-csv-html-failure",
     )
 
     def __init__(self) -> None:
@@ -142,6 +143,12 @@ class BrowserProvider(DeterministicProvider):
                 yield GenerationFinished(
                     text=None, tool_calls=(GenerationToolCall(HTML_TOOL_NAME, '{"title":"Invalid"}'),)
                 )
+            case "test-csv-html-failure":
+                async for event in super().stream(request):
+                    if isinstance(event, GenerationFinished) and event.tool_calls:
+                        yield GenerationFinished(text=None, tool_failed=True)
+                    else:
+                        yield event
             case "test-isolation":
                 yield GenerationFinished(
                     text=None,

@@ -2,7 +2,7 @@ import asyncio
 import json
 import re
 from collections.abc import AsyncGenerator, AsyncIterator, Awaitable, Callable
-from contextlib import asynccontextmanager
+from contextlib import aclosing, asynccontextmanager
 from dataclasses import dataclass
 from datetime import date
 from decimal import Decimal
@@ -26,7 +26,7 @@ from clear_sky.demo_artifacts import (
     DEMO_CALCULATOR_PROMPT,
     DEMO_CSV_PROMPT,
     DEMO_PROMPT,
-    csv_row_count_artifact,
+    csv_result_artifact,
 )
 
 Role = Literal["user", "assistant"]
@@ -128,6 +128,7 @@ class GenerationRequest:
     reasoning_effort: ReasoningEffort | None = None
     csv_file: CsvAttachment | None = None
     require_csv: bool = False
+    csv_artifact_result: str | None = None
     authorize_continuation: AuthorizeResponse | None = None
     record_step: Callable[[RunStep, CsvAnalysisDetails | None], Awaitable[None]] | None = None
 
@@ -258,6 +259,11 @@ class DeterministicProvider:
         pass
 
     async def stream(self, request: GenerationRequest) -> AsyncGenerator[GenerationEvent, None]:
+        if request.csv_artifact_result is not None:
+            async with aclosing(self.stream_csv_artifact(request, request.csv_artifact_result)) as events:
+                async for event in events:
+                    yield event
+            return
         messages = request.messages
         async with request.measure_step("model_request"):
             tool_call = None if request.require_csv else demo_artifact_call(request)
@@ -299,11 +305,16 @@ class DeterministicProvider:
             yield GenerationFinished(text=None, csv_error=error)
             return
         if request.requests_csv_artifact or messages[-1].content.casefold() == DEMO_CSV_PROMPT.casefold():
-            yield GenerationToolStarted("create")
-            async with request.measure_step("html_request"):
-                artifact = csv_row_count_artifact(result)
-            yield GenerationFinished(text=None, tool_calls=(GenerationToolCall(HTML_TOOL_NAME, artifact.model_dump_json()),))
+            async with aclosing(self.stream_csv_artifact(request, result)) as events:
+                async for event in events:
+                    yield event
             return
         text = f"CSV data rows: {json.loads(result)['row_count']}."
         yield GenerationDelta(text)
         yield GenerationFinished(text=text)
+
+    async def stream_csv_artifact(self, request: GenerationRequest, data_json: str) -> AsyncGenerator[GenerationEvent, None]:
+        yield GenerationToolStarted("create")
+        async with request.measure_step("html_request"):
+            artifact = csv_result_artifact(data_json)
+        yield GenerationFinished(text=None, tool_calls=(GenerationToolCall(HTML_TOOL_NAME, artifact.model_dump_json()),))
