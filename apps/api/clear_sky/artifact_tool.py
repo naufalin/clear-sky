@@ -9,6 +9,7 @@ from pydantic import BaseModel, ConfigDict, StringConstraints, field_validator
 HTML_TOOL_NAME = "create_html_artifact"
 REVISE_TOOL_NAME = "revise_html_artifact"
 MAX_HTML_BYTES = 256_000
+CSV_RESULT_MARKER = "<!-- csv-result -->"
 
 
 class HtmlArtifactInput(BaseModel):
@@ -28,6 +29,19 @@ class HtmlArtifactInput(BaseModel):
 
 class HtmlRevisionInput(HtmlArtifactInput):
     artifact_id: UUID
+
+
+def bind_csv_result(arguments: str, data_json: str) -> HtmlArtifactInput:
+    artifact = HtmlArtifactInput.model_validate_json(arguments)
+    before, marker, after = artifact.html.partition(CSV_RESULT_MARKER)
+    if not marker or CSV_RESULT_MARKER in after or "csv-result" not in before + after:
+        raise ValueError("The artifact needs one CSV result marker and must refer to the CSV result.")
+    # An HTML parser must see no closing script tag from the JSON data.
+    data = data_json.replace("<", "\\u003c")
+    return HtmlArtifactInput(
+        title=artifact.title,
+        html=f'{before}<script type="application/json" id="csv-result">{data}</script>{after}',
+    )
 
 
 @dataclass(frozen=True)

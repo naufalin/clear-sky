@@ -26,7 +26,7 @@ One CSV file saved with a conversation. Follow-up messages can use the same file
 
 **Model run**
 
-One invocation of a model with a specific input and configuration.
+One attempt to answer a user message with a specific model and configuration. A tool can supply data for a second model request during that run.
 
 **Comparison**
 

@@ -1,3 +1,5 @@
+from html import escape
+
 from clear_sky.artifact_tool import HtmlArtifactInput
 
 DEMO_PROMPT = "Create an interactive sales dashboard"
@@ -75,3 +77,31 @@ DATE_FILTER = """<label for="date">Date</label>
   <option>2026-11-29</option>
   <option>2026-11-30</option>
 </select>"""
+
+
+DEMO_CSV_PROMPT = "Create an interactive CSV row count"
+
+
+def csv_row_count_artifact(rows: str) -> HtmlArtifactInput:
+    return HtmlArtifactInput(
+        title="CSV row count",
+        html=f"""<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>CSV row count</title>
+<style>body {{ margin: 1.5rem; color: #22372c; font: 1rem system-ui; }} button {{ font: inherit; }}</style>
+<h1>CSV row count</h1>
+<button type="button" aria-controls="row-count" aria-expanded="false">Show row count</button>
+<p id="row-count" hidden>{escape(rows)} data rows</p>
+<script>
+  const button = document.querySelector("button");
+  const count = document.querySelector("#row-count");
+  button.addEventListener("click", () => {{
+    count.hidden = !count.hidden;
+    button.textContent = count.hidden ? "Show row count" : "Hide row count";
+    button.setAttribute("aria-expanded", String(!count.hidden));
+  }});
+</script>
+</html>""",
+    )

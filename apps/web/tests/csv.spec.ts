@@ -1,5 +1,47 @@
 import { expect, test } from "@playwright/test";
 
+test("opens an interactive artifact computed from an attached CSV in one turn", async ({ page }) => {
+  test.skip(process.env.TEST_CSV_SANDBOX !== "1", "Requires local Docker and the CSV sandbox image.");
+  await page.goto("/");
+  await page.getByLabel("Attach CSV").setInputFiles({
+    name: "sales.csv",
+    mimeType: "text/csv",
+    buffer: Buffer.from("region,amount\nEast,11\nWest,23\nEast,7\n"),
+  });
+  await page.getByRole("textbox", { name: "Message" }).fill("Create an interactive CSV row count");
+  let events: Array<{ type: string; action?: string; run_id: string }> = [];
+  await page.route("**/api/conversations/stream", async (route) => {
+    const response = await route.fetch();
+    events = (await response.text()).split("\n")
+      .filter((line) => line.startsWith("data: ")).map((line) => JSON.parse(line.slice(6)));
+    await route.fulfill({ response });
+  });
+  await page.getByRole("button", { name: "Send" }).click();
+
+  const workspace = page.getByRole("region", { name: "Artifact workspace" });
+  const preview = workspace.frameLocator("iframe");
+  await expect(preview.getByRole("heading", { name: "CSV row count" })).toBeVisible({ timeout: 15_000 });
+  await expect(preview.getByText("3 data rows")).toBeHidden();
+  await preview.getByRole("button", { name: "Show row count" }).click();
+  await expect(preview.getByText("3 data rows")).toBeVisible();
+
+  expect(events.filter((event) => event.type === "tool_started").map((event) => event.action))
+    .toEqual(["analyze_csv", "create"]);
+  expect(events.every((event) => event.run_id === events[0].run_id)).toBe(true);
+  expect(events.at(-1)).toMatchObject({ type: "completed", message: { artifacts: [{ title: "CSV row count" }] } });
+
+  await page.reload();
+  await page.getByRole("button", { name: "Open CSV row count preview" }).click();
+  await preview.getByRole("button", { name: "Show row count" }).click();
+  await expect(preview.getByText("3 data rows")).toBeVisible();
+
+  await page.getByRole("textbox", { name: "Message" }).fill("Make an interactive page from the attached file.");
+  await page.getByRole("button", { name: "Send" }).click();
+  await expect(page.getByRole("button", { name: "Open CSV row count preview" })).toHaveCount(2);
+  expect(events.filter((event) => event.type === "tool_started").map((event) => event.action))
+    .toEqual(["analyze_csv", "create"]);
+});
+
 test("analyzes an attached CSV again after reopening the conversation", async ({ page }) => {
   test.skip(process.env.TEST_CSV_SANDBOX !== "1", "Requires local Docker and the CSV sandbox image.");
   await page.goto("/");

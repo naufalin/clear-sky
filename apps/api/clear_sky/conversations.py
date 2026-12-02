@@ -29,6 +29,7 @@ from clear_sky.generation import (
     GenerationDelta,
     GenerationEvent,
     GenerationFinished,
+    GenerationMetrics,
     GenerationProvider,
     GenerationRequest,
     GenerationStarted,
@@ -416,7 +417,8 @@ class Conversations:
             saved_csv = await session.get(ConversationCsv, conversation_id)
             require_csv = body.csv_attachment is not None or (
                 saved_csv is not None and (
-                    re.search(r"\bcsv\b", body.content, re.IGNORECASE) is not None
+                    re.search(r"\b(?:csv|(?:attached|uploaded) (?:file|data|table))\b", body.content, re.IGNORECASE)
+                    is not None
                     or saved_csv.filename.casefold() in body.content.casefold()
                 )
             )
@@ -599,9 +601,11 @@ class Conversations:
                                 turn.first_text_ms = turn.elapsed_ms()
                             yield TextDelta(run_id=started.run_id, text=event.text)
                     elif isinstance(event, GenerationToolStarted):
-                        if tool_action is None:
+                        if tool_action != event.action:
                             tool_action = event.action
                             yield ToolStarted(run_id=started.run_id, action=tool_action)
+                    elif isinstance(event, GenerationMetrics):
+                        turn.result = GenerationFinished(text=None, usage=event.usage, cost=event.cost)
                     else:
                         turn.result = event
                         turn.resolved_model = event.resolved_model or turn.resolved_model

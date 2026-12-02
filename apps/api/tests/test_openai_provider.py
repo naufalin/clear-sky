@@ -12,8 +12,8 @@ from anyio import CancelScope, create_task_group
 from httpx2 import AsyncByteStream, AsyncClient, MockTransport, Request, Response
 from openai import AsyncOpenAI
 
-from clear_sky.artifact_tool import HTML_TOOL_NAME, REVISE_TOOL_NAME, ArtifactReference, RevisionSource
-from clear_sky.csv_analysis import CSV_TOOL_NAME, CsvAttachment, CsvProgram
+from clear_sky.artifact_tool import CSV_RESULT_MARKER, HTML_TOOL_NAME, REVISE_TOOL_NAME, ArtifactReference, RevisionSource
+from clear_sky.csv_analysis import CSV_TOOL_NAME, CsvAnalysisError, CsvAttachment, CsvProgram
 from clear_sky.generation import (
     GenerationDelta,
     GenerationFinished,
@@ -98,6 +98,123 @@ request = GenerationRequest(
 
 
 class OpenAIProviderTests(unittest.IsolatedAsyncioTestCase):
+    async def test_builds_an_artifact_from_the_csv_result_in_the_same_turn(self) -> None:
+        file = CsvAttachment(filename="sales.csv", content="region,amount\nLocalOnlyValue,34\n")
+        data = {"West": 34, "label": "</script><b>Label</b>"}
+        code = "print('computed data')"
+        call = {
+            "type": "function_call", "id": "fc_csv", "call_id": "call_csv",
+            "name": CSV_TOOL_NAME, "status": "completed",
+            "arguments": json.dumps({"code": code, "result_use": "reply"}),
+        }
+        reasoning = {"type": "reasoning", "id": "rs_mock", "summary": [], "encrypted_content": "opaque"}
+        artifact = {
+            "title": "Totals by region",
+            "html": (
+                f"<html><body>{CSV_RESULT_MARKER}<output></output><script>"
+                "const data = JSON.parse(document.getElementById('csv-result').textContent);"
+                "document.querySelector('output').textContent = data.West;"
+                "</script></body></html>"
+            ),
+        }
+        artifact_call = {
+            "type": "function_call", "id": "fc_html", "call_id": "call_html",
+            "name": HTML_TOOL_NAME, "status": "completed", "arguments": json.dumps(artifact),
+        }
+        payloads: list[dict[str, Any]] = []
+
+        def respond(http_request: Request) -> Response:
+            payload = json.loads(http_request.content)
+            self.assertFalse(payload["store"])
+            self.assertNotIn("LocalOnlyValue", http_request.content.decode())
+            payloads.append(payload)
+            if len(payloads) == 1:
+                self.assertEqual(payload["tool_choice"]["name"], CSV_TOOL_NAME)
+                output = [reasoning, call]
+            else:
+                self.assertEqual(payload["tool_choice"]["name"], HTML_TOOL_NAME)
+                self.assertEqual(payload["tools"], payloads[0]["tools"])
+                self.assertEqual(payload["input"][-3:-1], [reasoning, call])
+                tool_output = payload["input"][-1]
+                self.assertEqual(tool_output["type"], "function_call_output")
+                self.assertEqual(tool_output["call_id"], "call_csv")
+                self.assertEqual(json.loads(tool_output["output"]), data)
+                output = [artifact_call]
+            wire = ResponsesWire([{
+                "type": "response.completed", "sequence_number": 0, "response": completion(output=output),
+            }])
+            return Response(200, headers={"Content-Type": "text/event-stream"}, stream=wire)
+
+        with patch("clear_sky.openai_provider.analyze_csv", new=AsyncMock(return_value=json.dumps(data))) as analyze:
+            async with AsyncClient(transport=MockTransport(respond)) as http:
+                async with AsyncOpenAI(api_key="test-key", http_client=http) as client:
+                    provider = OpenAIProvider(client, (MODEL, "gpt-5.4-nano"))
+                    message = PromptMessage(role="user", content="Show totals in an interactive page from the attached file.")
+                    inputs = replace(request, messages=(message,), csv_file=file, require_csv=True)
+                    events = [event async for event in provider.stream(inputs)]
+            analyze.assert_awaited_once_with(file, CsvProgram(code=code))
+
+        self.assertEqual(len(payloads), 2)
+        self.assertEqual(
+            [event.action for event in events if isinstance(event, GenerationToolStarted)], ["analyze_csv", "create"],
+        )
+        result = events[-1]
+        assert isinstance(result, GenerationFinished)
+        tool_call, = result.tool_calls
+        self.assertEqual(tool_call.name, HTML_TOOL_NAME)
+        saved = json.loads(tool_call.arguments)
+        embedded = saved["html"].split('<script type="application/json" id="csv-result">')[1].split("</script>", 1)[0]
+        self.assertEqual(json.loads(embedded), data)
+        self.assertNotIn(CSV_RESULT_MARKER, saved["html"])
+        self.assertNotIn("<b>Label</b>", saved["html"])
+        assert result.usage is not None and result.cost is not None
+        self.assertEqual(result.usage.total_tokens, 240)
+        self.assertEqual(result.cost.usd, Decimal("0.00031650"))
+
+    async def test_failed_csv_artifact_keeps_reported_metrics_without_an_artifact(self) -> None:
+        file = CsvAttachment(filename="sales.csv", content="amount\n34\n")
+        call = {
+            "type": "function_call", "id": "fc_csv", "call_id": "call_csv",
+            "name": CSV_TOOL_NAME, "status": "completed",
+            "arguments": json.dumps({"code": "print(34)", "result_use": "artifact"}),
+        }
+        for sandbox_fails in (True, False):
+            with self.subTest(sandbox_fails=sandbox_fails):
+                sent: list[str] = []
+
+                def respond(http_request: Request) -> Response:
+                    sent.append(json.loads(http_request.content)["tool_choice"]["name"])
+                    if sent[-1] == HTML_TOOL_NAME:
+                        return Response(400, json={"error": {"message": "Request failed", "type": "test_error"}})
+                    wire = ResponsesWire([{
+                        "type": "response.completed", "sequence_number": 0, "response": completion(output=[call]),
+                    }])
+                    return Response(200, headers={"Content-Type": "text/event-stream"}, stream=wire)
+
+                error = CsvAnalysisError("CSV analysis timed out.") if sandbox_fails else None
+                with patch("clear_sky.openai_provider.analyze_csv", new=AsyncMock(return_value='{"West":34}', side_effect=error)):
+                    async with AsyncClient(transport=MockTransport(respond)) as http:
+                        async with AsyncOpenAI(api_key="test-key", http_client=http) as client:
+                            provider = OpenAIProvider(client, (MODEL, "gpt-5.4-nano"))
+                            inputs = replace(request, csv_file=file, require_csv=True)
+                            result = [event async for event in provider.stream(inputs)][-1]
+                assert isinstance(result, GenerationFinished)
+                self.assertIsNone(result.text)
+                self.assertEqual(result.tool_calls, ())
+                assert result.usage is not None and result.cost is not None
+                self.assertEqual(result.usage.total_tokens, 120)
+                self.assertEqual(result.cost.usd, Decimal("0.00015825"))
+                if sandbox_fails:
+                    self.assertEqual(sent, [CSV_TOOL_NAME])
+                    self.assertEqual(result.csv_error, str(error))
+                    self.assertFalse(result.usage.partial)
+                    self.assertFalse(result.cost.partial)
+                else:
+                    self.assertEqual(sent, [CSV_TOOL_NAME, HTML_TOOL_NAME])
+                    self.assertTrue(result.tool_failed)
+                    self.assertTrue(result.usage.partial)
+                    self.assertTrue(result.cost.partial)
+
     async def test_csv_analysis_displays_python_result_and_records_usage(self) -> None:
         csv_file = CsvAttachment(filename="local.csv", content="region,amount\nLocalOnlyValue,34\n")
         code = "print(34)"

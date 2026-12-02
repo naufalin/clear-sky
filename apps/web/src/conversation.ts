@@ -36,6 +36,7 @@ interface Usage {
   output_tokens: number;
   total_tokens: number;
   cached_input_tokens: number | null;
+  partial?: boolean;
 }
 
 interface Cost {
@@ -43,6 +44,7 @@ interface Cost {
   kind: "reported" | "estimated";
   source: string | null;
   rate_date: string | null;
+  partial?: boolean;
 }
 
 type RunOutcome = "completed" | "failed" | "cancelled" | "interrupted";

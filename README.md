@@ -69,6 +69,14 @@ In OpenAI mode, the agent can write Python to answer the question. For example, 
 
 Clear Sky sends the file to a local container with network access disabled. The sandbox includes the Python standard library. It has a 12-second time limit and a 16 KiB limit for printed output. The chat shows the printed result. Later OpenAI requests include saved chat messages, which can contain those results. [Docker none network driver](https://docs.docker.com/engine/network/drivers/none/)
 
+### Create an artifact from a CSV
+
+Attach a CSV and ask for an interactive page based on its data. For example, ask **Total the amount by region and show it in an interactive HTML page with a region filter**. You can also refer to the saved CSV in a follow-up.
+
+Clear Sky runs Python first. In OpenAI mode, it sends the computed JSON to OpenAI in a second request to create the HTML. The CSV file stays local. Clear Sky embeds the computed JSON in the saved page. The page uses the same preview controls as other artifacts. Run details include token use and cost from both requests. If one request has no figures, Clear Sky labels known amounts as **partial**.
+
+With the deterministic provider, attach a CSV and send **Create an interactive CSV row count**. Select **Show row count** in the preview.
+
 ## Create an HTML artifact
 
 Ask for an interactive page in a conversation. For the deterministic provider, use **Create an interactive sales dashboard**. Clear Sky reports when the tool starts. After the save, the artifact workspace opens with the preview. Change the **Region** filter to use the dashboard.
@@ -185,7 +193,7 @@ Set `TEST_CSV_SANDBOX=1` when you run the Python and browser suites to include c
 
 Set `csv_attachment` to an object with `filename` and `content` to attach a CSV to a conversation. The `start` event and the saved conversation return `csv_file` with its filename and size.
 
-The server sends JSON in Server-Sent Events. Each event includes a model run ID. The `start` event includes the conversation ID, saved user message, and initial run details. The `delta` event contains new reply text. The `tool_started` event gives the tool action, such as `analyze_csv`. Terminal events include saved run details and, on completion, the saved reply.
+The server sends JSON in Server-Sent Events. Each event includes a model run ID. The `start` event includes the conversation ID, saved user message, and initial run details. The `delta` event contains new reply text. The `tool_started` event gives the tool action. A CSV artifact run sends `analyze_csv` and then `create` under the same run ID. Terminal events include saved run details and, on completion, the saved reply.
 
 `POST /api/model-runs/{run_id}/retry` starts a new run for the latest failed turn. Send a JSON object with an optional `model` and `reasoning_effort`. The stream returns the existing user message.
 

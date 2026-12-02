@@ -1,4 +1,5 @@
 import asyncio
+import re
 from collections.abc import AsyncGenerator
 from dataclasses import dataclass
 from datetime import date
@@ -20,13 +21,20 @@ from clear_sky.demo_artifacts import (
     DEMO_ARTIFACT,
     DEMO_CALCULATOR,
     DEMO_CALCULATOR_PROMPT,
+    DEMO_CSV_PROMPT,
     DEMO_PROMPT,
+    csv_row_count_artifact,
 )
 
 Role = Literal["user", "assistant"]
 ReasoningEffort = Literal["none", "low", "medium", "high", "xhigh", "max"]
 ToolAction = Literal["create", "revise", "analyze_csv"]
 GenerationSettings = dict[str, bool | int | str]
+CSV_ARTIFACT_REQUEST = re.compile(
+    r"\b(?:build|create|generate|make|render|show|turn)\b[^.!?\n]{0,120}"
+    r"\b(?:interactive (?:html )?(?:artifact|chart|dashboard|page|table|web page)|html (?:artifact|page))\b",
+    re.IGNORECASE,
+)
 
 
 class PromptMessage(BaseModel):
@@ -41,6 +49,7 @@ class TokenUsage(BaseModel):
     output_tokens: int
     total_tokens: int
     cached_input_tokens: int | None = None
+    partial: bool = False
 
 
 class RunCost(BaseModel):
@@ -48,6 +57,7 @@ class RunCost(BaseModel):
     kind: Literal["reported", "estimated"]
     source: str | None = None
     rate_date: date | None = None
+    partial: bool = False
 
 
 @dataclass(frozen=True)
@@ -61,6 +71,10 @@ class GenerationRequest:
     reasoning_effort: ReasoningEffort | None = None
     csv_file: CsvAttachment | None = None
     require_csv: bool = False
+
+    @property
+    def requests_csv_artifact(self) -> bool:
+        return self.require_csv and CSV_ARTIFACT_REQUEST.search(self.messages[-1].content) is not None
 
 
 @dataclass(frozen=True)
@@ -76,6 +90,12 @@ class GenerationDelta:
 @dataclass(frozen=True)
 class GenerationToolStarted:
     action: ToolAction
+
+
+@dataclass(frozen=True)
+class GenerationMetrics:
+    usage: TokenUsage | None
+    cost: RunCost | None
 
 
 @dataclass(frozen=True)
@@ -96,7 +116,7 @@ class GenerationFinished:
     csv_error: str | None = None
 
 
-GenerationEvent = GenerationStarted | GenerationDelta | GenerationToolStarted | GenerationFinished
+GenerationEvent = GenerationStarted | GenerationDelta | GenerationToolStarted | GenerationMetrics | GenerationFinished
 
 
 class GenerationProvider(Protocol):
@@ -174,6 +194,13 @@ class DeterministicProvider:
                 )))
             except CsvAnalysisError as error:
                 yield GenerationFinished(text=None, csv_error=str(error))
+                return
+            if request.requests_csv_artifact or messages[-1].content.casefold() == DEMO_CSV_PROMPT.casefold():
+                yield GenerationToolStarted("create")
+                artifact = csv_row_count_artifact(result)
+                yield GenerationFinished(
+                    text=None, tool_calls=(GenerationToolCall(HTML_TOOL_NAME, artifact.model_dump_json()),),
+                )
                 return
             text = f"CSV data rows: {result}."
             yield GenerationDelta(text)
