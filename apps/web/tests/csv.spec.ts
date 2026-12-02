@@ -1,4 +1,37 @@
 import { expect, test } from "@playwright/test";
+import { readFileSync } from "node:fs";
+
+interface CsvEvalFixture {
+  id: string;
+  csv_attachment: { filename: string; content: string };
+  messages: [{ content: string }];
+  expected: { row_count: number };
+}
+
+const csvEvalFixtures = readFileSync(new URL("../../../evals/csv-artifact-v1.jsonl", import.meta.url), "utf8")
+  .trim().split("\n").slice(1).map((line) => JSON.parse(line) as CsvEvalFixture);
+
+for (const fixture of csvEvalFixtures) {
+  test(`${fixture.id} reveals the expected count in the preview`, async ({ page }) => {
+    test.skip(process.env.TEST_CSV_SANDBOX !== "1", "Requires local Docker and the CSV sandbox image.");
+    await page.goto("/");
+    await page.getByLabel("Attach CSV").setInputFiles({
+      name: fixture.csv_attachment.filename,
+      mimeType: "text/csv",
+      buffer: Buffer.from(fixture.csv_attachment.content),
+    });
+    await page.getByRole("textbox", { name: "Message" }).fill(fixture.messages[0].content);
+    await page.getByRole("button", { name: "Send" }).click();
+
+    const preview = page.getByRole("region", { name: "Artifact workspace" }).frameLocator("iframe");
+    const reveal = preview.getByRole("button", { name: "Show row count" });
+    await expect(reveal).toBeVisible({ timeout: 15_000 });
+    const count = preview.getByText(`${fixture.expected.row_count} data rows`, { exact: true });
+    await expect(count).toBeHidden();
+    await reveal.click();
+    await expect(count).toBeVisible();
+  });
+}
 
 test("opens an interactive artifact computed from an attached CSV in one turn", async ({ page }) => {
   test.skip(process.env.TEST_CSV_SANDBOX !== "1", "Requires local Docker and the CSV sandbox image.");

@@ -37,8 +37,10 @@ class ConfigurationSummary(BaseModel):
     mean_total_latency_ms: float | None
     latency_covered_runs: int
     usage_covered_runs: int
+    usage_partial_runs: int = 0
     total_tokens: int | None
     cost_covered_runs: int
+    cost_partial_runs: int = 0
     estimated_cost_runs: int
     cost_usd: Decimal | None
 
@@ -104,8 +106,10 @@ def summarize(attempts: list[EvalAttempt]) -> ConfigurationSummary:
         mean_total_latency_ms=fmean(latency) if latency else None,
         latency_covered_runs=len(latency),
         usage_covered_runs=len(usages),
+        usage_partial_runs=sum(usage.partial for usage in usages),
         total_tokens=sum(usage.total_tokens for usage in usages) if usages else None,
         cost_covered_runs=len(costs),
+        cost_partial_runs=sum(cost.partial for cost in costs),
         estimated_cost_runs=sum(cost.kind == "estimated" for cost in costs),
         cost_usd=sum((cost.usd for cost in costs), start=Decimal(0)) if costs else None,
     )
@@ -183,13 +187,17 @@ def summary_markdown(report: EvalReport) -> str:
     first, second = report.summaries["baseline"], report.summaries["candidate"]
     comparison = report.comparison
 
+    def coverage(covered: int, total: int, partial: int) -> str:
+        partial_label = f", {partial} partial" if partial else ""
+        return f"({covered}/{total} runs{partial_label})"
+
     def usage(summary: ConfigurationSummary) -> str:
         value = "Unavailable" if summary.total_tokens is None else str(summary.total_tokens)
-        return f"{value} ({summary.usage_covered_runs}/{summary.model_runs} runs)"
+        return f"{value} {coverage(summary.usage_covered_runs, summary.model_runs, summary.usage_partial_runs)}"
 
     def cost(summary: ConfigurationSummary) -> str:
         value = "Unavailable" if summary.cost_usd is None else f"${summary.cost_usd:f}"
-        return f"{value} ({summary.cost_covered_runs}/{summary.model_runs} runs)"
+        return f"{value} {coverage(summary.cost_covered_runs, summary.model_runs, summary.cost_partial_runs)}"
 
     def percent(value: float | None) -> str:
         return show_number(None if value is None else value * 100, "%")
@@ -243,8 +251,10 @@ def summary_markdown(report: EvalReport) -> str:
             f"{first_attempt.outcome.replace('_', ' ')} | {second_attempt.outcome.replace('_', ' ')} |"
         )
     for first_attempt, second_attempt in pairs:
-        first_checks = first_attempt.artifact_result.checks.model_dump() if first_attempt.artifact_result else {}
-        second_checks = second_attempt.artifact_result.checks.model_dump() if second_attempt.artifact_result else {}
+        first_result = first_attempt.artifact_result or first_attempt.csv_artifact_result
+        second_result = second_attempt.artifact_result or second_attempt.csv_artifact_result
+        first_checks = first_result.checks.model_dump() if first_result else {}
+        second_checks = second_result.checks.model_dump() if second_result else {}
         names = dict.fromkeys((*first_checks, *second_checks))
         if names:
             lines.extend([

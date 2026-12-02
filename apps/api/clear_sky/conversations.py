@@ -26,6 +26,7 @@ from clear_sky.artifact_tool import (
 )
 from clear_sky.csv_analysis import CsvAttachment
 from clear_sky.generation import (
+    AuthorizeResponse,
     GenerationDelta,
     GenerationEvent,
     GenerationFinished,
@@ -35,6 +36,7 @@ from clear_sky.generation import (
     GenerationStarted,
     GenerationToolStarted,
     PromptMessage,
+    ResponseAuthorizationError,
     ToolAction,
 )
 from clear_sky.models import (
@@ -155,6 +157,7 @@ class ActiveTurn:
     result: GenerationFinished | None = None
     artifact: HtmlArtifactInput | None = None
     tool_error: str | None = None
+    authorization_error: ResponseAuthorizationError | None = None
     settled: bool = False
 
     def elapsed_ms(self) -> int | None:
@@ -368,6 +371,7 @@ class Conversations:
         body: SendMessage,
         *,
         authorize: Callable[[GenerationRequest], Awaitable[None]] | None = None,
+        authorize_continuation: AuthorizeResponse | None = None,
         retry_run_id: UUID | None = None,
     ) -> ActiveTurn:
         model = self.provider.models[0] if body.model is None else body.model
@@ -478,6 +482,7 @@ class Conversations:
                 reasoning_effort=body.reasoning_effort,
                 csv_file=csv_input,
                 require_csv=require_csv and csv_input is not None,
+                authorize_continuation=authorize_continuation,
             )
             if authorize is not None:
                 await authorize(request)
@@ -624,6 +629,10 @@ class Conversations:
             finally:
                 with CancelScope(shield=True):
                     await provider_stream.aclose()
+        except ResponseAuthorizationError as error:
+            turn.authorization_error = error
+            turn.tool_error = str(error)
+            outcome = "failed"
         except Exception as exc:
             logger.warning("Model run %s provider error (%s)", started.run_id, type(exc).__name__)
             if tool_action is not None and turn.tool_error is None:

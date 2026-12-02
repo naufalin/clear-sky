@@ -1,7 +1,9 @@
 import unittest
 from pathlib import Path
 
-from clear_sky.evals.dataset import ArtifactRevisionCase, CASE_ADAPTER, ExactTextCase, JsonSchemaCase, load_dataset, score
+from clear_sky.evals.dataset import (
+    CASE_ADAPTER, ArtifactRevisionCase, CsvArtifactCase, ExactTextCase, JsonSchemaCase, load_dataset, score,
+)
 
 BASELINE = Path(__file__).resolve().parents[3] / "evals" / "baseline-v1.jsonl"
 
@@ -19,7 +21,7 @@ class DatasetTests(unittest.TestCase):
         self.assertEqual(set(replies), {case.id for case in dataset.cases})
         for case in dataset.cases:
             with self.subTest(case=case.id):
-                assert not isinstance(case, ArtifactRevisionCase)
+                assert not isinstance(case, (ArtifactRevisionCase, CsvArtifactCase))
                 self.assertTrue(score(case, replies[case.id]))
                 self.assertFalse(score(case, "Unrelated reply."))
 

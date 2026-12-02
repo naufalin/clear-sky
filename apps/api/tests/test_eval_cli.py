@@ -8,10 +8,55 @@ from pathlib import Path
 
 DATABASE_URL = os.environ.get("TEST_EVAL_DATABASE_URL")
 ARTIFACT_DATASET = Path(__file__).resolve().parents[3] / "evals" / "artifact-revision-v1.jsonl"
+CSV_DATASET = ARTIFACT_DATASET.with_name("csv-artifact-v1.jsonl")
 
 
 @unittest.skipUnless(DATABASE_URL, "Set TEST_EVAL_DATABASE_URL for the PostgreSQL eval checks.")
 class EvalCliTests(unittest.TestCase):
+    @unittest.skipUnless(os.environ.get("TEST_CSV_SANDBOX") == "1", "Requires local Docker and the CSV image.")
+    def test_checks_the_data_embedded_in_saved_csv_artifacts(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            output = Path(temporary) / "result"
+            self.run_artifact_eval(CSV_DATASET, output)
+            result = json.loads((output / "results.json").read_text())
+            self.assertEqual(result["scorer_versions"], {"csv_artifact": 1})
+            self.assertEqual(len(result["attempts"]), 4)
+            counts = {"count-quoted-csv-rows": 3, "count-header-only-csv": 0}
+            for attempt in result["attempts"]:
+                with self.subTest(case=attempt["case_id"], configuration=attempt["configuration"]):
+                    self.assertEqual(attempt["outcome"], "passed")
+                    self.assertEqual(len(attempt["runs"]), 1)
+                    details = attempt["csv_artifact_result"]
+                    self.assertEqual(details["actual"], {"row_count": counts[attempt["case_id"]]})
+                    self.assertEqual(details["artifact"]["version"], 1)
+                    self.assertEqual(details["checks"], {
+                        "ran_analysis_before_creation": True,
+                        "saved_one_artifact_on_the_reply": True,
+                        "computed_data_matches": True,
+                    })
+            self.assertIn("| Computed data matches | Pass | Pass |", (output / "summary.md").read_text())
+
+    @unittest.skipUnless(os.environ.get("TEST_CSV_SANDBOX") == "1", "Requires local Docker and the CSV image.")
+    def test_rejects_saved_csv_data_that_disagrees_with_the_expected_json(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            dataset = root / "wrong-expected.jsonl"
+            header, _, case_record = CSV_DATASET.read_text().splitlines()
+            case = json.loads(case_record)
+            case["expected"]["row_count"] = False
+            dataset.write_text(f"{header}\n{json.dumps(case)}\n", encoding="utf-8")
+            output = root / "result"
+            self.run_artifact_eval(dataset, output)
+
+            result = json.loads((output / "results.json").read_text())
+            for attempt in result["attempts"]:
+                self.assertEqual(attempt["outcome"], "failed_check")
+                details = attempt["csv_artifact_result"]
+                self.assertEqual(details["actual"], {"row_count": 0})
+                self.assertTrue(details["checks"]["saved_one_artifact_on_the_reply"])
+                self.assertFalse(details["checks"]["computed_data_matches"])
+            self.assertIn("| Computed data matches | Fail | Fail |", (output / "summary.md").read_text())
+
     def test_compares_the_same_cases_and_writes_both_reports(self) -> None:
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)

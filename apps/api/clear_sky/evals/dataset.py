@@ -10,6 +10,8 @@ from pydantic import BaseModel, ConfigDict, Field, JsonValue, StringConstraints,
 from referencing import Registry
 from referencing.exceptions import Unresolvable
 
+from clear_sky.csv_analysis import CsvAttachment
+
 NonemptyText = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1)]
 
 
@@ -70,10 +72,17 @@ class ArtifactRevisionCase(CaseInput):
     expected: ArtifactRevisionExpected
 
 
+class CsvArtifactCase(CaseInput):
+    scorer: Literal["csv_artifact"]
+    messages: tuple[UserTurn]
+    csv_attachment: CsvAttachment
+    expected: dict[str, JsonValue]
+
+
 TextCase = ExactTextCase | ContainsTextCase | JsonSchemaCase
-EvalCase = Annotated[TextCase | ArtifactRevisionCase, Field(discriminator="scorer")]
+EvalCase = Annotated[TextCase | ArtifactRevisionCase | CsvArtifactCase, Field(discriminator="scorer")]
 CASE_ADAPTER: TypeAdapter[EvalCase] = TypeAdapter(EvalCase)
-SCORER_VERSIONS = {"exact_text": 1, "contains_text": 1, "json_schema": 1, "artifact_revision": 1}
+SCORER_VERSIONS = {"exact_text": 1, "contains_text": 1, "json_schema": 1, "artifact_revision": 1, "csv_artifact": 1}
 
 
 @dataclass(frozen=True)

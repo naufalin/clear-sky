@@ -1,6 +1,6 @@
-from html import escape
+import json
 
-from clear_sky.artifact_tool import HtmlArtifactInput
+from clear_sky.artifact_tool import CSV_RESULT_ID, CSV_RESULT_MARKER, HtmlArtifactInput, bind_csv_result
 
 DEMO_PROMPT = "Create an interactive sales dashboard"
 DEMO_ARTIFACT = HtmlArtifactInput(
@@ -82,8 +82,8 @@ DATE_FILTER = """<label for="date">Date</label>
 DEMO_CSV_PROMPT = "Create an interactive CSV row count"
 
 
-def csv_row_count_artifact(rows: str) -> HtmlArtifactInput:
-    return HtmlArtifactInput(
+def csv_row_count_artifact(rows: int) -> HtmlArtifactInput:
+    artifact = HtmlArtifactInput(
         title="CSV row count",
         html=f"""<!doctype html>
 <html lang="en">
@@ -93,10 +93,13 @@ def csv_row_count_artifact(rows: str) -> HtmlArtifactInput:
 <style>body {{ margin: 1.5rem; color: #22372c; font: 1rem system-ui; }} button {{ font: inherit; }}</style>
 <h1>CSV row count</h1>
 <button type="button" aria-controls="row-count" aria-expanded="false">Show row count</button>
-<p id="row-count" hidden>{escape(rows)} data rows</p>
+<p id="row-count" hidden></p>
+{CSV_RESULT_MARKER}
 <script>
+  const data = JSON.parse(document.getElementById("{CSV_RESULT_ID}").textContent);
   const button = document.querySelector("button");
   const count = document.querySelector("#row-count");
+  count.textContent = data.row_count + " data rows";
   button.addEventListener("click", () => {{
     count.hidden = !count.hidden;
     button.textContent = count.hidden ? "Show row count" : "Hide row count";
@@ -105,3 +108,4 @@ def csv_row_count_artifact(rows: str) -> HtmlArtifactInput:
 </script>
 </html>""",
     )
+    return bind_csv_result(artifact.model_dump_json(), json.dumps({"row_count": rows}))

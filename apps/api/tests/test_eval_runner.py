@@ -5,19 +5,26 @@ import unittest
 from collections.abc import AsyncGenerator
 from decimal import Decimal
 from pathlib import Path
+from typing import Any
+from unittest.mock import AsyncMock, patch
 
 from httpx2 import AsyncClient, MockTransport, Request, Response
 from openai import AsyncOpenAI
 from sqlalchemy.ext.asyncio import AsyncEngine, async_sessionmaker, create_async_engine
 
+from clear_sky.artifact_tool import CSV_RESULT_MARKER, HTML_TOOL_NAME
 from clear_sky.conversations import Conversations
+from clear_sky.csv_analysis import CSV_TOOL_NAME
 from clear_sky.evals.dataset import Dataset, DatasetInfo, ExactTextCase, UserTurn, load_dataset
 from clear_sky.evals.report import CodeRevision, make_report, summary_markdown
-from clear_sky.evals.runner import EvalConfiguration, SpendBudget, run_dataset
+from clear_sky.evals.runner import EvalConfiguration, SpendBudget, run_case, run_dataset
 from clear_sky.generation import (
     DeterministicProvider, GenerationDelta, GenerationEvent, GenerationFinished, GenerationRequest,
+    GenerationToolCall, GenerationToolStarted,
 )
-from clear_sky.openai_provider import OpenAIProvider
+from clear_sky.openai_provider import MAX_OUTPUT_TOKENS, OpenAIProvider
+from clear_sky.pricing import standard_cost_ceiling
+from tests.test_eval_cli import CSV_DATASET
 from tests.test_openai_provider import MODEL, ResponsesWire, completion
 
 DATABASE_URL = os.environ.get("TEST_EVAL_DATABASE_URL")
@@ -195,3 +202,81 @@ class EvalRunnerTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(attempt.detail, "Input token count failed.")
             self.assertIsNone(attempt.conversation_id)
             self.assertEqual(attempt.runs, [])
+
+    async def test_reserves_the_actual_csv_continuation_before_generation(self) -> None:
+        case = load_dataset(CSV_DATASET).cases[0]
+        first_allowance = standard_cost_ceiling(MODEL, 100, MAX_OUTPUT_TOKENS)
+        second_allowance = standard_cost_ceiling(MODEL, 1000, MAX_OUTPUT_TOKENS)
+
+        for allow_continuation in (False, True):
+            with self.subTest(allow_continuation=allow_continuation):
+                requests: list[tuple[str, dict[str, Any]]] = []
+
+                def respond(request: Request) -> Response:
+                    payload = json.loads(request.content)
+                    action = payload["tool_choice"]["name"]
+                    if request.url.path.endswith("/input_tokens"):
+                        requests.append(("count", payload))
+                        count = 100 if action == CSV_TOOL_NAME else 1000
+                        return Response(200, json={"object": "response.input_tokens", "input_tokens": count})
+                    requests.append(("generate", payload))
+                    args = {"code": 'print(\'{"row_count":3}\')', "result_use": "artifact"} if action == CSV_TOOL_NAME else {
+                        "title": "CSV count",
+                        "html": f"<html><body>{CSV_RESULT_MARKER}<script>document.getElementById('csv-result')</script></body></html>",
+                    }
+                    output = [{
+                        "type": "function_call", "id": "fc_" + action, "call_id": "call_" + action,
+                        "name": action, "arguments": json.dumps(args), "status": "completed",
+                    }]
+                    return Response(
+                        200, headers={"Content-Type": "text/event-stream"}, stream=ResponsesWire([{
+                            "type": "response.completed", "sequence_number": 0, "response": completion(output=output),
+                        }]),
+                    )
+
+                cap = first_allowance + second_allowance - (Decimal(0) if allow_continuation else Decimal("0.000001"))
+                with patch("clear_sky.openai_provider.analyze_csv", new=AsyncMock(return_value='{"row_count":3}')):
+                    async with AsyncClient(transport=MockTransport(respond)) as http:
+                        async with AsyncOpenAI(api_key="test-key", http_client=http, max_retries=0) as client:
+                            provider = OpenAIProvider(client, (MODEL, "gpt-5.4-nano"))
+                            agent = Conversations(async_sessionmaker(self.engine, expire_on_commit=False), provider)
+                            budget = SpendBudget(provider, cap)
+                            attempt = await run_case(agent, case, configurations(MODEL, MODEL)[0], 1, budget)
+
+                self.assertEqual([kind for kind, _ in requests],
+                                 ["count", "generate", "count", "generate"] if allow_continuation else ["count", "generate", "count"])
+                quote = requests[2][1]
+                self.assertEqual(quote["tool_choice"]["name"], HTML_TOOL_NAME)
+                self.assertEqual(json.loads(quote["input"][-1]["output"]), {"row_count": 3})
+                assert attempt.csv_artifact_result is not None and attempt.runs[0].usage is not None
+                self.assertEqual(len(attempt.runs), 1)
+                self.assertFalse(attempt.runs[0].usage.partial)
+                if allow_continuation:
+                    self.assertEqual(quote, {key: requests[-1][1][key] for key in quote})
+                    self.assertEqual(budget.reserved, first_allowance + second_allowance)
+                    self.assertEqual(attempt.outcome, "passed")
+                    self.assertEqual(attempt.runs[0].usage.total_tokens, 240)
+                else:
+                    self.assertEqual(budget.reserved, first_allowance)
+                    self.assertEqual(attempt.outcome, "budget_skipped")
+                    self.assertIsNone(attempt.csv_artifact_result.artifact)
+                    self.assertEqual(attempt.runs[0].usage.total_tokens, 120)
+
+    async def test_rejects_expected_data_inside_an_inert_template(self) -> None:
+        class InertArtifactProvider(DeterministicProvider):
+            async def stream(self, request: GenerationRequest) -> AsyncGenerator[GenerationEvent, None]:
+                yield GenerationToolStarted("analyze_csv")
+                yield GenerationToolStarted("create")
+                html = '<template><script type="application/json" id="csv-result">{"row_count":3}</script></template>'
+                call = GenerationToolCall(HTML_TOOL_NAME, json.dumps({"title": "CSV count", "html": html}))
+                yield GenerationFinished(text=None, tool_calls=(call,))
+
+        provider = InertArtifactProvider()
+        agent = Conversations(async_sessionmaker(self.engine, expire_on_commit=False), provider)
+        attempt = await run_case(
+            agent, load_dataset(CSV_DATASET).cases[0], configurations(*provider.models)[0], 1, None,
+        )
+        self.assertEqual(attempt.outcome, "failed_check")
+        assert attempt.csv_artifact_result is not None
+        self.assertTrue(attempt.csv_artifact_result.checks.saved_one_artifact_on_the_reply)
+        self.assertFalse(attempt.csv_artifact_result.checks.computed_data_matches)

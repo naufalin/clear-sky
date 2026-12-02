@@ -1,6 +1,6 @@
 import asyncio
 import re
-from collections.abc import AsyncGenerator
+from collections.abc import AsyncGenerator, Awaitable, Callable
 from dataclasses import dataclass
 from datetime import date
 from decimal import Decimal
@@ -30,6 +30,7 @@ Role = Literal["user", "assistant"]
 ReasoningEffort = Literal["none", "low", "medium", "high", "xhigh", "max"]
 ToolAction = Literal["create", "revise", "analyze_csv"]
 GenerationSettings = dict[str, bool | int | str]
+AuthorizeResponse = Callable[[str, Callable[[], Awaitable[int]]], Awaitable[None]]
 CSV_ARTIFACT_REQUEST = re.compile(
     r"\b(?:build|create|generate|make|render|show|turn)\b[^.!?\n]{0,120}"
     r"\b(?:interactive (?:html )?(?:artifact|chart|dashboard|page|table|web page)|html (?:artifact|page))\b",
@@ -60,6 +61,12 @@ class RunCost(BaseModel):
     partial: bool = False
 
 
+class ResponseAuthorizationError(Exception):
+    def __init__(self, reason: Literal["spend_limit", "token_count_failed"], message: str) -> None:
+        super().__init__(message)
+        self.reason = reason
+
+
 @dataclass(frozen=True)
 class GenerationRequest:
     model: str
@@ -71,6 +78,7 @@ class GenerationRequest:
     reasoning_effort: ReasoningEffort | None = None
     csv_file: CsvAttachment | None = None
     require_csv: bool = False
+    authorize_continuation: AuthorizeResponse | None = None
 
     @property
     def requests_csv_artifact(self) -> bool:
@@ -197,7 +205,7 @@ class DeterministicProvider:
                 return
             if request.requests_csv_artifact or messages[-1].content.casefold() == DEMO_CSV_PROMPT.casefold():
                 yield GenerationToolStarted("create")
-                artifact = csv_row_count_artifact(result)
+                artifact = csv_row_count_artifact(int(result))
                 yield GenerationFinished(
                     text=None, tool_calls=(GenerationToolCall(HTML_TOOL_NAME, artifact.model_dump_json()),),
                 )

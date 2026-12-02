@@ -154,6 +154,24 @@ The case creates a dashboard and a calculator in one conversation. It asks for a
 
 The scorer checks that only the dashboard gains a version. It also checks that each original message still links to its original version. It reads both original HTML documents and compares them with the versions read before the edit. The JSON report records the artifact and version IDs. The summary shows which checks pass, fail, or do not run. GitHub Actions verifies that the deterministic provider passes this case.
 
+### Run the CSV artifact eval
+
+Start Docker and download the sandbox image listed in [Analyze a CSV](#analyze-a-csv). From `apps/api`, use the migrated eval database and a new report directory.
+
+```sh
+uv run --locked python -m clear_sky.evals \
+  --dataset ../../evals/csv-artifact-v1.jsonl \
+  --output ../../eval-results/csv-artifact
+```
+
+The dataset includes quoted fields with a line break and a CSV with only a header. Each case supplies one attachment and the expected JSON. The scorer checks that Python runs before HTML creation and that the reply links to one saved artifact. It reads the embedded JSON in the saved HTML and compares it with the expected data.
+
+The browser tests use the same fixtures. They open the saved page and verify that its button reveals the expected count.
+
+Open `summary.md` for the check results. Inspect `csv_artifact_result` in `results.json` for the tool actions, artifact version ID, and expected and actual JSON. GitHub Actions runs this eval with the deterministic provider and Docker.
+
+Add `--provider openai --max-spend-usd 0.15` to compare live configurations. The CLI reserves spend for both model requests. If the HTML request would exceed the limit, the eval keeps the analysis run details and marks the attempt **budget skipped**.
+
 ## Run the checks
 
 The release record lists the clean setup checks and live eval results. [Release verification](docs/release-verification.md)
