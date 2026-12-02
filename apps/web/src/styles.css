@@ -616,6 +616,42 @@ a {
   overflow-wrap: anywhere;
 }
 
+.run-steps {
+  margin-top: 0.65rem;
+  font-size: 0.8rem;
+}
+
+.run-steps ol {
+  margin: 0.3rem 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.run-steps li {
+  padding: 0.45rem 0.6rem;
+  border-left: 2px solid var(--line);
+}
+
+.run-steps li + li {
+  margin-top: 0.2rem;
+}
+
+.run-step-heading {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 0.15rem 0.75rem;
+}
+
+.run-step-heading span {
+  color: var(--muted);
+}
+
+.run-steps li[data-status="failed"] .run-step-heading span,
+.run-steps li[data-status="interrupted"] .run-step-heading span {
+  color: #8b2929;
+}
+
 .rate-source {
   display: block;
 }

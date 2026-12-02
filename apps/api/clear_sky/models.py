@@ -2,7 +2,8 @@ from datetime import datetime
 from typing import Literal
 from uuid import UUID, uuid4
 
-from sqlalchemy import BigInteger, CheckConstraint, DateTime, ForeignKey, Identity, String, Text, UniqueConstraint, func
+from pydantic import JsonValue
+from sqlalchemy import BigInteger, CheckConstraint, DateTime, ForeignKey, Identity, String, Text, UniqueConstraint, func, text
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 
@@ -71,6 +72,7 @@ class ModelRun(Base):
     total_latency_ms: Mapped[int | None]
     usage: Mapped[dict[str, int | str | None] | None] = mapped_column(JSONB(none_as_null=True))
     cost: Mapped[dict[str, int | str | None] | None] = mapped_column(JSONB(none_as_null=True))
+    steps: Mapped[list[dict[str, JsonValue]]] = mapped_column(JSONB, server_default=text("'[]'::jsonb"))
 
     tool_error: Mapped[str | None] = mapped_column(Text)
 

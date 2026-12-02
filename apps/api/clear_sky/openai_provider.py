@@ -14,7 +14,6 @@ from clear_sky.artifact_tool import CSV_RESULT_ID, CSV_RESULT_MARKER, HTML_TOOL_
 from clear_sky.config import DEFAULT_PREVIEW_LIBRARY_HOSTS
 from clear_sky.csv_analysis import CSV_TOOL_NAME, CsvAnalysisError, CsvProgram, analyze_csv, format_python_result
 from clear_sky.generation import (
-    AuthorizeResponse,
     GenerationDelta,
     GenerationEvent,
     GenerationFinished,
@@ -25,8 +24,9 @@ from clear_sky.generation import (
     GenerationToolCall,
     GenerationToolStarted,
     ReasoningEffort,
-    RunCost,
     TokenUsage,
+    combined_cost,
+    combined_usage,
 )
 from clear_sky.pricing import estimate_openai_cost
 
@@ -247,31 +247,7 @@ class ResponseFinished:
     result: GenerationFinished
     response: Response | None = None
     csv_started: bool = False
-
-
-def combined_usage(first: TokenUsage | None, last: TokenUsage | None) -> TokenUsage | None:
-    if first is None or last is None:
-        known = first or last
-        return known.model_copy(update={"partial": True}) if known else None
-    first_cached, last_cached = first.cached_input_tokens, last.cached_input_tokens
-    return TokenUsage(
-        input_tokens=first.input_tokens + last.input_tokens,
-        output_tokens=first.output_tokens + last.output_tokens,
-        total_tokens=first.total_tokens + last.total_tokens,
-        cached_input_tokens=first_cached + last_cached if first_cached is not None and last_cached is not None else None,
-    )
-
-
-def combined_cost(first: RunCost | None, last: RunCost | None) -> RunCost | None:
-    if first is None or last is None:
-        known = first or last
-        return known.model_copy(update={"partial": True}) if known else None
-    return RunCost(
-        usd=first.usd + last.usd,
-        kind="reported" if first.kind == last.kind == "reported" else "estimated",
-        source=first.source if first.source == last.source else None,
-        rate_date=first.rate_date if first.rate_date == last.rate_date else None,
-    )
+    completed: bool = False
 
 
 class OpenAIProvider:
@@ -340,48 +316,69 @@ class OpenAIProvider:
     async def stream(self, request: GenerationRequest) -> AsyncGenerator[GenerationEvent, None]:
         options = self.request_input(request)
         finished = None
-        async with aclosing(self.stream_response(options)) as events:
-            async for event in events:
-                if isinstance(event, ResponseFinished):
-                    finished = event
-                    break
-                yield event
+        file = request.csv_file
+        csv_error = None
+        tool_input = None
+        async with request.measure_step("model_request") as step:
+            async with aclosing(self.stream_response(options)) as events:
+                async for event in events:
+                    if isinstance(event, ResponseFinished):
+                        finished = event
+                        break
+                    yield event
+            if finished is None:
+                step.status = "interrupted"
+            else:
+                first = finished.result
+                step.status = "completed" if finished.completed and not first.tool_failed else "failed"
+                step.usage, step.cost = first.usage, first.cost
+                calls = first.tool_calls
+                if request.require_csv or finished.csv_started or any(call.name == CSV_TOOL_NAME for call in calls):
+                    if file is None or request.revision_requested or len(calls) != 1 or calls[0].name != CSV_TOOL_NAME:
+                        csv_error = "The model did not finish a valid CSV tool request."
+                    else:
+                        try:
+                            tool_input = CsvToolInput.model_validate_json(calls[0].arguments)
+                        except ValueError:
+                            csv_error = "The model supplied invalid Python code."
+                    if csv_error is not None:
+                        step.status = "failed"
         if finished is None:
             return
         first = finished.result
-        if not (request.require_csv or finished.csv_started or any(call.name == CSV_TOOL_NAME for call in first.tool_calls)):
+        if tool_input is None and csv_error is None:
             yield first
             return
         result = replace(first, text=None, tool_calls=(), tool_failed=False)
-        file = request.csv_file
-        calls = first.tool_calls
-        if file is None or request.revision_requested or len(calls) != 1 or calls[0].name != CSV_TOOL_NAME:
-            yield replace(result, csv_error="The model did not finish a valid CSV tool request.")
+        if csv_error is not None:
+            yield replace(result, csv_error=csv_error)
             return
-        try:
-            tool_input = CsvToolInput.model_validate_json(calls[0].arguments)
-        except ValueError:
-            yield replace(result, csv_error="The model supplied invalid Python code.")
-            return
+        assert tool_input is not None and file is not None
         make_artifact = request.requests_csv_artifact or tool_input.result_use == "artifact"
         if make_artifact:
             yield GenerationMetrics(result.usage, result.cost)
         yield GenerationToolStarted("analyze_csv")
-        try:
-            output = await analyze_csv(file, CsvProgram(code=tool_input.code))
-        except CsvAnalysisError as error:
-            yield replace(result, csv_error=str(error))
+        error = None
+        data_json = None
+        async with request.measure_step("python_execution") as step:
+            try:
+                output = await analyze_csv(file, CsvProgram(code=tool_input.code))
+            except CsvAnalysisError as cause:
+                error = str(cause)
+            else:
+                if make_artifact:
+                    try:
+                        data_json = json.dumps(json.loads(output), allow_nan=False, separators=(",", ":"))
+                    except (ValueError, RecursionError):
+                        error = "Python did not print valid JSON for the HTML artifact."
+            if error is not None:
+                step.status = "failed"
+        if error is not None:
+            yield replace(result, csv_error=error)
             return
         if make_artifact:
-            try:
-                data_json = json.dumps(json.loads(output), allow_nan=False, separators=(",", ":"))
-            except ValueError:
-                yield replace(result, csv_error="Python did not print valid JSON for the HTML artifact.")
-                return
-            assert finished.response is not None
-            continuation = self.stream_csv_artifact(
-                options, finished.response, result, data_json, request.authorize_continuation,
-            )
+            assert finished.response is not None and data_json is not None
+            continuation = self.stream_csv_artifact(request, options, finished.response, result, data_json)
             async with aclosing(continuation) as artifact_events:
                 async for artifact_event in artifact_events:
                     yield artifact_event
@@ -391,8 +388,8 @@ class OpenAIProvider:
         yield replace(result, text=text)
 
     async def stream_csv_artifact(
-        self, options: ResponsesInput, first_response: Response, first_result: GenerationFinished, data_json: str,
-        authorize: AuthorizeResponse | None,
+        self, request: GenerationRequest, options: ResponsesInput,
+        first_response: Response, first_result: GenerationFinished, data_json: str,
     ) -> AsyncGenerator[GenerationEvent, None]:
         # Keep the response items in order for stateless continuation, including encrypted reasoning.
         replay = [
@@ -410,38 +407,42 @@ class OpenAIProvider:
             "input": [*options["input"], *replay, tool_output],
             "tool_choice": {"type": "function", "name": HTML_TOOL_NAME},
         }
-        if authorize is not None:
+        if (authorize := request.authorize_continuation) is not None:
             await authorize(continuation["model"], lambda: self.count_response_input(continuation))
         usage = combined_usage(first_result.usage, None)
         cost = combined_cost(first_result.cost, None)
         yield GenerationToolStarted("create")
         yield GenerationMetrics(usage, cost)
-        try:
-            async with aclosing(self.stream_response(continuation)) as events:
-                async for event in events:
-                    if not isinstance(event, ResponseFinished):
-                        continue
-                    result = event.result
-                    calls = result.tool_calls
-                    artifact_calls: tuple[GenerationToolCall, ...] = ()
-                    if len(calls) == 1 and calls[0].name == HTML_TOOL_NAME:
-                        try:
-                            artifact = bind_csv_result(calls[0].arguments, data_json)
-                            artifact_calls = (GenerationToolCall(HTML_TOOL_NAME, artifact.model_dump_json()),)
-                        except ValueError:
-                            pass
-                    yield replace(
-                        result,
-                        text=None,
-                        tool_calls=artifact_calls,
-                        tool_failed=not artifact_calls,
-                        usage=combined_usage(first_result.usage, result.usage),
-                        cost=combined_cost(first_result.cost, result.cost),
-                    )
-                    return
-        except OpenAIError:
-            pass
-        yield GenerationFinished(text=None, tool_failed=True, usage=usage, cost=cost)
+        final = GenerationFinished(text=None, tool_failed=True, usage=usage, cost=cost)
+        async with request.measure_step("html_request") as step:
+            step.status = "interrupted"
+            finished = None
+            try:
+                async with aclosing(self.stream_response(continuation)) as events:
+                    async for event in events:
+                        if isinstance(event, ResponseFinished):
+                            finished = event
+                            break
+            except OpenAIError:
+                step.status = "failed"
+            if finished is not None:
+                result = finished.result
+                calls = result.tool_calls
+                artifact_calls: tuple[GenerationToolCall, ...] = ()
+                if len(calls) == 1 and calls[0].name == HTML_TOOL_NAME:
+                    try:
+                        artifact = bind_csv_result(calls[0].arguments, data_json)
+                        artifact_calls = (GenerationToolCall(HTML_TOOL_NAME, artifact.model_dump_json()),)
+                    except ValueError:
+                        pass
+                step.status = "completed" if artifact_calls else "failed"
+                step.usage, step.cost = result.usage, result.cost
+                final = replace(
+                    result, text=None, tool_calls=artifact_calls, tool_failed=not artifact_calls,
+                    usage=combined_usage(first_result.usage, result.usage),
+                    cost=combined_cost(first_result.cost, result.cost),
+                )
+        yield final
 
     async def stream_response(self, options: ResponsesInput) -> AsyncGenerator[
         GenerationStarted | GenerationDelta | GenerationToolStarted | ResponseFinished, None
@@ -478,7 +479,7 @@ class OpenAIProvider:
                         completed=event.type == "response.completed",
                         artifact_started=artifact_started,
                     )
-                    yield ResponseFinished(result, event.response, csv_started)
+                    yield ResponseFinished(result, event.response, csv_started, event.type == "response.completed")
                     return
                 elif event.type == "error":
                     yield ResponseFinished(GenerationFinished(text=None, tool_failed=artifact_started), csv_started=csv_started)

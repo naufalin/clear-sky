@@ -28,6 +28,10 @@ One CSV file saved with a conversation. Follow-up messages can use the same file
 
 One attempt to answer a user message with a specific model and configuration. A tool can supply data for a second model request during that run.
 
+**Run step**
+
+One recorded part of a model run, such as a model request or Python execution.
+
 **Comparison**
 
 Two model runs that use the same input messages and system prompt.

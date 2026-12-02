@@ -5,7 +5,7 @@ from uuid import UUID
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints
 
 from clear_sky.csv_analysis import CsvAttachment
-from clear_sky.generation import GenerationSettings, PromptMessage, ReasoningEffort, Role, RunCost, TokenUsage, ToolAction
+from clear_sky.generation import GenerationSettings, PromptMessage, ReasoningEffort, Role, RunCost, RunStep, TokenUsage, ToolAction
 from clear_sky.models import MAX_CONVERSATION_TITLE_LENGTH, RunStatus
 
 
@@ -43,6 +43,7 @@ class ModelRunView(BaseModel):
     usage: TokenUsage | None
     cost: RunCost | None
     tool_error: str | None
+    steps: list[RunStep] = Field(default_factory=list)
 
 
 class ModelRunRecord(ModelRunView):

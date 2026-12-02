@@ -164,16 +164,17 @@ class BrowserProvider(DeterministicProvider):
                 text = "Provider stream still open." if active else "Provider stream closed."
                 yield GenerationFinished(text=text)
             case "test-priced":
+                async with request.measure_step("model_request") as step:
+                    step.usage = TokenUsage(input_tokens=10, output_tokens=2, total_tokens=12, cached_input_tokens=1)
+                    step.cost = RunCost(
+                        usd=Decimal("0.000015825"), kind="estimated",
+                        source=STANDARD_RATES_SOURCE, rate_date=STANDARD_RATES_DATE,
+                    )
                 yield GenerationFinished(
                     text="Usage is available.",
                     resolved_model="test-priced-snapshot",
-                    usage=TokenUsage(input_tokens=10, output_tokens=2, total_tokens=12, cached_input_tokens=1),
-                    cost=RunCost(
-                        usd=Decimal("0.000015825"),
-                        kind="estimated",
-                        source=STANDARD_RATES_SOURCE,
-                        rate_date=STANDARD_RATES_DATE,
-                    ),
+                    usage=step.usage,
+                    cost=step.cost,
                 )
             case _:
                 async for event in super().stream(request):

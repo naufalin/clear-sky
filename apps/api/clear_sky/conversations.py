@@ -1,7 +1,7 @@
 import logging
 import re
 from collections.abc import AsyncGenerator, Awaitable, Callable
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime
 from time import monotonic
 from typing import Literal
@@ -9,10 +9,11 @@ from uuid import UUID
 
 from anyio import CancelScope
 from fastapi import HTTPException
+from pydantic import JsonValue
 from sqlalchemy import Select, func, or_, select, update
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
-from sqlalchemy.orm import aliased, defer
+from sqlalchemy.orm import aliased, defer, load_only
 
 from clear_sky.artifact_tool import (
     HTML_TOOL_NAME,
@@ -37,7 +38,12 @@ from clear_sky.generation import (
     GenerationToolStarted,
     PromptMessage,
     ResponseAuthorizationError,
+    RunCost,
+    RunStep,
+    TokenUsage,
     ToolAction,
+    combined_cost,
+    combined_usage,
 )
 from clear_sky.models import (
     MAX_CONVERSATION_TITLE_LENGTH, Artifact, ArtifactVersion, Conversation, ConversationCsv, Message, ModelRun,
@@ -159,6 +165,29 @@ class ActiveTurn:
     tool_error: str | None = None
     authorization_error: ResponseAuthorizationError | None = None
     settled: bool = False
+    steps: list[RunStep] = field(default_factory=list)
+    step_started_at: float | None = None
+
+    def step_records(self) -> list[dict[str, JsonValue]]:
+        return [step.model_dump(mode="json") for step in self.steps]
+
+    def step_metrics(self) -> tuple[TokenUsage | None, RunCost | None]:
+        requests = [step for step in self.steps if step.kind in ("model_request", "html_request")]
+        if not requests:
+            return None, None
+        first, *remaining = requests
+        usage, cost = first.usage, first.cost
+        for step in remaining:
+            usage = combined_usage(usage, step.usage)
+            cost = combined_cost(cost, step.cost)
+        return usage, cost
+
+    def finish_open_step(self, outcome: Outcome) -> None:
+        if self.steps and self.steps[-1].status == "running":
+            started_at = self.step_started_at
+            duration_ms = round((monotonic() - started_at) * 1000) if started_at is not None else None
+            self.steps[-1] = self.steps[-1].model_copy(update={"status": outcome, "duration_ms": duration_ms})
+            self.step_started_at = None
 
     def elapsed_ms(self) -> int | None:
         if self.started_at is None:
@@ -248,11 +277,20 @@ class Conversations:
 
     async def interrupt_previous_runs(self) -> None:
         async with self.sessions.begin() as session:
-            await session.execute(
-                update(ModelRun)
+            runs = await session.scalars(
+                select(ModelRun)
+                .options(load_only(ModelRun.id, ModelRun.steps))
                 .where(ModelRun.status == "running")
-                .values(status="interrupted", finished_at=func.now())
+                .with_for_update()
             )
+            finished_at = datetime.now(UTC)
+            for run in runs:
+                run.status = "interrupted"
+                run.finished_at = finished_at
+                run.steps = [
+                    {**step, "status": "interrupted"} if step.get("status") == "running" else step
+                    for step in run.steps
+                ]
 
     async def list_conversations(self, query: str, limit: int, offset: int) -> list[ConversationSummary]:
         statement = select(Conversation).order_by(Conversation.updated_at.desc(), Conversation.id.desc())
@@ -524,6 +562,29 @@ class Conversations:
         if (turn := self.active.get(run_id)) is not None:
             turn.stop()
 
+    async def record_step(self, turn: ActiveTurn, step: RunStep) -> None:
+        if step.status == "running":
+            turn.steps.append(step)
+        else:
+            turn.steps[-1] = step
+            turn.step_started_at = None
+        usage, cost = turn.step_metrics()
+        with CancelScope(shield=True):
+            async with self.sessions.begin() as session:
+                await session.execute(
+                    update(ModelRun)
+                    .where(ModelRun.id == turn.started.run_id, ModelRun.status == "running")
+                    .values(
+                        steps=turn.step_records(),
+                        usage=usage.model_dump(mode="json") if usage else None,
+                        cost=cost.model_dump(mode="json") if cost else None,
+                    )
+                )
+            if step.status == "running":
+                turn.step_started_at = monotonic()
+                if len(turn.steps) == 1 and step.kind == "model_request":
+                    turn.started_at = turn.step_started_at
+
     async def cleanup(self, turn: ActiveTurn) -> None:
         with CancelScope(shield=True):
             try:
@@ -534,6 +595,7 @@ class Conversations:
 
     async def finish(self, turn: ActiveTurn, outcome: Outcome) -> RunFinished:
         turn.accepting_stop = False
+        turn.finish_open_step(outcome)
         started = turn.started
         reply = None
         async with self.sessions() as session, session.begin():
@@ -565,9 +627,13 @@ class Conversations:
                 run.resolved_model = turn.resolved_model
                 run.first_text_ms = turn.first_text_ms
                 run.total_latency_ms = turn.elapsed_ms()
+                run.steps = turn.step_records()
+                usage, cost = turn.step_metrics()
                 if turn.result is not None:
-                    run.usage = turn.result.usage.model_dump(mode="json") if turn.result.usage else None
-                    run.cost = turn.result.cost.model_dump(mode="json") if turn.result.cost else None
+                    usage = usage or turn.result.usage
+                    cost = cost or turn.result.cost
+                run.usage = usage.model_dump(mode="json") if usage else None
+                run.cost = cost.model_dump(mode="json") if cost else None
                 run.finished_at = datetime.now(UTC)
             elif run.status == "completed":
                 # A retry can see a commit whose acknowledgement was lost.
@@ -594,7 +660,10 @@ class Conversations:
         turn.started_at = monotonic()
         outcome: Outcome = "interrupted"
         tool_action: ToolAction | None = None
-        provider_stream = self.provider.stream(turn.request)
+        async def record_step(step: RunStep) -> None:
+            await self.record_step(turn, step)
+
+        provider_stream = self.provider.stream(replace(turn.request, record_step=record_step))
         try:
             try:
                 while (event := await turn.next_event(provider_stream)) is not None:

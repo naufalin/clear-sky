@@ -1,9 +1,11 @@
 import asyncio
 import re
-from collections.abc import AsyncGenerator, Awaitable, Callable
+from collections.abc import AsyncGenerator, AsyncIterator, Awaitable, Callable
+from contextlib import asynccontextmanager
 from dataclasses import dataclass
 from datetime import date
 from decimal import Decimal
+from time import monotonic
 from typing import Literal, Protocol
 
 from pydantic import BaseModel, ConfigDict
@@ -29,6 +31,8 @@ from clear_sky.demo_artifacts import (
 Role = Literal["user", "assistant"]
 ReasoningEffort = Literal["none", "low", "medium", "high", "xhigh", "max"]
 ToolAction = Literal["create", "revise", "analyze_csv"]
+RunStepKind = Literal["model_request", "python_execution", "html_request"]
+RunStepStatus = Literal["running", "completed", "failed", "cancelled", "interrupted"]
 GenerationSettings = dict[str, bool | int | str]
 AuthorizeResponse = Callable[[str, Callable[[], Awaitable[int]]], Awaitable[None]]
 CSV_ARTIFACT_REQUEST = re.compile(
@@ -61,6 +65,50 @@ class RunCost(BaseModel):
     partial: bool = False
 
 
+class RunStep(BaseModel):
+    model_config = ConfigDict(frozen=True)
+
+    kind: RunStepKind
+    status: RunStepStatus
+    duration_ms: int | None = None
+    usage: TokenUsage | None = None
+    cost: RunCost | None = None
+
+
+def combined_usage(first: TokenUsage | None, last: TokenUsage | None) -> TokenUsage | None:
+    if first is None or last is None:
+        known = first or last
+        return known.model_copy(update={"partial": True}) if known else None
+    first_cached, last_cached = first.cached_input_tokens, last.cached_input_tokens
+    return TokenUsage(
+        input_tokens=first.input_tokens + last.input_tokens,
+        output_tokens=first.output_tokens + last.output_tokens,
+        total_tokens=first.total_tokens + last.total_tokens,
+        cached_input_tokens=first_cached + last_cached if first_cached is not None and last_cached is not None else None,
+        partial=first.partial or last.partial,
+    )
+
+
+def combined_cost(first: RunCost | None, last: RunCost | None) -> RunCost | None:
+    if first is None or last is None:
+        known = first or last
+        return known.model_copy(update={"partial": True}) if known else None
+    return RunCost(
+        usd=first.usd + last.usd,
+        kind="reported" if first.kind == last.kind == "reported" else "estimated",
+        source=first.source if first.source == last.source else None,
+        rate_date=first.rate_date if first.rate_date == last.rate_date else None,
+        partial=first.partial or last.partial,
+    )
+
+
+@dataclass
+class StepResult:
+    status: Literal["completed", "failed", "interrupted"] = "completed"
+    usage: TokenUsage | None = None
+    cost: RunCost | None = None
+
+
 class ResponseAuthorizationError(Exception):
     def __init__(self, reason: Literal["spend_limit", "token_count_failed"], message: str) -> None:
         super().__init__(message)
@@ -79,10 +127,25 @@ class GenerationRequest:
     csv_file: CsvAttachment | None = None
     require_csv: bool = False
     authorize_continuation: AuthorizeResponse | None = None
+    record_step: Callable[[RunStep], Awaitable[None]] | None = None
 
     @property
     def requests_csv_artifact(self) -> bool:
         return self.require_csv and CSV_ARTIFACT_REQUEST.search(self.messages[-1].content) is not None
+
+    @asynccontextmanager
+    async def measure_step(self, kind: RunStepKind) -> AsyncIterator[StepResult]:
+        result = StepResult()
+        record = self.record_step
+        if record is not None:
+            await record(RunStep(kind=kind, status="running"))
+        started_at = monotonic()
+        yield result
+        if record is not None:
+            await record(RunStep(
+                kind=kind, status=result.status, duration_ms=round((monotonic() - started_at) * 1000),
+                usage=result.usage, cost=result.cost,
+            ))
 
 
 @dataclass(frozen=True)
@@ -189,42 +252,48 @@ class DeterministicProvider:
 
     async def stream(self, request: GenerationRequest) -> AsyncGenerator[GenerationEvent, None]:
         messages = request.messages
-        if not request.require_csv and (tool_call := demo_artifact_call(request)) is not None:
+        async with request.measure_step("model_request"):
+            tool_call = None if request.require_csv else demo_artifact_call(request)
+            if tool_call is None and request.csv_file is None:
+                previous_user = next(
+                    (message for message in reversed(messages[:-1]) if message.role == "user"), None
+                )
+                lead = f"Earlier messages: {len(messages) - 1}. Earlier you said: {previous_user.content}\n" if previous_user else ""
+                if lead:
+                    yield GenerationDelta(lead)
+                yield GenerationDelta("You said:")
+                await asyncio.sleep(0.3)
+                ending = f" {messages[-1].content}"
+                yield GenerationDelta(ending)
+                reply = lead + "You said:" + ending
+        if tool_call is not None:
             yield GenerationFinished(text=None, tool_calls=(tool_call,))
             return
-        if request.csv_file is not None:
-            yield GenerationToolStarted("analyze_csv")
+        if request.csv_file is None:
+            yield GenerationFinished(text=reply)
+            return
+
+        yield GenerationToolStarted("analyze_csv")
+        error = None
+        async with request.measure_step("python_execution") as step:
             try:
                 result = await analyze_csv(request.csv_file, CsvProgram(code=(
                     "import csv\n"
                     "with open('/tmp/input.csv', encoding='utf-8-sig', newline='') as file:\n"
                     "    print(sum(1 for _ in csv.DictReader(file)))"
                 )))
-            except CsvAnalysisError as error:
-                yield GenerationFinished(text=None, csv_error=str(error))
-                return
-            if request.requests_csv_artifact or messages[-1].content.casefold() == DEMO_CSV_PROMPT.casefold():
-                yield GenerationToolStarted("create")
-                artifact = csv_row_count_artifact(int(result))
-                yield GenerationFinished(
-                    text=None, tool_calls=(GenerationToolCall(HTML_TOOL_NAME, artifact.model_dump_json()),),
-                )
-                return
-            text = f"CSV data rows: {result}."
-            yield GenerationDelta(text)
-            yield GenerationFinished(text=text)
+            except CsvAnalysisError as cause:
+                error = str(cause)
+                step.status = "failed"
+        if error is not None:
+            yield GenerationFinished(text=None, csv_error=error)
             return
-        previous_user = next(
-            (message for message in reversed(messages[:-1]) if message.role == "user"), None
-        )
-        lead = (
-            f"Earlier messages: {len(messages) - 1}. Earlier you said: {previous_user.content}\n"
-            if previous_user else ""
-        )
-        if lead:
-            yield GenerationDelta(lead)
-        yield GenerationDelta("You said:")
-        await asyncio.sleep(0.3)
-        ending = f" {messages[-1].content}"
-        yield GenerationDelta(ending)
-        yield GenerationFinished(text=lead + "You said:" + ending)
+        if request.requests_csv_artifact or messages[-1].content.casefold() == DEMO_CSV_PROMPT.casefold():
+            yield GenerationToolStarted("create")
+            async with request.measure_step("html_request"):
+                artifact = csv_row_count_artifact(int(result))
+            yield GenerationFinished(text=None, tool_calls=(GenerationToolCall(HTML_TOOL_NAME, artifact.model_dump_json()),))
+            return
+        text = f"CSV data rows: {result}."
+        yield GenerationDelta(text)
+        yield GenerationFinished(text=text)

@@ -22,6 +22,7 @@ from clear_sky.generation import (
     GenerationToolCall,
     GenerationToolStarted,
     PromptMessage,
+    RunStep,
     TokenUsage,
 )
 from clear_sky.openai_provider import MAX_OUTPUT_TOKENS, OpenAIProvider, html_tool
@@ -122,6 +123,10 @@ class OpenAIProviderTests(unittest.IsolatedAsyncioTestCase):
             "name": HTML_TOOL_NAME, "status": "completed", "arguments": json.dumps(artifact),
         }
         payloads: list[dict[str, Any]] = []
+        recorded: list[RunStep] = []
+
+        async def record_step(step: RunStep) -> None:
+            recorded.append(step)
 
         def respond(http_request: Request) -> Response:
             payload = json.loads(http_request.content)
@@ -150,7 +155,7 @@ class OpenAIProviderTests(unittest.IsolatedAsyncioTestCase):
                 async with AsyncOpenAI(api_key="test-key", http_client=http) as client:
                     provider = OpenAIProvider(client, (MODEL, "gpt-5.4-nano"))
                     message = PromptMessage(role="user", content="Show totals in an interactive page from the attached file.")
-                    inputs = replace(request, messages=(message,), csv_file=file, require_csv=True)
+                    inputs = replace(request, messages=(message,), csv_file=file, require_csv=True, record_step=record_step)
                     events = [event async for event in provider.stream(inputs)]
             analyze.assert_awaited_once_with(file, CsvProgram(code=code))
 
@@ -170,6 +175,18 @@ class OpenAIProviderTests(unittest.IsolatedAsyncioTestCase):
         assert result.usage is not None and result.cost is not None
         self.assertEqual(result.usage.total_tokens, 240)
         self.assertEqual(result.cost.usd, Decimal("0.00031650"))
+        self.assertEqual(
+            [(step.kind, step.status) for step in recorded],
+            [(kind, status) for kind in ("model_request", "python_execution", "html_request")
+             for status in ("running", "completed")],
+        )
+        first, python, last = recorded[1::2]
+        for step in (first, last):
+            assert step.usage is not None and step.cost is not None
+            self.assertEqual(step.usage.total_tokens, 120)
+            self.assertEqual(step.cost.usd, Decimal("0.00015825"))
+        self.assertIsNone(python.usage)
+        self.assertIsNone(python.cost)
 
     async def test_failed_csv_artifact_keeps_reported_metrics_without_an_artifact(self) -> None:
         file = CsvAttachment(filename="sales.csv", content="amount\n34\n")
@@ -263,11 +280,16 @@ class OpenAIProviderTests(unittest.IsolatedAsyncioTestCase):
             200, headers={"Content-Type": "text/event-stream"}, stream=wire,
         ))
         csv_file = CsvAttachment(filename="sales.csv", content="amount\n34\n")
+        recorded: list[RunStep] = []
+
+        async def record_step(step: RunStep) -> None:
+            recorded.append(step)
+
         async with AsyncClient(transport=transport) as http:
             async with AsyncOpenAI(api_key="test-key", http_client=http) as client:
                 provider = OpenAIProvider(client, (MODEL, "gpt-5.4-nano"))
                 events = [event async for event in provider.stream(
-                    replace(request, csv_file=csv_file, require_csv=True)
+                    replace(request, csv_file=csv_file, require_csv=True, record_step=record_step)
                 )]
 
         self.assertEqual(len(events), 1)
@@ -275,6 +297,9 @@ class OpenAIProviderTests(unittest.IsolatedAsyncioTestCase):
         assert isinstance(result, GenerationFinished)
         self.assertIsNone(result.text)
         self.assertEqual(result.csv_error, "The model did not finish a valid CSV tool request.")
+        self.assertEqual([(step.kind, step.status) for step in recorded], [
+            ("model_request", "running"), ("model_request", "failed"),
+        ])
 
     async def test_luna_uses_and_records_low_reasoning_for_count_and_generation(self) -> None:
         luna = "gpt-6-luna"

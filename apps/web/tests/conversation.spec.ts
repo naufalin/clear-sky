@@ -163,11 +163,14 @@ test("displays reported tokens and estimated cost with its source", async ({ pag
 
   await expect(page.getByText("test-priced-snapshot", { exact: true })).toBeVisible();
   await expect(page.getByText("12", { exact: true })).toBeVisible();
-  await expect(page.getByText("$0.000015825 (estimated)", { exact: false })).toBeVisible();
-  await expect(page.getByRole("link", { name: "Rate source" })).toHaveAttribute(
+  const step = page.getByRole("list", { name: "Run steps" }).getByRole("listitem");
+  await expect(step.getByText("10", { exact: true })).toBeVisible();
+  await expect(step.getByText("2", { exact: true })).toBeVisible();
+  await expect(step.getByText("$0.000015825 (estimated)", { exact: false })).toBeVisible();
+  await expect(step.getByRole("link", { name: "Rate source" })).toHaveAttribute(
     "href", "https://developers.openai.com/api/docs/pricing",
   );
-  await expect(page.getByText("2026-12-01", { exact: false })).toBeVisible();
+  await expect(step.getByText("2026-12-01", { exact: false })).toBeVisible();
 });
 
 test("refreshes a reopened run after the original tab disconnects", async ({ page, context }) => {

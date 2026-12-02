@@ -64,6 +64,12 @@ test("opens an interactive artifact computed from an attached CSV in one turn", 
   expect(events.at(-1)).toMatchObject({ type: "completed", message: { artifacts: [{ title: "CSV row count" }] } });
 
   await page.reload();
+  await page.getByText("Completed · deterministic", { exact: true }).click();
+  const steps = page.getByRole("list", { name: "Run steps" }).getByRole("listitem");
+  await expect(steps).toHaveCount(3);
+  await expect(steps.nth(0)).toContainText(/Model request\s*Completed · [\d,.]+ ms/);
+  await expect(steps.nth(1)).toContainText(/Python execution\s*Completed · [\d,.]+ ms/);
+  await expect(steps.nth(2)).toContainText(/HTML request\s*Completed · [\d,.]+ ms/);
   await page.getByRole("button", { name: "Open CSV row count preview" }).click();
   await preview.getByRole("button", { name: "Show row count" }).click();
   await expect(preview.getByText("3 data rows")).toBeVisible();

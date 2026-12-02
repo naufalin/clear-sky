@@ -1,4 +1,4 @@
-import type { ModelRun } from "./conversation";
+import type { ModelRun, RunStep } from "./conversation";
 
 const statusLabels: Record<ModelRun["status"], string> = {
   running: "Running",
@@ -6,6 +6,12 @@ const statusLabels: Record<ModelRun["status"], string> = {
   failed: "Failed",
   cancelled: "Cancelled",
   interrupted: "Interrupted",
+};
+
+const stepLabels: Record<RunStep["kind"], string> = {
+  model_request: "Model request",
+  python_execution: "Python execution",
+  html_request: "HTML request",
 };
 
 const unavailable = "Unavailable";
@@ -18,6 +24,22 @@ const usd = new Intl.NumberFormat("en-US", {
 const milliseconds = (value: number | null) => value === null ? unavailable : `${number.format(value)} ms`;
 const tokens = (value: number | null | undefined, partial = false) =>
   value == null ? unavailable : `${number.format(value)}${partial ? " (partial)" : ""}`;
+const costText = (cost: ModelRun["cost"]) =>
+  cost ? `${usd.format(Number(cost.usd))} (${cost.kind}${cost.partial ? ", partial" : ""})` : unavailable;
+
+function CostDetails({ cost }: { cost: ModelRun["cost"] }) {
+  return (
+    <>
+      {costText(cost)}
+      {cost?.source && (
+        <span className="rate-source">
+          <a href={cost.source} target="_blank" rel="noreferrer">Rate source</a>
+          {cost.rate_date && ` · ${cost.rate_date}`}
+        </span>
+      )}
+    </>
+  );
+}
 
 export function ModelRunDetails({ run }: { run: ModelRun }) {
   const cost = run.cost;
@@ -25,6 +47,28 @@ export function ModelRunDetails({ run }: { run: ModelRun }) {
   return (
     <details className={`model-run model-run-${run.status}`}>
       <summary>{statusLabels[run.status]} · {run.model}</summary>
+      {run.steps && run.steps.length > 0 && (
+        <div className="run-steps">
+          <strong>Steps</strong>
+          <ol aria-label="Run steps" role="list">
+            {run.steps.map((step, index) => (
+              <li key={index} data-status={step.status}>
+                <div className="run-step-heading">
+                  <strong>{stepLabels[step.kind]}</strong>
+                  <span>{statusLabels[step.status]}{step.status !== "running" && ` · ${milliseconds(step.duration_ms)}`}</span>
+                </div>
+                {step.kind !== "python_execution" && (
+                  <dl>
+                    <div><dt>Input tokens</dt><dd>{tokens(step.usage?.input_tokens, step.usage?.partial)}</dd></div>
+                    <div><dt>Output tokens</dt><dd>{tokens(step.usage?.output_tokens, step.usage?.partial)}</dd></div>
+                    <div><dt>Cost</dt><dd><CostDetails cost={step.cost} /></dd></div>
+                  </dl>
+                )}
+              </li>
+            ))}
+          </ol>
+        </div>
+      )}
       <dl>
         <div><dt>Run ID</dt><dd>{run.id}</dd></div>
         <div><dt>Resolved model</dt><dd>{run.resolved_model ?? unavailable}</dd></div>
@@ -41,15 +85,7 @@ export function ModelRunDetails({ run }: { run: ModelRun }) {
         <div><dt>Total tokens</dt><dd>{tokens(usage?.total_tokens, usage?.partial)}</dd></div>
         <div>
           <dt>Cost</dt>
-          <dd>
-            {cost ? `${usd.format(Number(cost.usd))} (${cost.kind}${cost.partial ? ", partial" : ""})` : unavailable}
-            {cost?.source && (
-              <span className="rate-source">
-                <a href={cost.source} target="_blank" rel="noreferrer">Rate source</a>
-                {cost.rate_date && ` · ${cost.rate_date}`}
-              </span>
-            )}
-          </dd>
+          <dd><CostDetails cost={cost} /></dd>
         </div>
       </dl>
       {run.system_prompt && (

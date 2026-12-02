@@ -49,6 +49,14 @@ interface Cost {
 
 type RunOutcome = "completed" | "failed" | "cancelled" | "interrupted";
 
+export interface RunStep {
+  kind: "model_request" | "python_execution" | "html_request";
+  status: "running" | RunOutcome;
+  duration_ms: number | null;
+  usage: Usage | null;
+  cost: Cost | null;
+}
+
 export interface ModelRun {
   id: string;
   model: string;
@@ -63,6 +71,7 @@ export interface ModelRun {
   usage: Usage | null;
   cost: Cost | null;
   tool_error: string | null;
+  steps?: RunStep[];
 }
 
 export interface ConversationSummary {

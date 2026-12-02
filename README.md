@@ -47,6 +47,8 @@ The default model list is `gpt-5.4-mini,gpt-5.4-nano`. Use models that support R
 
 Choose a model and open **System prompt** to edit the instructions. Select **Reasoning effort** when the model offers it. Send a message, or select **Stop** while the reply streams. Open the run details to inspect the saved settings, timing, token use, and cost.
 
+The **Steps** list in run details shows each recorded step in order. A CSV artifact run shows the first model request, Python execution, and the HTML request. Each step has a status and a duration when available. The model steps show their own token use and cost. Open the same run after reload to inspect its saved steps. An unexpected restart can leave the last step with an unavailable duration.
+
 If the latest turn fails, select **Retry failed turn**. The retry keeps the original message, instructions, and artifact target. It uses the model and reasoning effort in the composer. Each attempt has its own model run.
 
 Time to first text measures the wait from the provider call to the first visible text. Clear Sky defaults to low reasoning effort for `gpt-6-luna`. [OpenAI reasoning guide](https://developers.openai.com/api/docs/guides/reasoning)
@@ -204,6 +206,8 @@ Set `TEST_CSV_SANDBOX=1` when you run the Python and browser suites to include c
 ## Conversation API
 
 `GET /api/models` returns the active provider, its selectable models, and the reasoning options that Clear Sky supports.
+
+Run records include the ordered `steps` list. A step has a `kind`, `status`, `duration_ms`, and available `usage` and `cost`. Runs saved before step recording have an empty list.
 
 `GET /api/conversations` lists saved conversations by latest activity. Use `q` to search titles and messages. Use `limit` and `offset` to page through results. `PATCH /api/conversations/{conversation_id}` saves a new `title`.
 
