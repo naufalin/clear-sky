@@ -18,7 +18,13 @@ from clear_sky.artifact_tool import (
     HtmlRevisionInput,
     RevisionSource,
 )
-from clear_sky.csv_analysis import CsvAnalysisDetails, CsvAnalysisError, CsvAttachment, CsvProgram, analyze_csv
+from clear_sky.csv_analysis import (
+    CsvAnalysisDetails,
+    CsvAnalysisError,
+    CsvAttachment,
+    CsvProgram,
+    analyze_csv,
+)
 from clear_sky.demo_artifacts import (
     DATE_FILTER,
     DEMO_ARTIFACT,
@@ -85,7 +91,9 @@ def combined_usage(first: TokenUsage | None, last: TokenUsage | None) -> TokenUs
         input_tokens=first.input_tokens + last.input_tokens,
         output_tokens=first.output_tokens + last.output_tokens,
         total_tokens=first.total_tokens + last.total_tokens,
-        cached_input_tokens=first_cached + last_cached if first_cached is not None and last_cached is not None else None,
+        cached_input_tokens=first_cached + last_cached
+        if first_cached is not None and last_cached is not None
+        else None,
         partial=first.partial or last.partial,
     )
 
@@ -134,10 +142,14 @@ class GenerationRequest:
 
     @property
     def requests_csv_artifact(self) -> bool:
-        return self.require_csv and CSV_ARTIFACT_REQUEST.search(self.messages[-1].content) is not None
+        return (
+            self.require_csv and CSV_ARTIFACT_REQUEST.search(self.messages[-1].content) is not None
+        )
 
     @asynccontextmanager
-    async def measure_step(self, kind: RunStepKind, *, program: CsvProgram | None = None) -> AsyncIterator[StepResult]:
+    async def measure_step(
+        self, kind: RunStepKind, *, program: CsvProgram | None = None
+    ) -> AsyncIterator[StepResult]:
         result = StepResult()
         record = self.record_step
         if record is not None:
@@ -147,11 +159,16 @@ class GenerationRequest:
         yield result
         if record is not None:
             step = RunStep(
-                kind=kind, status=result.status, duration_ms=round((monotonic() - started_at) * 1000),
-                usage=result.usage, cost=result.cost,
+                kind=kind,
+                status=result.status,
+                duration_ms=round((monotonic() - started_at) * 1000),
+                usage=result.usage,
+                cost=result.cost,
             )
             analysis = (
-                CsvAnalysisDetails(code=program.code, result_json=result.result_json) if program is not None else None
+                CsvAnalysisDetails(code=program.code, result_json=result.result_json)
+                if program is not None
+                else None
             )
             await record(step, analysis)
 
@@ -195,7 +212,13 @@ class GenerationFinished:
     csv_error: str | None = None
 
 
-GenerationEvent = GenerationStarted | GenerationDelta | GenerationToolStarted | GenerationMetrics | GenerationFinished
+GenerationEvent = (
+    GenerationStarted
+    | GenerationDelta
+    | GenerationToolStarted
+    | GenerationMetrics
+    | GenerationFinished
+)
 
 
 class GenerationProvider(Protocol):
@@ -204,7 +227,9 @@ class GenerationProvider(Protocol):
 
     def reasoning_options(self, model: str) -> tuple[ReasoningEffort, ...]: ...
 
-    def settings_for(self, model: str, effort: ReasoningEffort | None = None) -> GenerationSettings: ...
+    def settings_for(
+        self, model: str, effort: ReasoningEffort | None = None
+    ) -> GenerationSettings: ...
 
     def stream(self, request: GenerationRequest) -> AsyncGenerator[GenerationEvent, None]: ...
 
@@ -225,18 +250,26 @@ def demo_artifact_call(request: GenerationRequest) -> GenerationToolCall | None:
         return None
 
     previous_request = next(
-        (message.content.casefold() for message in reversed(request.messages[:-1]) if message.role == "user"),
+        (
+            message.content.casefold()
+            for message in reversed(request.messages[:-1])
+            if message.role == "user"
+        ),
         "",
     )
     if "date filter" not in prompt and not (
         request.revision is not None and "date filter" in previous_request
     ):
         return None
-    dashboard = next((artifact for artifact in request.artifacts if artifact.title == DEMO_ARTIFACT.title), None)
+    dashboard = next(
+        (artifact for artifact in request.artifacts if artifact.title == DEMO_ARTIFACT.title), None
+    )
     if dashboard is None:
         return None
     source = request.revision
-    html = source.html if source is not None and source.artifact == dashboard else DEMO_ARTIFACT.html
+    html = (
+        source.html if source is not None and source.artifact == dashboard else DEMO_ARTIFACT.html
+    )
     revision = HtmlRevisionInput(
         artifact_id=dashboard.artifact_id,
         title=dashboard.title,
@@ -260,7 +293,9 @@ class DeterministicProvider:
 
     async def stream(self, request: GenerationRequest) -> AsyncGenerator[GenerationEvent, None]:
         if request.csv_artifact_result is not None:
-            async with aclosing(self.stream_csv_artifact(request, request.csv_artifact_result)) as events:
+            async with aclosing(
+                self.stream_csv_artifact(request, request.csv_artifact_result)
+            ) as events:
                 async for event in events:
                     yield event
             return
@@ -271,7 +306,11 @@ class DeterministicProvider:
                 previous_user = next(
                     (message for message in reversed(messages[:-1]) if message.role == "user"), None
                 )
-                lead = f"Earlier messages: {len(messages) - 1}. Earlier you said: {previous_user.content}\n" if previous_user else ""
+                lead = (
+                    f"Earlier messages: {len(messages) - 1}. Earlier you said: {previous_user.content}\n"
+                    if previous_user
+                    else ""
+                )
                 if lead:
                     yield GenerationDelta(lead)
                 yield GenerationDelta("You said:")
@@ -287,12 +326,14 @@ class DeterministicProvider:
             return
 
         yield GenerationToolStarted("analyze_csv")
-        program = CsvProgram(code=(
-            "import csv, json\n"
-            "with open('/tmp/input.csv', encoding='utf-8-sig', newline='') as file:\n"
-            "    rows = sum(1 for _ in csv.DictReader(file))\n"
-            "print(json.dumps({'row_count': rows}, separators=(',', ':')))"
-        ))
+        program = CsvProgram(
+            code=(
+                "import csv, json\n"
+                "with open('/tmp/input.csv', encoding='utf-8-sig', newline='') as file:\n"
+                "    rows = sum(1 for _ in csv.DictReader(file))\n"
+                "print(json.dumps({'row_count': rows}, separators=(',', ':')))"
+            )
+        )
         error = None
         async with request.measure_step("python_execution", program=program) as step:
             try:
@@ -304,7 +345,10 @@ class DeterministicProvider:
         if error is not None:
             yield GenerationFinished(text=None, csv_error=error)
             return
-        if request.requests_csv_artifact or messages[-1].content.casefold() == DEMO_CSV_PROMPT.casefold():
+        if (
+            request.requests_csv_artifact
+            or messages[-1].content.casefold() == DEMO_CSV_PROMPT.casefold()
+        ):
             async with aclosing(self.stream_csv_artifact(request, result)) as events:
                 async for event in events:
                     yield event
@@ -313,8 +357,12 @@ class DeterministicProvider:
         yield GenerationDelta(text)
         yield GenerationFinished(text=text)
 
-    async def stream_csv_artifact(self, request: GenerationRequest, data_json: str) -> AsyncGenerator[GenerationEvent, None]:
+    async def stream_csv_artifact(
+        self, request: GenerationRequest, data_json: str
+    ) -> AsyncGenerator[GenerationEvent, None]:
         yield GenerationToolStarted("create")
         async with request.measure_step("html_request"):
             artifact = csv_result_artifact(data_json)
-        yield GenerationFinished(text=None, tool_calls=(GenerationToolCall(HTML_TOOL_NAME, artifact.model_dump_json()),))
+        yield GenerationFinished(
+            text=None, tool_calls=(GenerationToolCall(HTML_TOOL_NAME, artifact.model_dump_json()),)
+        )

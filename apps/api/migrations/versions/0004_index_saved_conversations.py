@@ -15,7 +15,10 @@ depends_on = None
 
 def upgrade() -> None:
     op.add_column("conversations", sa.Column("title", sa.String(100)))
-    op.add_column("conversations", sa.Column("updated_at", sa.DateTime(timezone=True), server_default=sa.func.now()))
+    op.add_column(
+        "conversations",
+        sa.Column("updated_at", sa.DateTime(timezone=True), server_default=sa.func.now()),
+    )
     op.execute("""
         UPDATE conversations AS conversation
         SET title = COALESCE((

@@ -14,27 +14,36 @@ from clear_sky.conversations import ActiveTurn, Conversations
 from clear_sky.generation import GenerationProvider
 from clear_sky.providers import configured_provider
 from clear_sky.schemas import (
-    ConversationSummary, ConversationView, ModelCatalog, ModelRunRecord, ReasoningOptions,
-    RenameConversation, ReplyEvent, RetryRun, SendMessage,
+    ConversationSummary,
+    ConversationView,
+    ModelCatalog,
+    ModelRunRecord,
+    ReasoningOptions,
+    RenameConversation,
+    ReplyEvent,
+    RetryRun,
+    SendMessage,
 )
 
 
 def preview_policy(library_hosts: tuple[str, ...]) -> str:
     sources = " ".join(f"https://{host}" for host in library_hosts)
     # The response policy also protects direct opens outside the iframe.
-    return "; ".join((
-        "sandbox allow-scripts",
-        "default-src 'none'",
-        f"script-src 'unsafe-inline' {sources}",
-        f"style-src 'unsafe-inline' {sources}",
-        "connect-src 'none'",
-        "worker-src 'none'",
-        "img-src data: blob:",
-        "font-src data:",
-        "base-uri 'none'",
-        "form-action 'none'",
-        "frame-ancestors 'self'",
-    ))
+    return "; ".join(
+        (
+            "sandbox allow-scripts",
+            "default-src 'none'",
+            f"script-src 'unsafe-inline' {sources}",
+            f"style-src 'unsafe-inline' {sources}",
+            "connect-src 'none'",
+            "worker-src 'none'",
+            "img-src data: blob:",
+            "font-src data:",
+            "base-uri 'none'",
+            "form-action 'none'",
+            "frame-ancestors 'self'",
+        )
+    )
 
 
 def create_app(provider: GenerationProvider | None = None) -> FastAPI:
@@ -42,7 +51,9 @@ def create_app(provider: GenerationProvider | None = None) -> FastAPI:
     policy = preview_policy(library_hosts)
     active_provider = configured_provider(library_hosts) if provider is None else provider
     engine = create_async_engine(database_url(), hide_parameters=True)
-    conversations = Conversations(async_sessionmaker(engine, expire_on_commit=False), active_provider)
+    conversations = Conversations(
+        async_sessionmaker(engine, expire_on_commit=False), active_provider
+    )
 
     @asynccontextmanager
     async def lifespan(_: FastAPI) -> AsyncIterator[None]:
@@ -66,7 +77,9 @@ def create_app(provider: GenerationProvider | None = None) -> FastAPI:
                 configured = active_provider.settings_for(model).get("reasoning_effort")
                 default = next((option for option in options if option == configured), None)
                 reasoning[model] = ReasoningOptions(efforts=options, default=default)
-        return ModelCatalog(provider=active_provider.name, models=active_provider.models, reasoning=reasoning)
+        return ModelCatalog(
+            provider=active_provider.name, models=active_provider.models, reasoning=reasoning
+        )
 
     @app.get("/api/conversations")
     async def list_conversations(
@@ -81,7 +94,9 @@ def create_app(provider: GenerationProvider | None = None) -> FastAPI:
         return await conversations.read(conversation_id)
 
     @app.patch("/api/conversations/{conversation_id}")
-    async def rename_conversation(conversation_id: UUID, body: RenameConversation) -> ConversationSummary:
+    async def rename_conversation(
+        conversation_id: UUID, body: RenameConversation
+    ) -> ConversationSummary:
         return await conversations.rename(conversation_id, body.title)
 
     @app.get(
@@ -106,7 +121,9 @@ def create_app(provider: GenerationProvider | None = None) -> FastAPI:
     )
     async def artifact_source(conversation_id: UUID, version_id: UUID) -> PlainTextResponse:
         html = await conversations.read_artifact_html(conversation_id, version_id)
-        return PlainTextResponse(html, headers={"Cache-Control": "no-store", "X-Content-Type-Options": "nosniff"})
+        return PlainTextResponse(
+            html, headers={"Cache-Control": "no-store", "X-Content-Type-Options": "nosniff"}
+        )
 
     @app.get("/api/model-runs/{run_id}")
     async def read_run(run_id: UUID, response: Response) -> ModelRunRecord:

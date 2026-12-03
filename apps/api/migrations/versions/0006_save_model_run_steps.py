@@ -16,7 +16,8 @@ depends_on = None
 
 def upgrade() -> None:
     op.add_column(
-        "model_runs", sa.Column("steps", JSONB, nullable=False, server_default=sa.text("'[]'::jsonb"))
+        "model_runs",
+        sa.Column("steps", JSONB, nullable=False, server_default=sa.text("'[]'::jsonb")),
     )
 
 

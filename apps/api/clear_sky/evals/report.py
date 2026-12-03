@@ -7,7 +7,7 @@ from statistics import fmean
 
 from pydantic import BaseModel
 
-from clear_sky.evals.dataset import Dataset, DatasetInfo, SCORER_VERSIONS
+from clear_sky.evals.dataset import SCORER_VERSIONS, Dataset, DatasetInfo
 from clear_sky.evals.runner import ConfigName, EvalAttempt, EvalConfiguration, SpendBudget
 from clear_sky.pricing import STANDARD_RATES_DATE, STANDARD_RATES_SOURCE
 
@@ -115,9 +115,7 @@ def summarize(attempts: list[EvalAttempt]) -> ConfigurationSummary:
     )
 
 
-def compare(
-    paired: dict[ConfigName, dict[tuple[str, int], EvalAttempt]]
-) -> Comparison:
+def compare(paired: dict[ConfigName, dict[tuple[str, int], EvalAttempt]]) -> Comparison:
     matched = [
         (baseline, candidate)
         for key, baseline in paired["baseline"].items()
@@ -126,7 +124,10 @@ def compare(
     ]
     if not matched:
         return Comparison(
-            paired_attempts=0, baseline_pass_rate=None, candidate_pass_rate=None, quality_delta_pp=None,
+            paired_attempts=0,
+            baseline_pass_rate=None,
+            candidate_pass_rate=None,
+            quality_delta_pp=None,
         )
     baseline_passed = sum(baseline.outcome == "passed" for baseline, _ in matched)
     candidate_passed = sum(candidate.outcome == "passed" for _, candidate in matched)
@@ -150,7 +151,8 @@ def make_report(
     budget: SpendBudget | None,
 ) -> EvalReport:
     by_configuration: dict[ConfigName, dict[tuple[str, int], EvalAttempt]] = {
-        "baseline": {}, "candidate": {},
+        "baseline": {},
+        "candidate": {},
     }
     for attempt in attempts:
         by_configuration[attempt.configuration][(attempt.case_id, attempt.repetition)] = attempt
@@ -167,9 +169,13 @@ def make_report(
             reserved_usd=budget.reserved,
             rate_source=STANDARD_RATES_SOURCE,
             rate_date=STANDARD_RATES_DATE,
-        ) if budget else None,
+        )
+        if budget
+        else None,
         comparison=compare(by_configuration),
-        summaries={name: summarize(list(results.values())) for name, results in by_configuration.items()},
+        summaries={
+            name: summarize(list(results.values())) for name, results in by_configuration.items()
+        },
         attempts=attempts,
     )
 
@@ -206,18 +212,26 @@ def summary_markdown(report: EvalReport) -> str:
         return f"{show_number(value, ' ms')} ({covered}/{total} runs)"
 
     rows: list[tuple[str, str | int, str | int]] = [
-        ("Paired pass rate", percent(comparison.baseline_pass_rate), percent(comparison.candidate_pass_rate)),
+        (
+            "Paired pass rate",
+            percent(comparison.baseline_pass_rate),
+            percent(comparison.candidate_pass_rate),
+        ),
         ("Passed", first.passed, second.passed),
         ("Failed checks", first.failed_checks, second.failed_checks),
         ("Provider errors", first.provider_errors, second.provider_errors),
         ("Missing responses", first.missing_responses, second.missing_responses),
         ("Budget skipped", first.budget_skipped, second.budget_skipped),
-        ("Mean time to first text (coverage)",
-         latency(first.mean_first_text_ms, first.first_text_covered_runs, first.model_runs),
-         latency(second.mean_first_text_ms, second.first_text_covered_runs, second.model_runs)),
-        ("Mean model run latency (coverage)",
-         latency(first.mean_total_latency_ms, first.latency_covered_runs, first.model_runs),
-         latency(second.mean_total_latency_ms, second.latency_covered_runs, second.model_runs)),
+        (
+            "Mean time to first text (coverage)",
+            latency(first.mean_first_text_ms, first.first_text_covered_runs, first.model_runs),
+            latency(second.mean_first_text_ms, second.first_text_covered_runs, second.model_runs),
+        ),
+        (
+            "Mean model run latency (coverage)",
+            latency(first.mean_total_latency_ms, first.latency_covered_runs, first.model_runs),
+            latency(second.mean_total_latency_ms, second.latency_covered_runs, second.model_runs),
+        ),
         ("Total tokens (coverage)", usage(first), usage(second)),
         ("Cost in USD (coverage)", cost(first), cost(second)),
         ("Estimated cost records", first.estimated_cost_runs, second.estimated_cost_runs),
@@ -225,11 +239,15 @@ def summary_markdown(report: EvalReport) -> str:
     lines = [
         "# Eval summary",
         "",
-        f"Dataset **{cell(report.dataset.version)}** · {report.dataset.case_count} cases · "
-        f"{report.repetitions} repetitions · {cell(report.provider)}",
+        (
+            f"Dataset **{cell(report.dataset.version)}** · {report.dataset.case_count} cases · "
+            f"{report.repetitions} repetitions · {cell(report.provider)}"
+        ),
         "",
-        f"Paired quality change **{show_number(comparison.quality_delta_pp, ' percentage points')}** "
-        f"across {comparison.paired_attempts} case and repetition pairs.",
+        (
+            f"Paired quality change **{show_number(comparison.quality_delta_pp, ' percentage points')}** "
+            f"across {comparison.paired_attempts} case and repetition pairs."
+        ),
         "",
         "| Metric | Baseline | Candidate |",
         "| --- | --- | --- |",
@@ -237,13 +255,17 @@ def summary_markdown(report: EvalReport) -> str:
         *[f"| {label} | {before} | {after} |" for label, before, after in rows],
     ]
     if budget := report.budget:
-        lines.extend([
-            "",
-            f"Live spend limit ${budget.limit_usd:f}. Reserved ${budget.reserved_usd:f} against the limit.",
-            f"[Standard rates]({budget.rate_source}) · {budget.rate_date.isoformat()}",
-        ])
+        lines.extend(
+            [
+                "",
+                f"Live spend limit ${budget.limit_usd:f}. Reserved ${budget.reserved_usd:f} against the limit.",
+                f"[Standard rates]({budget.rate_source}) · {budget.rate_date.isoformat()}",
+            ]
+        )
 
-    lines.extend(["", "| Eval case | Repetition | Baseline | Candidate |", "| --- | --- | --- | --- |"])
+    lines.extend(
+        ["", "| Eval case | Repetition | Baseline | Candidate |", "| --- | --- | --- | --- |"]
+    )
     pairs = list(zip(report.attempts[::2], report.attempts[1::2], strict=True))
     for first_attempt, second_attempt in pairs:
         lines.append(
@@ -257,17 +279,21 @@ def summary_markdown(report: EvalReport) -> str:
         second_checks = second_result.checks.model_dump() if second_result else {}
         names = dict.fromkeys((*first_checks, *second_checks))
         if names:
-            lines.extend([
-                "",
-                f"### {cell(first_attempt.case_id)}, repetition {first_attempt.repetition}",
-                "",
-                "| Artifact check | Baseline | Candidate |",
-                "| --- | --- | --- |",
-            ])
+            lines.extend(
+                [
+                    "",
+                    f"### {cell(first_attempt.case_id)}, repetition {first_attempt.repetition}",
+                    "",
+                    "| Artifact check | Baseline | Candidate |",
+                    "| --- | --- | --- |",
+                ]
+            )
             labels = {True: "Pass", False: "Fail", None: "Not run"}
             for name in names:
                 label = name.replace("_", " ").capitalize()
-                lines.append(f"| {label} | {labels[first_checks.get(name)]} | {labels[second_checks.get(name)]} |")
+                lines.append(
+                    f"| {label} | {labels[first_checks.get(name)]} | {labels[second_checks.get(name)]} |"
+                )
     return "\n".join(lines) + "\n"
 
 

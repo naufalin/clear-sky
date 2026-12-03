@@ -6,7 +6,15 @@ from typing import Annotated, Literal, Never
 from unicodedata import normalize
 
 from jsonschema import Draft202012Validator, SchemaError
-from pydantic import BaseModel, ConfigDict, Field, JsonValue, StringConstraints, TypeAdapter, ValidationError
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    Field,
+    JsonValue,
+    StringConstraints,
+    TypeAdapter,
+    ValidationError,
+)
 from referencing import Registry
 from referencing.exceptions import Unresolvable
 
@@ -80,9 +88,17 @@ class CsvArtifactCase(CaseInput):
 
 
 TextCase = ExactTextCase | ContainsTextCase | JsonSchemaCase
-EvalCase = Annotated[TextCase | ArtifactRevisionCase | CsvArtifactCase, Field(discriminator="scorer")]
+EvalCase = Annotated[
+    TextCase | ArtifactRevisionCase | CsvArtifactCase, Field(discriminator="scorer")
+]
 CASE_ADAPTER: TypeAdapter[EvalCase] = TypeAdapter(EvalCase)
-SCORER_VERSIONS = {"exact_text": 1, "contains_text": 1, "json_schema": 1, "artifact_revision": 1, "csv_artifact": 1}
+SCORER_VERSIONS = {
+    "exact_text": 1,
+    "contains_text": 1,
+    "json_schema": 1,
+    "artifact_revision": 1,
+    "csv_artifact": 1,
+}
 
 
 @dataclass(frozen=True)
@@ -119,7 +135,10 @@ def load_dataset(path: Path) -> Dataset:
 
     return Dataset(
         info=DatasetInfo(
-            version=version, filename=path.name, sha256=sha256(raw).hexdigest(), case_count=len(cases)
+            version=version,
+            filename=path.name,
+            sha256=sha256(raw).hexdigest(),
+            case_count=len(cases),
         ),
         cases=tuple(cases),
     )

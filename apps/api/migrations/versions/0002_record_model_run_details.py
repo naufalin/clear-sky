@@ -28,7 +28,9 @@ def upgrade() -> None:
     op.add_column(TABLE, sa.Column("cost", JSONB()))
     op.drop_constraint(STATUS_CHECK, TABLE, type_="check")
     op.create_check_constraint(
-        STATUS_CHECK, TABLE, "status IN ('running', 'completed', 'failed', 'cancelled', 'interrupted')"
+        STATUS_CHECK,
+        TABLE,
+        "status IN ('running', 'completed', 'failed', 'cancelled', 'interrupted')",
     )
 
 
@@ -39,7 +41,13 @@ def downgrade() -> None:
         STATUS_CHECK, TABLE, "status IN ('running', 'completed', 'failed', 'interrupted')"
     )
     for column in (
-        "cost", "usage", "total_latency_ms", "first_text_ms", "resolved_model",
-        "settings", "input_messages", "system_prompt",
+        "cost",
+        "usage",
+        "total_latency_ms",
+        "first_text_ms",
+        "resolved_model",
+        "settings",
+        "input_messages",
+        "system_prompt",
     ):
         op.drop_column(TABLE, column)

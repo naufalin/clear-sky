@@ -27,7 +27,6 @@ class HtmlArtifactInput(BaseModel):
         return value
 
 
-
 class HtmlRevisionInput(HtmlArtifactInput):
     artifact_id: UUID
 
@@ -36,7 +35,9 @@ def bind_csv_result(arguments: str, data_json: str) -> HtmlArtifactInput:
     artifact = HtmlArtifactInput.model_validate_json(arguments)
     before, marker, after = artifact.html.partition(CSV_RESULT_MARKER)
     if not marker or CSV_RESULT_MARKER in after or CSV_RESULT_ID not in before + after:
-        raise ValueError("The artifact needs one CSV result marker and must refer to the CSV result.")
+        raise ValueError(
+            "The artifact needs one CSV result marker and must refer to the CSV result."
+        )
     # An HTML parser must see no closing script tag from the JSON data.
     data = data_json.replace("<", "\\u003c")
     return HtmlArtifactInput(
@@ -59,10 +60,24 @@ class RevisionSource:
     html: str
 
 
-EDIT_VERBS = frozenset({
-    "add", "adjust", "change", "edit", "filter", "fix", "modify", "move",
-    "remove", "rename", "replace", "revise", "sort", "update",
-})
+EDIT_VERBS = frozenset(
+    {
+        "add",
+        "adjust",
+        "change",
+        "edit",
+        "filter",
+        "fix",
+        "modify",
+        "move",
+        "remove",
+        "rename",
+        "replace",
+        "revise",
+        "sort",
+        "update",
+    }
+)
 POLITE_PREFIXES = ("could you ", "would you ", "can you ", "please ")
 NEW_ARTIFACT = re.compile(
     r"^(?:a new|an additional|another) (?:artifact|calculator|dashboard|page|preview|web page|website)\b"
@@ -96,7 +111,8 @@ def exact_title_matches(
 ) -> set[ArtifactReference]:
     spans = [
         (match.start(), match.end(), artifact)
-        for artifact, title in titles if title
+        for artifact, title in titles
+        if title
         for match in re.finditer(rf"(?<!\S){re.escape(title)}(?!\S)", content)
     ]
     matched: set[ArtifactReference] = set()

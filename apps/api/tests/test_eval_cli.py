@@ -13,7 +13,9 @@ CSV_DATASET = ARTIFACT_DATASET.with_name("csv-artifact-v1.jsonl")
 
 @unittest.skipUnless(DATABASE_URL, "Set TEST_EVAL_DATABASE_URL for the PostgreSQL eval checks.")
 class EvalCliTests(unittest.TestCase):
-    @unittest.skipUnless(os.environ.get("TEST_CSV_SANDBOX") == "1", "Requires local Docker and the CSV image.")
+    @unittest.skipUnless(
+        os.environ.get("TEST_CSV_SANDBOX") == "1", "Requires local Docker and the CSV image."
+    )
     def test_checks_the_data_embedded_in_saved_csv_artifacts(self) -> None:
         with tempfile.TemporaryDirectory() as temporary:
             output = Path(temporary) / "result"
@@ -29,14 +31,21 @@ class EvalCliTests(unittest.TestCase):
                     details = attempt["csv_artifact_result"]
                     self.assertEqual(details["actual"], {"row_count": counts[attempt["case_id"]]})
                     self.assertEqual(details["artifact"]["version"], 1)
-                    self.assertEqual(details["checks"], {
-                        "ran_analysis_before_creation": True,
-                        "saved_one_artifact_on_the_reply": True,
-                        "computed_data_matches": True,
-                    })
-            self.assertIn("| Computed data matches | Pass | Pass |", (output / "summary.md").read_text())
+                    self.assertEqual(
+                        details["checks"],
+                        {
+                            "ran_analysis_before_creation": True,
+                            "saved_one_artifact_on_the_reply": True,
+                            "computed_data_matches": True,
+                        },
+                    )
+            self.assertIn(
+                "| Computed data matches | Pass | Pass |", (output / "summary.md").read_text()
+            )
 
-    @unittest.skipUnless(os.environ.get("TEST_CSV_SANDBOX") == "1", "Requires local Docker and the CSV image.")
+    @unittest.skipUnless(
+        os.environ.get("TEST_CSV_SANDBOX") == "1", "Requires local Docker and the CSV image."
+    )
     def test_rejects_saved_csv_data_that_disagrees_with_the_expected_json(self) -> None:
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
@@ -55,25 +64,38 @@ class EvalCliTests(unittest.TestCase):
                 self.assertEqual(details["actual"], {"row_count": 0})
                 self.assertTrue(details["checks"]["saved_one_artifact_on_the_reply"])
                 self.assertFalse(details["checks"]["computed_data_matches"])
-            self.assertIn("| Computed data matches | Fail | Fail |", (output / "summary.md").read_text())
+            self.assertIn(
+                "| Computed data matches | Fail | Fail |", (output / "summary.md").read_text()
+            )
 
     def test_compares_the_same_cases_and_writes_both_reports(self) -> None:
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
             dataset = root / "cases.jsonl"
-            dataset.write_text("\n".join(json.dumps(record) for record in [
-                {"dataset_version": "fixture-v1"},
-                {
-                    "id": "echo", "tags": ["known-answer"], "scorer": "exact_text",
-                    "messages": [{"role": "user", "content": "Hello"}],
-                    "expected": "You said: Hello",
-                },
-                {
-                    "id": "shape", "tags": ["structured"], "scorer": "json_schema",
-                    "messages": [{"role": "user", "content": "Reply with a JSON object."}],
-                    "expected": {"type": "object"},
-                },
-            ]) + "\n", encoding="utf-8")
+            dataset.write_text(
+                "\n".join(
+                    json.dumps(record)
+                    for record in [
+                        {"dataset_version": "fixture-v1"},
+                        {
+                            "id": "echo",
+                            "tags": ["known-answer"],
+                            "scorer": "exact_text",
+                            "messages": [{"role": "user", "content": "Hello"}],
+                            "expected": "You said: Hello",
+                        },
+                        {
+                            "id": "shape",
+                            "tags": ["structured"],
+                            "scorer": "json_schema",
+                            "messages": [{"role": "user", "content": "Reply with a JSON object."}],
+                            "expected": {"type": "object"},
+                        },
+                    ]
+                )
+                + "\n",
+                encoding="utf-8",
+            )
 
             output = root / "result"
             env = {
@@ -83,11 +105,21 @@ class EvalCliTests(unittest.TestCase):
                 "OPENAI_API_KEY": "",
             }
             command = [
-                sys.executable, "-m", "clear_sky.evals", "--dataset", str(dataset),
-                "--output", str(output), "--repeat", "2",
-                "--candidate-system-prompt", "Be concise.",
+                sys.executable,
+                "-m",
+                "clear_sky.evals",
+                "--dataset",
+                str(dataset),
+                "--output",
+                str(output),
+                "--repeat",
+                "2",
+                "--candidate-system-prompt",
+                "Be concise.",
             ]
-            finished = subprocess.run(command, env=env, capture_output=True, text=True, timeout=30)
+            finished = subprocess.run(
+                command, env=env, capture_output=True, text=True, timeout=30, check=False
+            )
             self.assertEqual(finished.returncode, 0, finished.stderr)
             result = json.loads((output / "results.json").read_text())
             self.assertEqual(result["dataset"]["version"], "fixture-v1")
@@ -106,7 +138,9 @@ class EvalCliTests(unittest.TestCase):
                 )
             self.assertIn("Paired quality", (output / "summary.md").read_text())
 
-            retry = subprocess.run(command, env=env, capture_output=True, text=True, timeout=30)
+            retry = subprocess.run(
+                command, env=env, capture_output=True, text=True, timeout=30, check=False
+            )
             self.assertEqual(retry.returncode, 2)
             self.assertIn("output directory", retry.stderr)
             self.assertEqual(json.loads((output / "results.json").read_text()), result)
@@ -141,7 +175,10 @@ class EvalCliTests(unittest.TestCase):
                     self.assertEqual(revision["artifact_id"], dashboard["artifact_id"])
                     self.assertNotEqual(revision["id"], dashboard["id"])
                     self.assertNotEqual(calculator["artifact_id"], dashboard["artifact_id"])
-                    self.assertEqual([dashboard["version"], calculator["version"], revision["version"]], [1, 1, 2])
+                    self.assertEqual(
+                        [dashboard["version"], calculator["version"], revision["version"]],
+                        [1, 1, 2],
+                    )
             summary = (output / "summary.md").read_text()
             self.assertIn("| Asked for clarification | Pass | Pass |", summary)
             self.assertIn("| Read original versions | Pass | Pass |", summary)
@@ -177,10 +214,18 @@ class EvalCliTests(unittest.TestCase):
     def run_artifact_eval(self, dataset: Path, output: Path) -> None:
         finished = subprocess.run(
             [
-                sys.executable, "-m", "clear_sky.evals",
-                "--dataset", str(dataset), "--output", str(output),
+                sys.executable,
+                "-m",
+                "clear_sky.evals",
+                "--dataset",
+                str(dataset),
+                "--output",
+                str(output),
             ],
             env={**os.environ, "EVAL_DATABASE_URL": DATABASE_URL or "", "OPENAI_API_KEY": ""},
-            capture_output=True, text=True, timeout=30,
+            capture_output=True,
+            text=True,
+            timeout=30,
+            check=False,
         )
         self.assertEqual(finished.returncode, 0, finished.stderr)

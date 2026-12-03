@@ -46,7 +46,13 @@ from clear_sky.generation import (
     combined_usage,
 )
 from clear_sky.models import (
-    MAX_CONVERSATION_TITLE_LENGTH, Artifact, ArtifactVersion, Conversation, ConversationCsv, Message, ModelRun,
+    MAX_CONVERSATION_TITLE_LENGTH,
+    Artifact,
+    ArtifactVersion,
+    Conversation,
+    ConversationCsv,
+    Message,
+    ModelRun,
 )
 from clear_sky.schemas import (
     ArtifactVersionView,
@@ -69,7 +75,9 @@ logger = logging.getLogger("uvicorn.error").getChild("clear_sky")
 Outcome = Literal["completed", "failed", "cancelled", "interrupted"]
 ARTIFACT_ERROR = "Could not create the HTML artifact."
 REVISION_ERROR = "Could not revise the HTML artifact."
-ARTIFACT_OUTPUT_LIMIT = "The artifact reached the output limit. Ask for a smaller page in a follow-up."
+ARTIFACT_OUTPUT_LIMIT = (
+    "The artifact reached the output limit. Ask for a smaller page in a follow-up."
+)
 CLARIFICATION = "Which artifact should I revise? Name it or select Revise on its card."
 
 
@@ -79,7 +87,9 @@ class RevisionConflict(ValueError):
 
 def csv_artifact_retry_result(run: ModelRun) -> CsvAnalysisDetails | None:
     from_retry = isinstance((run.settings or {}).get("csv_result_run_id"), str)
-    if run.csv_analysis is None or not (from_retry or any(step.get("kind") == "html_request" for step in run.steps)):
+    if run.csv_analysis is None or not (
+        from_retry or any(step.get("kind") == "html_request" for step in run.steps)
+    ):
         return None
     try:
         analysis = CsvAnalysisDetails.model_validate(run.csv_analysis)
@@ -200,8 +210,12 @@ class ActiveTurn:
     def finish_open_step(self, outcome: Outcome) -> None:
         if self.steps and self.steps[-1].status == "running":
             started_at = self.step_started_at
-            duration_ms = round((monotonic() - started_at) * 1000) if started_at is not None else None
-            self.steps[-1] = self.steps[-1].model_copy(update={"status": outcome, "duration_ms": duration_ms})
+            duration_ms = (
+                round((monotonic() - started_at) * 1000) if started_at is not None else None
+            )
+            self.steps[-1] = self.steps[-1].model_copy(
+                update={"status": outcome, "duration_ms": duration_ms}
+            )
             self.step_started_at = None
 
     def elapsed_ms(self) -> int | None:
@@ -257,7 +271,7 @@ def accept_tool_result(turn: ActiveTurn, result: GenerationFinished) -> None:
 
     error = ARTIFACT_ERROR
     try:
-        call, = result.tool_calls
+        (call,) = result.tool_calls
         source = request.revision
         if call.name == HTML_TOOL_NAME:
             if request.revision_requested:
@@ -307,14 +321,24 @@ class Conversations:
                     for step in run.steps
                 ]
 
-    async def list_conversations(self, query: str, limit: int, offset: int) -> list[ConversationSummary]:
-        statement = select(Conversation).order_by(Conversation.updated_at.desc(), Conversation.id.desc())
+    async def list_conversations(
+        self, query: str, limit: int, offset: int
+    ) -> list[ConversationSummary]:
+        statement = select(Conversation).order_by(
+            Conversation.updated_at.desc(), Conversation.id.desc()
+        )
         if query:
-            matching_message = select(Message.id).where(
-                Message.conversation_id == Conversation.id,
-                Message.content.icontains(query, autoescape=True),
-            ).exists()
-            statement = statement.where(or_(Conversation.title.icontains(query, autoescape=True), matching_message))
+            matching_message = (
+                select(Message.id)
+                .where(
+                    Message.conversation_id == Conversation.id,
+                    Message.content.icontains(query, autoescape=True),
+                )
+                .exists()
+            )
+            statement = statement.where(
+                or_(Conversation.title.icontains(query, autoescape=True), matching_message)
+            )
         async with self.sessions() as session:
             rows = await session.scalars(statement.limit(limit).offset(offset))
             return [ConversationSummary.model_validate(conversation) for conversation in rows]
@@ -341,13 +365,18 @@ class Conversations:
                 .order_by(ModelRun.user_message_id, ModelRun.started_at, ModelRun.id)
             )
             messages = await session.scalars(
-                select(Message).where(Message.conversation_id == conversation_id).order_by(Message.id)
+                select(Message)
+                .where(Message.conversation_id == conversation_id)
+                .order_by(Message.id)
             )
             versions = await session.scalars(artifact_versions_for(conversation_id))
-            csv_metadata = (await session.execute(
-                select(ConversationCsv.filename, ConversationCsv.size_bytes)
-                .where(ConversationCsv.conversation_id == conversation_id)
-            )).one_or_none()
+            csv_metadata = (
+                await session.execute(
+                    select(ConversationCsv.filename, ConversationCsv.size_bytes).where(
+                        ConversationCsv.conversation_id == conversation_id
+                    )
+                )
+            ).one_or_none()
             attachments: dict[int, list[ArtifactVersionView]] = {}
             for version in versions:
                 attachments.setdefault(version.message_id, []).append(
@@ -357,7 +386,9 @@ class Conversations:
                 id=conversation_id,
                 title=conversation.title,
                 updated_at=conversation.updated_at,
-                csv_file=CsvFileView.model_validate(csv_metadata) if csv_metadata is not None else None,
+                csv_file=CsvFileView.model_validate(csv_metadata)
+                if csv_metadata is not None
+                else None,
                 messages=[
                     MessageView(
                         id=message.id,
@@ -375,7 +406,9 @@ class Conversations:
             html = await session.scalar(
                 select(ArtifactVersion.html)
                 .join(Artifact, ArtifactVersion.artifact_id == Artifact.id)
-                .where(ArtifactVersion.id == version_id, Artifact.conversation_id == conversation_id)
+                .where(
+                    ArtifactVersion.id == version_id, Artifact.conversation_id == conversation_id
+                )
             )
             if html is None:
                 raise HTTPException(status_code=404, detail="Artifact version not found.")
@@ -401,21 +434,34 @@ class Conversations:
                 target_id = await session.scalar(
                     select(ArtifactVersion.artifact_id)
                     .join(Artifact, ArtifactVersion.artifact_id == Artifact.id)
-                    .where(ArtifactVersion.id == UUID(source_version), Artifact.conversation_id == run.conversation_id)
+                    .where(
+                        ArtifactVersion.id == UUID(source_version),
+                        Artifact.conversation_id == run.conversation_id,
+                    )
                 )
                 if target_id is None:
-                    raise HTTPException(status_code=409, detail="The original artifact is unavailable.")
+                    raise HTTPException(
+                        status_code=409, detail="The original artifact is unavailable."
+                    )
 
             model = run.model if options.model is None else options.model
             effort = options.reasoning_effort
             if options.model is None and "reasoning_effort" not in options.model_fields_set:
                 effort = next(
-                    (choice for choice in self.provider.reasoning_options(model) if choice == settings.get("reasoning_effort")),
+                    (
+                        choice
+                        for choice in self.provider.reasoning_options(model)
+                        if choice == settings.get("reasoning_effort")
+                    ),
                     None,
                 )
             body = SendMessage(
-                conversation_id=run.conversation_id, content=message.content, model=model,
-                system_prompt=run.system_prompt, revision_artifact_id=target_id, reasoning_effort=effort,
+                conversation_id=run.conversation_id,
+                content=message.content,
+                model=model,
+                system_prompt=run.system_prompt,
+                revision_artifact_id=target_id,
+                reasoning_effort=effort,
             )
         return await self.begin(body, retry_run_id=run_id)
 
@@ -430,8 +476,13 @@ class Conversations:
         model = self.provider.models[0] if body.model is None else body.model
         if model not in self.provider.models:
             raise HTTPException(status_code=422, detail="Select a configured model.")
-        if body.reasoning_effort is not None and body.reasoning_effort not in self.provider.reasoning_options(model):
-            raise HTTPException(status_code=422, detail="Select a reasoning effort supported by this model.")
+        if (
+            body.reasoning_effort is not None
+            and body.reasoning_effort not in self.provider.reasoning_options(model)
+        ):
+            raise HTTPException(
+                status_code=422, detail="Select a reasoning effort supported by this model."
+            )
 
         async with self.sessions.begin() as session:
             conversation_id = body.conversation_id
@@ -448,7 +499,9 @@ class Conversations:
                 await session.flush()
                 conversation_id = conversation.id
             else:
-                conversation = await session.get(Conversation, conversation_id, with_for_update=True)
+                conversation = await session.get(
+                    Conversation, conversation_id, with_for_update=True
+                )
                 if conversation is None:
                     raise HTTPException(status_code=404, detail="Conversation not found.")
                 running = await session.scalar(
@@ -463,10 +516,17 @@ class Conversations:
                         select(ModelRun)
                         .options(undefer(ModelRun.csv_analysis))
                         .where(ModelRun.conversation_id == conversation_id)
-                        .order_by(ModelRun.user_message_id.desc(), ModelRun.started_at.desc(), ModelRun.id.desc()).limit(1)
+                        .order_by(
+                            ModelRun.user_message_id.desc(),
+                            ModelRun.started_at.desc(),
+                            ModelRun.id.desc(),
+                        )
+                        .limit(1)
                     )
                     if latest is None or latest.id != retry_run_id or latest.status != "failed":
-                        raise HTTPException(status_code=409, detail="Only the latest failed turn can be retried.")
+                        raise HTTPException(
+                            status_code=409, detail="Only the latest failed turn can be retried."
+                        )
                     retry_message = await session.get(Message, latest.user_message_id)
                     assert retry_message is not None
                     previous_settings = latest.settings or {}
@@ -477,20 +537,37 @@ class Conversations:
                         saved_analysis = csv_artifact_retry_result(latest)
                         if saved_analysis is not None:
                             previous_source = previous_settings.get("csv_result_run_id")
-                            csv_result_run_id = previous_source if isinstance(previous_source, str) else str(latest.id)
+                            csv_result_run_id = (
+                                previous_source
+                                if isinstance(previous_source, str)
+                                else str(latest.id)
+                            )
 
-            history_query = select(Message).where(Message.conversation_id == conversation_id).order_by(Message.id)
+            history_query = (
+                select(Message)
+                .where(Message.conversation_id == conversation_id)
+                .order_by(Message.id)
+            )
             if retry_message is not None:
                 history_query = history_query.where(Message.id < retry_message.id)
             history = list(await session.scalars(history_query))
 
             artifacts = await artifact_references(session, conversation_id)
             saved_csv = await session.get(ConversationCsv, conversation_id)
-            require_csv = body.csv_attachment is not None or retry_requires_csv or (
-                saved_csv is not None and (
-                    re.search(r"\b(?:csv|(?:attached|uploaded) (?:file|data|table))\b", body.content, re.IGNORECASE)
-                    is not None
-                    or saved_csv.filename.casefold() in body.content.casefold()
+            require_csv = (
+                body.csv_attachment is not None
+                or retry_requires_csv
+                or (
+                    saved_csv is not None
+                    and (
+                        re.search(
+                            r"\b(?:csv|(?:attached|uploaded) (?:file|data|table))\b",
+                            body.content,
+                            re.IGNORECASE,
+                        )
+                        is not None
+                        or saved_csv.filename.casefold() in body.content.casefold()
+                    )
                 )
             )
             target = None
@@ -501,7 +578,9 @@ class Conversations:
                     None,
                 )
                 if target is None:
-                    raise HTTPException(status_code=404, detail="Artifact not found in this conversation.")
+                    raise HTTPException(
+                        status_code=404, detail="Artifact not found in this conversation."
+                    )
             elif artifacts and not require_csv and saved_analysis is None:
                 named = named_revision_target(body.content, artifacts)
                 if is_revision_request(body.content, named_target=named is not None):
@@ -509,7 +588,11 @@ class Conversations:
                     target = named
                 else:
                     answer = named_revision_target(body.content, artifacts, clarification=True)
-                    if answer is not None and history and (history[-1].role, history[-1].content) == ("assistant", CLARIFICATION):
+                    if (
+                        answer is not None
+                        and history
+                        and (history[-1].role, history[-1].content) == ("assistant", CLARIFICATION)
+                    ):
                         revision_requested = True
                         target = answer
 
@@ -527,12 +610,18 @@ class Conversations:
 
             if body.csv_attachment is not None:
                 if saved_csv is not None:
-                    raise HTTPException(status_code=409, detail="This conversation already has a CSV file.")
+                    raise HTTPException(
+                        status_code=409, detail="This conversation already has a CSV file."
+                    )
                 if revision_requested:
-                    raise HTTPException(status_code=422, detail="Attach the CSV in a separate message.")
+                    raise HTTPException(
+                        status_code=422, detail="Attach the CSV in a separate message."
+                    )
                 saved_csv = ConversationCsv(
-                    conversation_id=conversation_id, filename=body.csv_attachment.filename,
-                    size_bytes=body.csv_attachment.size_bytes, content=body.csv_attachment.content,
+                    conversation_id=conversation_id,
+                    filename=body.csv_attachment.filename,
+                    size_bytes=body.csv_attachment.size_bytes,
+                    content=body.csv_attachment.content,
                 )
                 session.add(saved_csv)
             csv_input = None
@@ -541,7 +630,9 @@ class Conversations:
                 if require_csv:
                     settings["require_csv"] = True
                 if saved_analysis is None:
-                    csv_input = body.csv_attachment or CsvAttachment(filename=saved_csv.filename, content=saved_csv.content)
+                    csv_input = body.csv_attachment or CsvAttachment(
+                        filename=saved_csv.filename, content=saved_csv.content
+                    )
 
             inputs = tuple(PromptMessage(role=item.role, content=item.content) for item in history)
             request = GenerationRequest(
@@ -554,7 +645,9 @@ class Conversations:
                 reasoning_effort=body.reasoning_effort,
                 csv_file=csv_input,
                 require_csv=require_csv and csv_input is not None,
-                csv_artifact_result=saved_analysis.result_json if saved_analysis is not None else None,
+                csv_artifact_result=saved_analysis.result_json
+                if saved_analysis is not None
+                else None,
                 authorize_continuation=authorize_continuation,
             )
             if authorize is not None:
@@ -564,7 +657,9 @@ class Conversations:
 
             message = retry_message
             if message is None:
-                message = Message(conversation_id=conversation_id, role="user", content=body.content)
+                message = Message(
+                    conversation_id=conversation_id, role="user", content=body.content
+                )
                 session.add(message)
                 await session.flush()
             run = ModelRun(
@@ -575,7 +670,9 @@ class Conversations:
                 input_messages=[item.model_dump() for item in request.messages],
                 settings=settings,
                 status="running",
-                csv_analysis=saved_analysis.model_dump(mode="json") if saved_analysis is not None else None,
+                csv_analysis=saved_analysis.model_dump(mode="json")
+                if saved_analysis is not None
+                else None,
             )
             session.add(run)
             await session.flush()
@@ -585,7 +682,9 @@ class Conversations:
                     conversation_id=conversation_id,
                     message=MessageView.model_validate(message),
                     run=ModelRunView.model_validate(run),
-                    csv_file=CsvFileView.model_validate(saved_csv) if saved_csv is not None else None,
+                    csv_file=CsvFileView.model_validate(saved_csv)
+                    if saved_csv is not None
+                    else None,
                 ),
                 request=request,
             )
@@ -598,7 +697,9 @@ class Conversations:
         if (turn := self.active.get(run_id)) is not None:
             turn.stop()
 
-    async def record_step(self, turn: ActiveTurn, step: RunStep, analysis: CsvAnalysisDetails | None) -> None:
+    async def record_step(
+        self, turn: ActiveTurn, step: RunStep, analysis: CsvAnalysisDetails | None
+    ) -> None:
         if step.status == "running":
             turn.steps.append(step)
         else:
@@ -649,7 +750,9 @@ class Conversations:
                     assert turn.result is not None
                     content = turn.result.text
                     if not content and turn.artifact is not None:
-                        action = "Revised" if isinstance(turn.artifact, HtmlRevisionInput) else "Created"
+                        action = (
+                            "Revised" if isinstance(turn.artifact, HtmlRevisionInput) else "Created"
+                        )
                         content = f"{action} {turn.artifact.title}."
                     assert content is not None
                     message = Message(
@@ -662,9 +765,15 @@ class Conversations:
                     run.assistant_message_id = message.id
                     reply = MessageView.model_validate(message)
                     if turn.artifact is not None:
-                        reply.artifacts.append(await save_artifact_version(
-                            session, started.conversation_id, message.id, turn.artifact, turn.request.revision,
-                        ))
+                        reply.artifacts.append(
+                            await save_artifact_version(
+                                session,
+                                started.conversation_id,
+                                message.id,
+                                turn.artifact,
+                                turn.request.revision,
+                            )
+                        )
                 run.status = outcome
                 run.tool_error = turn.tool_error if outcome == "failed" else None
                 run.resolved_model = turn.resolved_model
@@ -691,7 +800,9 @@ class Conversations:
                         ArtifactVersion.message_id == saved.id
                     )
                 )
-                reply.artifacts.extend(ArtifactVersionView.model_validate(version) for version in versions)
+                reply.artifacts.extend(
+                    ArtifactVersionView.model_validate(version) for version in versions
+                )
             details = ModelRunView.model_validate(run)
 
         turn.settled = True
@@ -705,6 +816,7 @@ class Conversations:
         turn.started_at = monotonic()
         outcome: Outcome = "interrupted"
         tool_action: ToolAction | None = None
+
         async def record_step(step: RunStep, analysis: CsvAnalysisDetails | None) -> None:
             await self.record_step(turn, step, analysis)
 
@@ -724,16 +836,24 @@ class Conversations:
                             tool_action = event.action
                             yield ToolStarted(run_id=started.run_id, action=tool_action)
                     elif isinstance(event, GenerationMetrics):
-                        turn.result = GenerationFinished(text=None, usage=event.usage, cost=event.cost)
+                        turn.result = GenerationFinished(
+                            text=None, usage=event.usage, cost=event.cost
+                        )
                     else:
                         turn.result = event
                         turn.resolved_model = event.resolved_model or turn.resolved_model
                         accept_tool_result(turn, event)
                         if turn.artifact is not None and tool_action is None:
-                            tool_action = "revise" if isinstance(turn.artifact, HtmlRevisionInput) else "create"
+                            tool_action = (
+                                "revise"
+                                if isinstance(turn.artifact, HtmlRevisionInput)
+                                else "create"
+                            )
                             yield ToolStarted(run_id=started.run_id, action=tool_action)
                         assert turn.result is not None
-                        if turn.tool_error is None and (turn.result.text or turn.artifact is not None):
+                        if turn.tool_error is None and (
+                            turn.result.text or turn.artifact is not None
+                        ):
                             outcome = "completed"
                         else:
                             outcome = "failed"
@@ -747,7 +867,8 @@ class Conversations:
             turn.authorization_error = error
             turn.tool_error = str(error)
             outcome = "failed"
-        except Exception as exc:
+        except Exception as exc:  # noqa: BLE001
+            # Record failures from any provider. Log only the exception type.
             logger.warning("Model run %s provider error (%s)", started.run_id, type(exc).__name__)
             if tool_action is not None and turn.tool_error is None:
                 if tool_action == "analyze_csv":
@@ -764,7 +885,13 @@ class Conversations:
             except (SQLAlchemyError, RevisionConflict) as exc:
                 if outcome != "completed" or turn.artifact is None:
                     raise
-                logger.warning("Model run %s artifact save error (%s)", started.run_id, type(exc).__name__)
-                turn.tool_error = REVISION_ERROR if isinstance(turn.artifact, HtmlRevisionInput) else ARTIFACT_ERROR
+                logger.warning(
+                    "Model run %s artifact save error (%s)", started.run_id, type(exc).__name__
+                )
+                turn.tool_error = (
+                    REVISION_ERROR
+                    if isinstance(turn.artifact, HtmlRevisionInput)
+                    else ARTIFACT_ERROR
+                )
                 finished = await self.finish(turn, "failed")
         yield finished

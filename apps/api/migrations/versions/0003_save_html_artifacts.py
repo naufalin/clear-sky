@@ -29,7 +29,9 @@ def upgrade() -> None:
         sa.Column("version", sa.Integer(), nullable=False),
         sa.Column("title", sa.String(120), nullable=False),
         sa.Column("html", sa.Text(), nullable=False),
-        sa.Column("created_at", sa.DateTime(timezone=True), server_default=sa.func.now(), nullable=False),
+        sa.Column(
+            "created_at", sa.DateTime(timezone=True), server_default=sa.func.now(), nullable=False
+        ),
         sa.UniqueConstraint("artifact_id", "version", name="uq_artifact_version"),
         sa.CheckConstraint("version >= 1", name="ck_artifact_version"),
     )

@@ -5,7 +5,16 @@ from uuid import UUID
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints
 
 from clear_sky.csv_analysis import CsvAnalysisDetails, CsvAttachment
-from clear_sky.generation import GenerationSettings, PromptMessage, ReasoningEffort, Role, RunCost, RunStep, TokenUsage, ToolAction
+from clear_sky.generation import (
+    GenerationSettings,
+    PromptMessage,
+    ReasoningEffort,
+    Role,
+    RunCost,
+    RunStep,
+    TokenUsage,
+    ToolAction,
+)
 from clear_sky.models import MAX_CONVERSATION_TITLE_LENGTH, RunStatus
 
 
@@ -73,7 +82,12 @@ class ConversationView(ConversationSummary):
 
 
 class RenameConversation(BaseModel):
-    title: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=MAX_CONVERSATION_TITLE_LENGTH)]
+    title: Annotated[
+        str,
+        StringConstraints(
+            strip_whitespace=True, min_length=1, max_length=MAX_CONVERSATION_TITLE_LENGTH
+        ),
+    ]
 
 
 class ReasoningOptions(BaseModel):

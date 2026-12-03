@@ -45,8 +45,12 @@ def cli_parser() -> argparse.ArgumentParser:
     parser.add_argument("--candidate-model")
     parser.add_argument("--baseline-system-prompt")
     parser.add_argument("--candidate-system-prompt")
-    parser.add_argument("--repeat", type=positive_int, default=1, help="Repetitions per case and configuration")
-    parser.add_argument("--concurrency", type=positive_int, default=1, help="Maximum cases in flight")
+    parser.add_argument(
+        "--repeat", type=positive_int, default=1, help="Repetitions per case and configuration"
+    )
+    parser.add_argument(
+        "--concurrency", type=positive_int, default=1, help="Maximum cases in flight"
+    )
     parser.add_argument("--max-spend-usd", type=positive_decimal, help="Required for OpenAI runs")
     return parser
 
@@ -59,8 +63,12 @@ def configurations(
     if baseline not in provider.models or candidate not in provider.models:
         raise ValueError("Select baseline and candidate models from the configured provider.")
     return (
-        EvalConfiguration(name="baseline", model=baseline, system_prompt=args.baseline_system_prompt),
-        EvalConfiguration(name="candidate", model=candidate, system_prompt=args.candidate_system_prompt),
+        EvalConfiguration(
+            name="baseline", model=baseline, system_prompt=args.baseline_system_prompt
+        ),
+        EvalConfiguration(
+            name="candidate", model=candidate, system_prompt=args.candidate_system_prompt
+        ),
     )
 
 
@@ -90,7 +98,12 @@ async def run(args: argparse.Namespace) -> str:
         try:
             agent = Conversations(async_sessionmaker(engine, expire_on_commit=False), provider)
             attempts = await run_dataset(
-                agent, dataset, pair, repetitions=args.repeat, concurrency=args.concurrency, budget=budget,
+                agent,
+                dataset,
+                pair,
+                repetitions=args.repeat,
+                concurrency=args.concurrency,
+                budget=budget,
             )
         finally:
             await engine.dispose()
@@ -98,8 +111,14 @@ async def run(args: argparse.Namespace) -> str:
         await provider.close()
 
     report = make_report(
-        dataset, revision, provider.name, pair, attempts,
-        repetitions=args.repeat, concurrency=args.concurrency, budget=budget,
+        dataset,
+        revision,
+        provider.name,
+        pair,
+        attempts,
+        repetitions=args.repeat,
+        concurrency=args.concurrency,
+        budget=budget,
     )
     return write_report(report, args.output)
 
@@ -115,8 +134,12 @@ def main() -> int:
         parser.error(str(error))
     except OSError:
         parser.error("Check the dataset path and the output directory permissions.")
-    except Exception as error:
-        print(f"Eval failed ({type(error).__name__}). Check the database and provider configuration.", file=sys.stderr)
+    except Exception as error:  # noqa: BLE001
+        # Report the failure without exposing provider or database details.
+        print(
+            f"Eval failed ({type(error).__name__}). Check the database and provider configuration.",
+            file=sys.stderr,
+        )
         return 1
     print(summary, end="")
     return 0

@@ -16,7 +16,9 @@ MAX_PYTHON_OUTPUT = 16 * 1024
 CSV_TIMEOUT_SECONDS = 12
 CSV_TOOL_NAME = "analyze_csv"
 SANDBOX_IMAGE = "python@sha256:c5ba3deef00c7758561a0f03c26f44f10589263d40e732b8748e0d1f38f6dd89"
-SANDBOX_UNAVAILABLE = "The Python sandbox is unavailable. Start local Docker and install the sandbox image."
+SANDBOX_UNAVAILABLE = (
+    "The Python sandbox is unavailable. Start local Docker and install the sandbox image."
+)
 logger = logging.getLogger("uvicorn.error").getChild("clear_sky.csv")
 
 # PID 1 owns the files and enforces the deadline even if the Docker client disconnects.
@@ -111,11 +113,19 @@ def format_python_result(result: str) -> str:
 
 
 async def docker_command(
-    *args: str, env: dict[str, str], payload: bytes | None = None, output_limit: int = MAX_PYTHON_OUTPUT,
+    *args: str,
+    env: dict[str, str],
+    payload: bytes | None = None,
+    output_limit: int = MAX_PYTHON_OUTPUT,
 ) -> tuple[int, bytes]:
     process = await asyncio.create_subprocess_exec(
-        "docker", *args, env=env, stdin=asyncio.subprocess.PIPE if payload is not None else asyncio.subprocess.DEVNULL,
-        stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.DEVNULL, limit=output_limit + 1,
+        "docker",
+        *args,
+        env=env,
+        stdin=asyncio.subprocess.PIPE if payload is not None else asyncio.subprocess.DEVNULL,
+        stdout=asyncio.subprocess.PIPE,
+        stderr=asyncio.subprocess.DEVNULL,
+        limit=output_limit + 1,
     )
     assert process.stdout is not None
 
@@ -178,25 +188,74 @@ async def analyze_csv(file: CsvAttachment, program: CsvProgram) -> str:
         async with asyncio.timeout(CSV_TIMEOUT_SECONDS):
             docker = ("--host", await local_docker_socket(env))
             status, _ = await docker_command(
-                *docker, "container", "create", "--interactive", "--name", name, "--pull", "never",
-                "--network", "none", "--ipc", "none", "--read-only", "--user", "0:0",
-                "--cap-drop", "ALL", "--cap-add", "SETUID", "--cap-add", "SETGID", "--cap-add", "KILL",
-                "--security-opt", "no-new-privileges", "--pids-limit", "16",
-                "--memory", "128m", "--memory-swap", "128m", "--cpus", "0.5", "--log-driver", "none",
-                "--tmpfs", "/tmp:rw,noexec,nosuid,nodev,size=8m,mode=1777",
-                SANDBOX_IMAGE, "python", "-I", "-B", "-c", BOOTSTRAP, str(CSV_TIMEOUT_SECONDS), env=env,
+                *docker,
+                "container",
+                "create",
+                "--interactive",
+                "--name",
+                name,
+                "--pull",
+                "never",
+                "--network",
+                "none",
+                "--ipc",
+                "none",
+                "--read-only",
+                "--user",
+                "0:0",
+                "--cap-drop",
+                "ALL",
+                "--cap-add",
+                "SETUID",
+                "--cap-add",
+                "SETGID",
+                "--cap-add",
+                "KILL",
+                "--security-opt",
+                "no-new-privileges",
+                "--pids-limit",
+                "16",
+                "--memory",
+                "128m",
+                "--memory-swap",
+                "128m",
+                "--cpus",
+                "0.5",
+                "--log-driver",
+                "none",
+                "--tmpfs",
+                "/tmp:rw,noexec,nosuid,nodev,size=8m,mode=1777",
+                SANDBOX_IMAGE,
+                "python",
+                "-I",
+                "-B",
+                "-c",
+                BOOTSTRAP,
+                str(CSV_TIMEOUT_SECONDS),
+                env=env,
             )
             if status:
                 raise CsvAnalysisError(SANDBOX_UNAVAILABLE)
             created = True
-            payload = json.dumps({"csv": file.content, "code": program.code}, ensure_ascii=False).encode("utf-8")
+            payload = json.dumps(
+                {"csv": file.content, "code": program.code}, ensure_ascii=False
+            ).encode("utf-8")
             status, output = await docker_command(
-                *docker, "container", "start", "--attach", "--interactive", name, env=env, payload=payload,
+                *docker,
+                "container",
+                "start",
+                "--attach",
+                "--interactive",
+                name,
+                env=env,
+                payload=payload,
             )
             if status == 124:
                 raise CsvAnalysisError("CSV analysis timed out. Try a simpler request.")
             if status:
-                raise CsvAnalysisError("Python could not complete the CSV analysis. Try a simpler request.")
+                raise CsvAnalysisError(
+                    "Python could not complete the CSV analysis. Try a simpler request."
+                )
             result = output.decode("utf-8", errors="replace").strip()
             if not result:
                 raise CsvAnalysisError("Python returned no result. Try again.")
@@ -210,7 +269,9 @@ async def analyze_csv(file: CsvAttachment, program: CsvProgram) -> str:
             with CancelScope(shield=True):
                 try:
                     async with asyncio.timeout(5):
-                        status, _ = await docker_command(*docker, "container", "remove", "--force", name, env=env)
+                        status, _ = await docker_command(
+                            *docker, "container", "remove", "--force", name, env=env
+                        )
                         if status and created:
                             logger.warning("Could not clean up CSV sandbox %s", name)
                 except (OSError, TimeoutError):

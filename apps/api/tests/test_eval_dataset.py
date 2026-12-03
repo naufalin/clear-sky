@@ -2,7 +2,13 @@ import unittest
 from pathlib import Path
 
 from clear_sky.evals.dataset import (
-    CASE_ADAPTER, ArtifactRevisionCase, CsvArtifactCase, ExactTextCase, JsonSchemaCase, load_dataset, score,
+    CASE_ADAPTER,
+    ArtifactRevisionCase,
+    CsvArtifactCase,
+    ExactTextCase,
+    JsonSchemaCase,
+    load_dataset,
+    score,
 )
 
 BASELINE = Path(__file__).resolve().parents[3] / "evals" / "baseline-v1.jsonl"
@@ -42,12 +48,14 @@ class DatasetTests(unittest.TestCase):
                 self.assertFalse(score(case, reply))
 
     def test_structured_scorer_blocks_external_schema_retrieval(self) -> None:
-        case = CASE_ADAPTER.validate_python({
-            "id": "external-reference",
-            "tags": ["structured_output"],
-            "messages": [{"role": "user", "content": "Reply with JSON."}],
-            "scorer": "json_schema",
-            "expected": {"$ref": "https://example.invalid/schema.json"},
-        })
+        case = CASE_ADAPTER.validate_python(
+            {
+                "id": "external-reference",
+                "tags": ["structured_output"],
+                "messages": [{"role": "user", "content": "Reply with JSON."}],
+                "scorer": "json_schema",
+                "expected": {"$ref": "https://example.invalid/schema.json"},
+            }
+        )
         assert isinstance(case, JsonSchemaCase)
         self.assertFalse(score(case, "{}"))

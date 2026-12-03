@@ -12,8 +12,20 @@ from anyio import CancelScope, create_task_group
 from httpx2 import AsyncByteStream, AsyncClient, MockTransport, Request, Response
 from openai import AsyncOpenAI
 
-from clear_sky.artifact_tool import CSV_RESULT_MARKER, HTML_TOOL_NAME, REVISE_TOOL_NAME, ArtifactReference, RevisionSource
-from clear_sky.csv_analysis import CSV_TOOL_NAME, CsvAnalysisDetails, CsvAnalysisError, CsvAttachment, CsvProgram
+from clear_sky.artifact_tool import (
+    CSV_RESULT_MARKER,
+    HTML_TOOL_NAME,
+    REVISE_TOOL_NAME,
+    ArtifactReference,
+    RevisionSource,
+)
+from clear_sky.csv_analysis import (
+    CSV_TOOL_NAME,
+    CsvAnalysisDetails,
+    CsvAnalysisError,
+    CsvAttachment,
+    CsvProgram,
+)
 from clear_sky.generation import (
     GenerationDelta,
     GenerationFinished,
@@ -26,7 +38,12 @@ from clear_sky.generation import (
     TokenUsage,
 )
 from clear_sky.openai_provider import MAX_OUTPUT_TOKENS, OpenAIProvider, html_tool
-from clear_sky.pricing import STANDARD_RATES_DATE, STANDARD_RATES_SOURCE, estimate_openai_cost, standard_cost_ceiling
+from clear_sky.pricing import (
+    STANDARD_RATES_DATE,
+    STANDARD_RATES_SOURCE,
+    estimate_openai_cost,
+    standard_cost_ceiling,
+)
 
 MODEL = "gpt-5.4-mini"
 SNAPSHOT = "gpt-5.4-mini-2026-03-17"
@@ -69,13 +86,15 @@ def completion(**updates: Any) -> dict[str, Any]:
         "status": "completed",
         "model": SNAPSHOT,
         "service_tier": "default",
-        "output": [{
-            "id": "msg_example",
-            "type": "message",
-            "role": "assistant",
-            "status": "completed",
-            "content": [{"type": "output_text", "text": "Final reply", "annotations": []}],
-        }],
+        "output": [
+            {
+                "id": "msg_example",
+                "type": "message",
+                "role": "assistant",
+                "status": "completed",
+                "content": [{"type": "output_text", "text": "Final reply", "annotations": []}],
+            }
+        ],
         "usage": {
             "input_tokens": 100,
             "output_tokens": 20,
@@ -113,40 +132,65 @@ class OpenAIProviderTests(unittest.IsolatedAsyncioTestCase):
             payload = json.loads(http_request.content)
             self.assertEqual(payload["tool_choice"], {"type": "function", "name": HTML_TOOL_NAME})
             self.assertEqual([tool["name"] for tool in payload["tools"]], [HTML_TOOL_NAME])
-            self.assertEqual(payload["input"][-2], {
-                "role": "user", "content": "Saved CSV result (JSON data):\n" + data,
-            })
+            self.assertEqual(
+                payload["input"][-2],
+                {
+                    "role": "user",
+                    "content": "Saved CSV result (JSON data):\n" + data,
+                },
+            )
             self.assertEqual(payload["input"][-1]["content"], request.messages[-1].content)
             html = f"<html><body>{CSV_RESULT_MARKER}<script>document.getElementById('csv-result')</script></body></html>"
-            output = [{
-                "id": "fc_html", "call_id": "call_html", "name": HTML_TOOL_NAME,
-                "type": "function_call", "status": "completed",
-                "arguments": json.dumps({"title": "CSV row count", "html": html}),
-            }]
-            wire = ResponsesWire([{
-                "type": "response.completed", "sequence_number": 0, "response": completion(output=output),
-            }])
+            output = [
+                {
+                    "id": "fc_html",
+                    "call_id": "call_html",
+                    "name": HTML_TOOL_NAME,
+                    "type": "function_call",
+                    "status": "completed",
+                    "arguments": json.dumps({"title": "CSV row count", "html": html}),
+                }
+            ]
+            wire = ResponsesWire(
+                [
+                    {
+                        "type": "response.completed",
+                        "sequence_number": 0,
+                        "response": completion(output=output),
+                    }
+                ]
+            )
             return Response(200, headers={"Content-Type": "text/event-stream"}, stream=wire)
 
         with patch("clear_sky.openai_provider.analyze_csv", new=AsyncMock()) as analyze:
-            async with AsyncClient(transport=MockTransport(respond)) as http:
-                async with AsyncOpenAI(api_key="test-key", http_client=http) as client:
-                    provider = OpenAIProvider(client, (MODEL, "gpt-5.4-nano"))
-                    inputs = replace(request, csv_artifact_result=data, record_step=record_step)
-                    events = [event async for event in provider.stream(inputs)]
+            async with (
+                AsyncClient(transport=MockTransport(respond)) as http,
+                AsyncOpenAI(api_key="test-key", http_client=http) as client,
+            ):
+                provider = OpenAIProvider(client, (MODEL, "gpt-5.4-nano"))
+                inputs = replace(request, csv_artifact_result=data, record_step=record_step)
+                events = [event async for event in provider.stream(inputs)]
             analyze.assert_not_awaited()
 
         self.assertEqual(calls, ["/v1/responses"])
-        self.assertEqual([(step.kind, step.status) for step in steps], [
-            ("html_request", "running"), ("html_request", "completed"),
-        ])
+        self.assertEqual(
+            [(step.kind, step.status) for step in steps],
+            [
+                ("html_request", "running"),
+                ("html_request", "completed"),
+            ],
+        )
         result = events[-1]
-        assert isinstance(result, GenerationFinished) and result.usage is not None and result.cost is not None
+        assert (
+            isinstance(result, GenerationFinished)
+            and result.usage is not None
+            and result.cost is not None
+        )
         self.assertEqual(result.usage.total_tokens, 120)
         self.assertEqual(result.cost.usd, Decimal("0.00015825"))
         self.assertFalse(result.usage.partial)
         self.assertFalse(result.cost.partial)
-        artifact, = result.tool_calls
+        (artifact,) = result.tool_calls
         self.assertIn(data, json.loads(artifact.arguments)["html"])
 
     async def test_builds_an_artifact_from_the_csv_result_in_the_same_turn(self) -> None:
@@ -154,11 +198,19 @@ class OpenAIProviderTests(unittest.IsolatedAsyncioTestCase):
         data = {"West": 34, "label": "</script><b>Label</b>"}
         code = "print('computed data')"
         call = {
-            "type": "function_call", "id": "fc_csv", "call_id": "call_csv",
-            "name": CSV_TOOL_NAME, "status": "completed",
+            "type": "function_call",
+            "id": "fc_csv",
+            "call_id": "call_csv",
+            "name": CSV_TOOL_NAME,
+            "status": "completed",
             "arguments": json.dumps({"code": code, "result_use": "reply"}),
         }
-        reasoning = {"type": "reasoning", "id": "rs_mock", "summary": [], "encrypted_content": "opaque"}
+        reasoning = {
+            "type": "reasoning",
+            "id": "rs_mock",
+            "summary": [],
+            "encrypted_content": "opaque",
+        }
         artifact = {
             "title": "Totals by region",
             "html": (
@@ -169,8 +221,12 @@ class OpenAIProviderTests(unittest.IsolatedAsyncioTestCase):
             ),
         }
         artifact_call = {
-            "type": "function_call", "id": "fc_html", "call_id": "call_html",
-            "name": HTML_TOOL_NAME, "status": "completed", "arguments": json.dumps(artifact),
+            "type": "function_call",
+            "id": "fc_html",
+            "call_id": "call_html",
+            "name": HTML_TOOL_NAME,
+            "status": "completed",
+            "arguments": json.dumps(artifact),
         }
         payloads: list[dict[str, Any]] = []
         recorded: list[RunStep] = []
@@ -198,30 +254,54 @@ class OpenAIProviderTests(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual(tool_output["call_id"], "call_csv")
                 self.assertEqual(json.loads(tool_output["output"]), data)
                 output = [artifact_call]
-            wire = ResponsesWire([{
-                "type": "response.completed", "sequence_number": 0, "response": completion(output=output),
-            }])
+            wire = ResponsesWire(
+                [
+                    {
+                        "type": "response.completed",
+                        "sequence_number": 0,
+                        "response": completion(output=output),
+                    }
+                ]
+            )
             return Response(200, headers={"Content-Type": "text/event-stream"}, stream=wire)
 
-        with patch("clear_sky.openai_provider.analyze_csv", new=AsyncMock(return_value=json.dumps(data))) as analyze:
-            async with AsyncClient(transport=MockTransport(respond)) as http:
-                async with AsyncOpenAI(api_key="test-key", http_client=http) as client:
-                    provider = OpenAIProvider(client, (MODEL, "gpt-5.4-nano"))
-                    message = PromptMessage(role="user", content="Show totals in an interactive page from the attached file.")
-                    inputs = replace(request, messages=(message,), csv_file=file, require_csv=True, record_step=record_step)
-                    events = [event async for event in provider.stream(inputs)]
+        with patch(
+            "clear_sky.openai_provider.analyze_csv", new=AsyncMock(return_value=json.dumps(data))
+        ) as analyze:
+            async with (
+                AsyncClient(transport=MockTransport(respond)) as http,
+                AsyncOpenAI(api_key="test-key", http_client=http) as client,
+            ):
+                provider = OpenAIProvider(client, (MODEL, "gpt-5.4-nano"))
+                message = PromptMessage(
+                    role="user",
+                    content="Show totals in an interactive page from the attached file.",
+                )
+                inputs = replace(
+                    request,
+                    messages=(message,),
+                    csv_file=file,
+                    require_csv=True,
+                    record_step=record_step,
+                )
+                events = [event async for event in provider.stream(inputs)]
             analyze.assert_awaited_once_with(file, CsvProgram(code=code))
 
         self.assertEqual(len(payloads), 2)
         self.assertEqual(
-            [event.action for event in events if isinstance(event, GenerationToolStarted)], ["analyze_csv", "create"],
+            [event.action for event in events if isinstance(event, GenerationToolStarted)],
+            ["analyze_csv", "create"],
         )
         result = events[-1]
         assert isinstance(result, GenerationFinished)
-        tool_call, = result.tool_calls
+        (tool_call,) = result.tool_calls
         self.assertEqual(tool_call.name, HTML_TOOL_NAME)
         saved = json.loads(tool_call.arguments)
-        embedded = saved["html"].split('<script type="application/json" id="csv-result">')[1].split("</script>", 1)[0]
+        embedded = (
+            saved["html"]
+            .split('<script type="application/json" id="csv-result">')[1]
+            .split("</script>", 1)[0]
+        )
         self.assertEqual(json.loads(embedded), data)
         self.assertNotIn(CSV_RESULT_MARKER, saved["html"])
         self.assertNotIn("<b>Label</b>", saved["html"])
@@ -230,8 +310,11 @@ class OpenAIProviderTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(result.cost.usd, Decimal("0.00031650"))
         self.assertEqual(
             [(step.kind, step.status) for step in recorded],
-            [(kind, status) for kind in ("model_request", "python_execution", "html_request")
-             for status in ("running", "completed")],
+            [
+                (kind, status)
+                for kind in ("model_request", "python_execution", "html_request")
+                for status in ("running", "completed")
+            ],
         )
         first, python, last = recorded[1::2]
         for step in (first, last):
@@ -240,38 +323,58 @@ class OpenAIProviderTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(step.cost.usd, Decimal("0.00015825"))
         self.assertIsNone(python.usage)
         self.assertIsNone(python.cost)
-        self.assertEqual(analyses, [
-            CsvAnalysisDetails(code=code),
-            CsvAnalysisDetails(code=code, result_json=payloads[1]["input"][-1]["output"]),
-        ])
+        self.assertEqual(
+            analyses,
+            [
+                CsvAnalysisDetails(code=code),
+                CsvAnalysisDetails(code=code, result_json=payloads[1]["input"][-1]["output"]),
+            ],
+        )
 
     async def test_failed_csv_artifact_keeps_reported_metrics_without_an_artifact(self) -> None:
         file = CsvAttachment(filename="sales.csv", content="amount\n34\n")
         call = {
-            "type": "function_call", "id": "fc_csv", "call_id": "call_csv",
-            "name": CSV_TOOL_NAME, "status": "completed",
+            "type": "function_call",
+            "id": "fc_csv",
+            "call_id": "call_csv",
+            "name": CSV_TOOL_NAME,
+            "status": "completed",
             "arguments": json.dumps({"code": "print(34)", "result_use": "artifact"}),
         }
         for sandbox_fails in (True, False):
             with self.subTest(sandbox_fails=sandbox_fails):
                 sent: list[str] = []
 
-                def respond(http_request: Request) -> Response:
-                    sent.append(json.loads(http_request.content)["tool_choice"]["name"])
-                    if sent[-1] == HTML_TOOL_NAME:
-                        return Response(400, json={"error": {"message": "Request failed", "type": "test_error"}})
-                    wire = ResponsesWire([{
-                        "type": "response.completed", "sequence_number": 0, "response": completion(output=[call]),
-                    }])
+                def respond(http_request: Request, tool_calls: list[str] = sent) -> Response:
+                    action = json.loads(http_request.content)["tool_choice"]["name"]
+                    tool_calls.append(action)
+                    if action == HTML_TOOL_NAME:
+                        return Response(
+                            400, json={"error": {"message": "Request failed", "type": "test_error"}}
+                        )
+                    wire = ResponsesWire(
+                        [
+                            {
+                                "type": "response.completed",
+                                "sequence_number": 0,
+                                "response": completion(output=[call]),
+                            }
+                        ]
+                    )
                     return Response(200, headers={"Content-Type": "text/event-stream"}, stream=wire)
 
                 error = CsvAnalysisError("CSV analysis timed out.") if sandbox_fails else None
-                with patch("clear_sky.openai_provider.analyze_csv", new=AsyncMock(return_value='{"West":34}', side_effect=error)):
-                    async with AsyncClient(transport=MockTransport(respond)) as http:
-                        async with AsyncOpenAI(api_key="test-key", http_client=http) as client:
-                            provider = OpenAIProvider(client, (MODEL, "gpt-5.4-nano"))
-                            inputs = replace(request, csv_file=file, require_csv=True)
-                            result = [event async for event in provider.stream(inputs)][-1]
+                with patch(
+                    "clear_sky.openai_provider.analyze_csv",
+                    new=AsyncMock(return_value='{"West":34}', side_effect=error),
+                ):
+                    async with (
+                        AsyncClient(transport=MockTransport(respond)) as http,
+                        AsyncOpenAI(api_key="test-key", http_client=http) as client,
+                    ):
+                        provider = OpenAIProvider(client, (MODEL, "gpt-5.4-nano"))
+                        inputs = replace(request, csv_file=file, require_csv=True)
+                        result = [event async for event in provider.stream(inputs)][-1]
                 assert isinstance(result, GenerationFinished)
                 self.assertIsNone(result.text)
                 self.assertEqual(result.tool_calls, ())
@@ -294,8 +397,12 @@ class OpenAIProviderTests(unittest.IsolatedAsyncioTestCase):
         output = '{"mean": 0.123456789012345678901, "large": 1e400}'
         code = f"print({output!r})"
         call = {
-            "type": "function_call", "id": "fc_csv", "call_id": "call_csv",
-            "name": CSV_TOOL_NAME, "arguments": json.dumps({"code": code}), "status": "completed",
+            "type": "function_call",
+            "id": "fc_csv",
+            "call_id": "call_csv",
+            "name": CSV_TOOL_NAME,
+            "arguments": json.dumps({"code": code}),
+            "status": "completed",
         }
         payloads: list[dict[str, Any]] = []
         analyses: list[CsvAnalysisDetails] = []
@@ -313,19 +420,35 @@ class OpenAIProviderTests(unittest.IsolatedAsyncioTestCase):
             self.assertTrue(any(tool["name"] == CSV_TOOL_NAME for tool in payload["tools"]))
             self.assertEqual(payload["tool_choice"], {"type": "function", "name": CSV_TOOL_NAME})
             return Response(
-                200, headers={"Content-Type": "text/event-stream"},
-                stream=ResponsesWire([{
-                    "type": "response.completed", "sequence_number": 0, "response": completion(output=[call]),
-                }]),
+                200,
+                headers={"Content-Type": "text/event-stream"},
+                stream=ResponsesWire(
+                    [
+                        {
+                            "type": "response.completed",
+                            "sequence_number": 0,
+                            "response": completion(output=[call]),
+                        }
+                    ]
+                ),
             )
 
-        with patch("clear_sky.openai_provider.analyze_csv", new=AsyncMock(return_value=output)) as analyze:
-            async with AsyncClient(transport=MockTransport(respond)) as http:
-                async with AsyncOpenAI(api_key="test-key", http_client=http) as client:
-                    provider = OpenAIProvider(client, (MODEL, "gpt-5.4-nano"))
-                    events = [event async for event in provider.stream(
-                        replace(request, csv_file=csv_file, require_csv=True, record_step=record_step)
-                    )]
+        with patch(
+            "clear_sky.openai_provider.analyze_csv", new=AsyncMock(return_value=output)
+        ) as analyze:
+            async with (
+                AsyncClient(transport=MockTransport(respond)) as http,
+                AsyncOpenAI(api_key="test-key", http_client=http) as client,
+            ):
+                provider = OpenAIProvider(client, (MODEL, "gpt-5.4-nano"))
+                events = [
+                    event
+                    async for event in provider.stream(
+                        replace(
+                            request, csv_file=csv_file, require_csv=True, record_step=record_step
+                        )
+                    )
+                ]
             analyze.assert_awaited_once_with(csv_file, CsvProgram(code=code))
         self.assertEqual(len(payloads), 1)
         self.assertEqual(events[0], GenerationToolStarted("analyze_csv"))
@@ -339,10 +462,16 @@ class OpenAIProviderTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(result.cost.usd, Decimal("0.00015825"))
 
     async def test_csv_analysis_requires_reported_tool_call(self) -> None:
-        wire = ResponsesWire([{"type": "response.completed", "sequence_number": 0, "response": completion()}])
-        transport = MockTransport(lambda _: Response(
-            200, headers={"Content-Type": "text/event-stream"}, stream=wire,
-        ))
+        wire = ResponsesWire(
+            [{"type": "response.completed", "sequence_number": 0, "response": completion()}]
+        )
+        transport = MockTransport(
+            lambda _: Response(
+                200,
+                headers={"Content-Type": "text/event-stream"},
+                stream=wire,
+            )
+        )
         csv_file = CsvAttachment(filename="sales.csv", content="amount\n34\n")
         recorded: list[RunStep] = []
 
@@ -350,28 +479,43 @@ class OpenAIProviderTests(unittest.IsolatedAsyncioTestCase):
             recorded.append(step)
             self.assertIsNone(analysis)
 
-        async with AsyncClient(transport=transport) as http:
-            async with AsyncOpenAI(api_key="test-key", http_client=http) as client:
-                provider = OpenAIProvider(client, (MODEL, "gpt-5.4-nano"))
-                events = [event async for event in provider.stream(
+        async with (
+            AsyncClient(transport=transport) as http,
+            AsyncOpenAI(api_key="test-key", http_client=http) as client,
+        ):
+            provider = OpenAIProvider(client, (MODEL, "gpt-5.4-nano"))
+            events = [
+                event
+                async for event in provider.stream(
                     replace(request, csv_file=csv_file, require_csv=True, record_step=record_step)
-                )]
+                )
+            ]
 
         self.assertEqual(len(events), 1)
         result = events[0]
         assert isinstance(result, GenerationFinished)
         self.assertIsNone(result.text)
         self.assertEqual(result.csv_error, "The model did not finish a valid CSV tool request.")
-        self.assertEqual([(step.kind, step.status) for step in recorded], [
-            ("model_request", "running"), ("model_request", "failed"),
-        ])
+        self.assertEqual(
+            [(step.kind, step.status) for step in recorded],
+            [
+                ("model_request", "running"),
+                ("model_request", "failed"),
+            ],
+        )
 
     async def test_luna_uses_and_records_low_reasoning_for_count_and_generation(self) -> None:
         luna = "gpt-6-luna"
         seen: list[str] = []
-        wire = ResponsesWire([{
-            "type": "response.completed", "sequence_number": 0, "response": completion(model=luna),
-        }])
+        wire = ResponsesWire(
+            [
+                {
+                    "type": "response.completed",
+                    "sequence_number": 0,
+                    "response": completion(model=luna),
+                }
+            ]
+        )
 
         async def respond(http_request: Request) -> Response:
             self.assertEqual(json.loads(http_request.content)["reasoning"], {"effort": "low"})
@@ -380,14 +524,16 @@ class OpenAIProviderTests(unittest.IsolatedAsyncioTestCase):
                 return Response(200, json={"object": "response.input_tokens", "input_tokens": 100})
             return Response(200, stream=wire, headers={"Content-Type": "text/event-stream"})
 
-        async with AsyncClient(transport=MockTransport(respond)) as http:
-            async with AsyncOpenAI(api_key="test-key", http_client=http) as client:
-                provider = OpenAIProvider(client, (MODEL, luna))
-                luna_request = replace(request, model=luna)
-                self.assertEqual(await provider.count_input_tokens(luna_request), 100)
-                result = [event async for event in provider.stream(luna_request)][-1]
-                self.assertEqual(provider.settings_for(luna)["reasoning_effort"], "low")
-                self.assertNotIn("reasoning_effort", provider.settings_for(MODEL))
+        async with (
+            AsyncClient(transport=MockTransport(respond)) as http,
+            AsyncOpenAI(api_key="test-key", http_client=http) as client,
+        ):
+            provider = OpenAIProvider(client, (MODEL, luna))
+            luna_request = replace(request, model=luna)
+            self.assertEqual(await provider.count_input_tokens(luna_request), 100)
+            result = [event async for event in provider.stream(luna_request)][-1]
+            self.assertEqual(provider.settings_for(luna)["reasoning_effort"], "low")
+            self.assertNotIn("reasoning_effort", provider.settings_for(MODEL))
 
         self.assertEqual(seen, ["/v1/responses/input_tokens", "/v1/responses"])
         assert isinstance(result, GenerationFinished)
@@ -397,18 +543,24 @@ class OpenAIProviderTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_sends_settings_and_normalizes_the_completed_stream(self) -> None:
         hosts = ("cdn.jsdelivr.net", "library-assets.example.test")
-        wire = ResponsesWire([
-            {"type": "response.created", "sequence_number": 0, "response": completion(status="in_progress")},
-            {
-                "type": "response.output_text.delta",
-                "sequence_number": 1,
-                "item_id": "msg_example",
-                "output_index": 0,
-                "content_index": 0,
-                "delta": "Partial reply",
-            },
-            {"type": "response.completed", "sequence_number": 2, "response": completion()},
-        ])
+        wire = ResponsesWire(
+            [
+                {
+                    "type": "response.created",
+                    "sequence_number": 0,
+                    "response": completion(status="in_progress"),
+                },
+                {
+                    "type": "response.output_text.delta",
+                    "sequence_number": 1,
+                    "item_id": "msg_example",
+                    "output_index": 0,
+                    "content_index": 0,
+                    "delta": "Partial reply",
+                },
+                {"type": "response.completed", "sequence_number": 2, "response": completion()},
+            ]
+        )
 
         async def respond(http_request: Request) -> Response:
             self.assertEqual(http_request.url.path, "/v1/responses")
@@ -419,31 +571,44 @@ class OpenAIProviderTests(unittest.IsolatedAsyncioTestCase):
             self.assertIn("https://library-assets.example.test", description)
             self.assertIn("embed all data", description)
             self.assertIn("small sample dataset", description)
-            self.assertEqual(body, {
-                "model": MODEL,
-                "instructions": request.system_prompt,
-                "input": [message.model_dump() for message in request.messages],
-                "max_output_tokens": MAX_OUTPUT_TOKENS,
-                "store": False,
-                "service_tier": "default",
-                "tools": [html_tool(hosts)],
-                "parallel_tool_calls": False,
-                "stream": True,
-            })
+            self.assertEqual(
+                body,
+                {
+                    "model": MODEL,
+                    "instructions": request.system_prompt,
+                    "input": [message.model_dump() for message in request.messages],
+                    "max_output_tokens": MAX_OUTPUT_TOKENS,
+                    "store": False,
+                    "service_tier": "default",
+                    "tools": [html_tool(hosts)],
+                    "parallel_tool_calls": False,
+                    "stream": True,
+                },
+            )
             return Response(200, stream=wire, headers={"Content-Type": "text/event-stream"})
 
-        async with AsyncClient(transport=MockTransport(respond)) as http:
-            async with AsyncOpenAI(api_key="test-key", http_client=http) as client:
-                provider = OpenAIProvider(client, (MODEL, "gpt-5.4-nano"), library_hosts=hosts)
-                events = [event async for event in provider.stream(request)]
+        async with (
+            AsyncClient(transport=MockTransport(respond)) as http,
+            AsyncOpenAI(api_key="test-key", http_client=http) as client,
+        ):
+            provider = OpenAIProvider(client, (MODEL, "gpt-5.4-nano"), library_hosts=hosts)
+            events = [event async for event in provider.stream(request)]
 
-        self.assertEqual(events[:2], [GenerationStarted(SNAPSHOT), GenerationDelta("Partial reply")])
+        self.assertEqual(
+            events[:2], [GenerationStarted(SNAPSHOT), GenerationDelta("Partial reply")]
+        )
         result = events[-1]
         assert isinstance(result, GenerationFinished)
         self.assertEqual(result.text, "Final reply")
-        self.assertEqual(result.usage, TokenUsage(
-            input_tokens=100, output_tokens=20, total_tokens=120, cached_input_tokens=10,
-        ))
+        self.assertEqual(
+            result.usage,
+            TokenUsage(
+                input_tokens=100,
+                output_tokens=20,
+                total_tokens=120,
+                cached_input_tokens=10,
+            ),
+        )
         assert result.cost is not None
         self.assertEqual(result.cost.usd, Decimal("0.00015825"))
         self.assertEqual(result.cost.kind, "estimated")
@@ -461,21 +626,31 @@ class OpenAIProviderTests(unittest.IsolatedAsyncioTestCase):
             "arguments": arguments,
             "status": "completed",
         }
-        wire = ResponsesWire([
-            {
-                "type": "response.output_item.added", "sequence_number": 0, "output_index": 0,
-                "item": {**tool_call, "arguments": "", "status": "in_progress"},
-            },
-            {"type": "response.completed", "sequence_number": 1, "response": completion(output=[tool_call])},
-        ])
+        wire = ResponsesWire(
+            [
+                {
+                    "type": "response.output_item.added",
+                    "sequence_number": 0,
+                    "output_index": 0,
+                    "item": {**tool_call, "arguments": "", "status": "in_progress"},
+                },
+                {
+                    "type": "response.completed",
+                    "sequence_number": 1,
+                    "response": completion(output=[tool_call]),
+                },
+            ]
+        )
 
         async def respond(_: Request) -> Response:
             return Response(200, stream=wire, headers={"Content-Type": "text/event-stream"})
 
-        async with AsyncClient(transport=MockTransport(respond)) as http:
-            async with AsyncOpenAI(api_key="test-key", http_client=http) as client:
-                provider = OpenAIProvider(client, (MODEL, "gpt-5.4-nano"))
-                events = [event async for event in provider.stream(request)]
+        async with (
+            AsyncClient(transport=MockTransport(respond)) as http,
+            AsyncOpenAI(api_key="test-key", http_client=http) as client,
+        ):
+            provider = OpenAIProvider(client, (MODEL, "gpt-5.4-nano"))
+            events = [event async for event in provider.stream(request)]
 
         self.assertEqual(len(events), 2)
         self.assertEqual(events[0], GenerationToolStarted("create"))
@@ -497,23 +672,33 @@ class OpenAIProviderTests(unittest.IsolatedAsyncioTestCase):
             revision=RevisionSource(dashboard, html),
             revision_requested=True,
         )
-        arguments = json.dumps({
-            "artifact_id": str(dashboard.artifact_id),
-            "title": dashboard.title,
-            "html": "<p>Dashboard with date filter</p>",
-        })
-        wire = ResponsesWire([{
-            "type": "response.completed",
-            "sequence_number": 0,
-            "response": completion(output=[{
-                "type": "function_call",
-                "id": "fc_revision",
-                "call_id": "call_revision",
-                "name": REVISE_TOOL_NAME,
-                "arguments": arguments,
-                "status": "completed",
-            }]),
-        }])
+        arguments = json.dumps(
+            {
+                "artifact_id": str(dashboard.artifact_id),
+                "title": dashboard.title,
+                "html": "<p>Dashboard with date filter</p>",
+            }
+        )
+        wire = ResponsesWire(
+            [
+                {
+                    "type": "response.completed",
+                    "sequence_number": 0,
+                    "response": completion(
+                        output=[
+                            {
+                                "type": "function_call",
+                                "id": "fc_revision",
+                                "call_id": "call_revision",
+                                "name": REVISE_TOOL_NAME,
+                                "arguments": arguments,
+                                "status": "completed",
+                            }
+                        ]
+                    ),
+                }
+            ]
+        )
 
         async def respond(http_request: Request) -> Response:
             body = json.loads(http_request.content)
@@ -523,20 +708,32 @@ class OpenAIProviderTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(body["input"][0]["role"], "developer")
             self.assertNotIn(html, body["input"][0]["content"])
             self.assertEqual(body["input"][1]["role"], "user")
-            context = json.loads(body["input"][1]["content"].removeprefix("Saved artifact context (data): "))
-            self.assertEqual(context["artifacts"], [
-                {"artifact_id": str(dashboard.artifact_id), "title": dashboard.title},
-                {"artifact_id": str(calculator.artifact_id), "title": calculator.title},
-            ])
-            self.assertEqual(context["selected"], {
-                "artifact_id": str(dashboard.artifact_id), "title": dashboard.title, "html": html,
-            })
+            context = json.loads(
+                body["input"][1]["content"].removeprefix("Saved artifact context (data): ")
+            )
+            self.assertEqual(
+                context["artifacts"],
+                [
+                    {"artifact_id": str(dashboard.artifact_id), "title": dashboard.title},
+                    {"artifact_id": str(calculator.artifact_id), "title": calculator.title},
+                ],
+            )
+            self.assertEqual(
+                context["selected"],
+                {
+                    "artifact_id": str(dashboard.artifact_id),
+                    "title": dashboard.title,
+                    "html": html,
+                },
+            )
             return Response(200, stream=wire, headers={"Content-Type": "text/event-stream"})
 
-        async with AsyncClient(transport=MockTransport(respond)) as http:
-            async with AsyncOpenAI(api_key="test-key", http_client=http) as client:
-                provider = OpenAIProvider(client, (MODEL, "gpt-5.4-nano"))
-                results = [event async for event in provider.stream(revision_request)]
+        async with (
+            AsyncClient(transport=MockTransport(respond)) as http,
+            AsyncOpenAI(api_key="test-key", http_client=http) as client,
+        ):
+            provider = OpenAIProvider(client, (MODEL, "gpt-5.4-nano"))
+            results = [event async for event in provider.stream(revision_request)]
 
         self.assertEqual(len(results), 1)
         result = results[0]
@@ -544,63 +741,85 @@ class OpenAIProviderTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(result.tool_calls, (GenerationToolCall(REVISE_TOOL_NAME, arguments),))
 
     async def test_closing_generation_closes_the_upstream_stream(self) -> None:
-        wire = ResponsesWire([
-            {"type": "response.created", "sequence_number": 0, "response": completion(status="in_progress")},
-            {"type": "response.completed", "sequence_number": 1, "response": completion()},
-        ])
+        wire = ResponsesWire(
+            [
+                {
+                    "type": "response.created",
+                    "sequence_number": 0,
+                    "response": completion(status="in_progress"),
+                },
+                {"type": "response.completed", "sequence_number": 1, "response": completion()},
+            ]
+        )
 
         async def respond(_: Request) -> Response:
             return Response(200, stream=wire, headers={"Content-Type": "text/event-stream"})
 
-        async with AsyncClient(transport=MockTransport(respond)) as http:
-            async with AsyncOpenAI(api_key="test-key", http_client=http) as client:
-                provider = OpenAIProvider(client, (MODEL, "gpt-5.4-nano"))
-                stream = provider.stream(request)
-                self.assertEqual(await anext(stream), GenerationStarted(SNAPSHOT))
-                await stream.aclose()
-                self.assertTrue(wire.closed)
+        async with (
+            AsyncClient(transport=MockTransport(respond)) as http,
+            AsyncOpenAI(api_key="test-key", http_client=http) as client,
+        ):
+            provider = OpenAIProvider(client, (MODEL, "gpt-5.4-nano"))
+            stream = provider.stream(request)
+            self.assertEqual(await anext(stream), GenerationStarted(SNAPSHOT))
+            await stream.aclose()
+            self.assertTrue(wire.closed)
 
     async def test_cancelling_an_active_read_finishes_the_upstream_close(self) -> None:
-        wire = StalledResponsesWire([
-            {"type": "response.created", "sequence_number": 0, "response": completion(status="in_progress")},
-        ])
+        wire = StalledResponsesWire(
+            [
+                {
+                    "type": "response.created",
+                    "sequence_number": 0,
+                    "response": completion(status="in_progress"),
+                },
+            ]
+        )
 
         async def respond(_: Request) -> Response:
             return Response(200, stream=wire, headers={"Content-Type": "text/event-stream"})
 
-        async with AsyncClient(transport=MockTransport(respond)) as http:
-            async with AsyncOpenAI(api_key="test-key", http_client=http) as client:
-                provider = OpenAIProvider(client, (MODEL, "gpt-5.4-nano"))
-                stream = provider.stream(request)
-                self.assertEqual(await anext(stream), GenerationStarted(SNAPSHOT))
-                scope = CancelScope()
+        async with (
+            AsyncClient(transport=MockTransport(respond)) as http,
+            AsyncOpenAI(api_key="test-key", http_client=http) as client,
+        ):
+            provider = OpenAIProvider(client, (MODEL, "gpt-5.4-nano"))
+            stream = provider.stream(request)
+            self.assertEqual(await anext(stream), GenerationStarted(SNAPSHOT))
+            scope = CancelScope()
 
-                async def receive() -> None:
-                    with scope:
-                        await anext(stream)
+            async def receive() -> None:
+                with scope:
+                    await anext(stream)
 
-                async with create_task_group() as group:
-                    group.start_soon(receive)
-                    await asyncio.wait_for(wire.waiting.wait(), timeout=2)
-                    scope.cancel()
+            async with create_task_group() as group:
+                group.start_soon(receive)
+                await asyncio.wait_for(wire.waiting.wait(), timeout=2)
+                scope.cancel()
 
-                await stream.aclose()
-                self.assertTrue(wire.closed)
+            await stream.aclose()
+            self.assertTrue(wire.closed)
 
     async def test_incomplete_response_keeps_usage_without_a_final_reply(self) -> None:
-        wire = ResponsesWire([{
-            "type": "response.incomplete",
-            "sequence_number": 0,
-            "response": completion(status="incomplete"),
-        }])
+        wire = ResponsesWire(
+            [
+                {
+                    "type": "response.incomplete",
+                    "sequence_number": 0,
+                    "response": completion(status="incomplete"),
+                }
+            ]
+        )
 
         async def respond(_: Request) -> Response:
             return Response(200, stream=wire, headers={"Content-Type": "text/event-stream"})
 
-        async with AsyncClient(transport=MockTransport(respond)) as http:
-            async with AsyncOpenAI(api_key="test-key", http_client=http) as client:
-                provider = OpenAIProvider(client, (MODEL, "gpt-5.4-nano"))
-                events = [event async for event in provider.stream(request)]
+        async with (
+            AsyncClient(transport=MockTransport(respond)) as http,
+            AsyncOpenAI(api_key="test-key", http_client=http) as client,
+        ):
+            provider = OpenAIProvider(client, (MODEL, "gpt-5.4-nano"))
+            events = [event async for event in provider.stream(request)]
 
         self.assertEqual(len(events), 1)
         result = events[0]
@@ -609,7 +828,9 @@ class OpenAIProviderTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(result.resolved_model, SNAPSHOT)
         self.assertIsNotNone(result.usage)
 
-    async def test_incomplete_html_tool_call_is_a_failure_without_executable_arguments(self) -> None:
+    async def test_incomplete_html_tool_call_is_a_failure_without_executable_arguments(
+        self,
+    ) -> None:
         tool_call = {
             "type": "function_call",
             "id": "fc_incomplete",
@@ -618,21 +839,29 @@ class OpenAIProviderTests(unittest.IsolatedAsyncioTestCase):
             "arguments": '{"title":',
             "status": "incomplete",
         }
-        wire = ResponsesWire([{
-            "type": "response.incomplete",
-            "sequence_number": 0,
-            "response": completion(
-                status="incomplete", output=[tool_call], incomplete_details={"reason": "max_output_tokens"},
-            ),
-        }])
+        wire = ResponsesWire(
+            [
+                {
+                    "type": "response.incomplete",
+                    "sequence_number": 0,
+                    "response": completion(
+                        status="incomplete",
+                        output=[tool_call],
+                        incomplete_details={"reason": "max_output_tokens"},
+                    ),
+                }
+            ]
+        )
 
         async def respond(_: Request) -> Response:
             return Response(200, stream=wire, headers={"Content-Type": "text/event-stream"})
 
-        async with AsyncClient(transport=MockTransport(respond)) as http:
-            async with AsyncOpenAI(api_key="test-key", http_client=http) as client:
-                provider = OpenAIProvider(client, (MODEL, "gpt-5.4-nano"))
-                events = [event async for event in provider.stream(request)]
+        async with (
+            AsyncClient(transport=MockTransport(respond)) as http,
+            AsyncOpenAI(api_key="test-key", http_client=http) as client,
+        ):
+            provider = OpenAIProvider(client, (MODEL, "gpt-5.4-nano"))
+            events = [event async for event in provider.stream(request)]
 
         self.assertEqual(len(events), 1)
         result = events[0]
@@ -643,15 +872,22 @@ class OpenAIProviderTests(unittest.IsolatedAsyncioTestCase):
         self.assertIsNone(result.text)
 
     def test_unknown_rates_and_incomplete_usage_produce_no_cost(self) -> None:
-        usage = TokenUsage(input_tokens=100, output_tokens=20, total_tokens=120, cached_input_tokens=0)
+        usage = TokenUsage(
+            input_tokens=100, output_tokens=20, total_tokens=120, cached_input_tokens=0
+        )
         self.assertIsNone(estimate_openai_cost("another-model", usage, "default", 0))
         self.assertIsNone(estimate_openai_cost(MODEL, usage, "priority", 0))
         self.assertIsNone(estimate_openai_cost(MODEL, usage, "default", 2))
-        self.assertIsNone(estimate_openai_cost(MODEL, usage.model_copy(update={"cached_input_tokens": None}),
-                                               "default", 0))
+        self.assertIsNone(
+            estimate_openai_cost(
+                MODEL, usage.model_copy(update={"cached_input_tokens": None}), "default", 0
+            )
+        )
 
     def test_prices_short_requests_for_all_configured_gpt6_models(self) -> None:
-        usage = TokenUsage(input_tokens=216, output_tokens=22, total_tokens=238, cached_input_tokens=0)
+        usage = TokenUsage(
+            input_tokens=216, output_tokens=22, total_tokens=238, cached_input_tokens=0
+        )
         for model, amount in (
             ("gpt-6-luna", "0.0000326"),
             ("gpt-6.1-terra", "0.000326"),
@@ -664,17 +900,28 @@ class OpenAIProviderTests(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual(cost.usd, Decimal(amount))
 
     def test_charges_cache_reads_and_writes_once(self) -> None:
-        usage = TokenUsage(input_tokens=12_000, output_tokens=22, total_tokens=12_022, cached_input_tokens=4_000)
+        usage = TokenUsage(
+            input_tokens=12_000, output_tokens=22, total_tokens=12_022, cached_input_tokens=4_000
+        )
         cost = estimate_openai_cost(
-            "gpt-6-luna", usage, "default", 7_000, write_30m_tokens=3_000, write_12h_tokens=4_000,
+            "gpt-6-luna",
+            usage,
+            "default",
+            7_000,
+            write_30m_tokens=3_000,
+            write_12h_tokens=4_000,
         )
         assert cost is not None
         self.assertEqual(cost.usd, Decimal("0.001526"))
         self.assertIsNone(estimate_openai_cost("gpt-6-luna", usage, "default", 7_000))
 
     def test_uses_long_context_rates_for_estimates_and_spend_ceiling(self) -> None:
-        usage = TokenUsage(input_tokens=272_001, output_tokens=22, total_tokens=272_023, cached_input_tokens=0)
+        usage = TokenUsage(
+            input_tokens=272_001, output_tokens=22, total_tokens=272_023, cached_input_tokens=0
+        )
         cost = estimate_openai_cost("gpt-6-luna", usage, "default", 0)
         assert cost is not None
         self.assertEqual(cost.usd, Decimal("0.0544167"))
-        self.assertEqual(standard_cost_ceiling("gpt-6-luna", usage.input_tokens, 22), Decimal("0.136017"))
+        self.assertEqual(
+            standard_cost_ceiling("gpt-6-luna", usage.input_tokens, 22), Decimal("0.136017")
+        )

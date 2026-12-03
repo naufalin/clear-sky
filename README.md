@@ -184,13 +184,17 @@ Add `--provider openai --max-spend-usd 0.15` to compare live configurations. The
 
 The release record lists the clean setup checks and live eval results. [Release verification](docs/release-verification.md)
 
-From the repo root, run the Python type check and tests.
+From the repo root, run the Python lint, format, and type checks. Then run the tests.
 
 ```sh
 cd apps/api
+uv run --locked ruff check .
+uv run --locked ruff format --check .
 uv run --locked mypy clear_sky migrations tests
 uv run --locked python -m unittest discover -s tests
 ```
+
+Use `uv run --locked ruff check --fix .` to apply lint fixes. Then use `uv run --locked ruff format .` to format Python files.
 
 To include database-backed eval tests, set `TEST_EVAL_DATABASE_URL` to the migrated eval database before you run the Python tests. GitHub Actions runs these tests and the deterministic CLI without an OpenAI API key.
 

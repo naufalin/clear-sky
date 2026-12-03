@@ -19,8 +19,13 @@ from clear_sky.evals.dataset import Dataset, DatasetInfo, ExactTextCase, UserTur
 from clear_sky.evals.report import CodeRevision, make_report, summary_markdown
 from clear_sky.evals.runner import EvalConfiguration, SpendBudget, run_case, run_dataset
 from clear_sky.generation import (
-    DeterministicProvider, GenerationDelta, GenerationEvent, GenerationFinished, GenerationRequest,
-    GenerationToolCall, GenerationToolStarted,
+    DeterministicProvider,
+    GenerationDelta,
+    GenerationEvent,
+    GenerationFinished,
+    GenerationRequest,
+    GenerationToolCall,
+    GenerationToolStarted,
 )
 from clear_sky.openai_provider import MAX_OUTPUT_TOKENS, OpenAIProvider
 from clear_sky.pricing import standard_cost_ceiling
@@ -32,10 +37,15 @@ DATABASE_URL = os.environ.get("TEST_EVAL_DATABASE_URL")
 
 def cases(*prompts: str) -> Dataset:
     return Dataset(
-        DatasetInfo(version="fixture", filename="fixture.jsonl", sha256="test", case_count=len(prompts)),
+        DatasetInfo(
+            version="fixture", filename="fixture.jsonl", sha256="test", case_count=len(prompts)
+        ),
         tuple(
             ExactTextCase(
-                id=prompt, scorer="exact_text", expected="Final reply", tags=("fixture",),
+                id=prompt,
+                scorer="exact_text",
+                expected="Final reply",
+                tags=("fixture",),
                 messages=(UserTurn(role="user", content=prompt),),
             )
             for prompt in prompts
@@ -98,8 +108,14 @@ class EvalRunnerTests(unittest.IsolatedAsyncioTestCase):
         pair = configurations(*provider.models)
         attempts = await run_dataset(agent, dataset, pair, repetitions=1, concurrency=2)
         report = make_report(
-            dataset, CodeRevision(revision=None, dirty=None), provider.name, pair, attempts,
-            repetitions=1, concurrency=2, budget=None,
+            dataset,
+            CodeRevision(revision=None, dirty=None),
+            provider.name,
+            pair,
+            attempts,
+            repetitions=1,
+            concurrency=2,
+            budget=None,
         )
         self.assertEqual(provider.peak, 2)
         self.assertEqual(provider.active, 0)
@@ -113,14 +129,22 @@ class EvalRunnerTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(len({attempt.conversation_id for attempt in attempts}), 8)
 
     async def test_reports_artifact_checks_that_a_provider_error_prevented(self) -> None:
-        dataset = load_dataset(Path(__file__).resolve().parents[3] / "evals" / "artifact-revision-v1.jsonl")
+        dataset = load_dataset(
+            Path(__file__).resolve().parents[3] / "evals" / "artifact-revision-v1.jsonl"
+        )
         provider = ClarificationErrorProvider()
         agent = Conversations(async_sessionmaker(self.engine, expire_on_commit=False), provider)
         pair = configurations(*provider.models)
         attempts = await run_dataset(agent, dataset, pair, repetitions=1, concurrency=2)
         report = make_report(
-            dataset, CodeRevision(revision=None, dirty=None), provider.name, pair, attempts,
-            repetitions=1, concurrency=2, budget=None,
+            dataset,
+            CodeRevision(revision=None, dirty=None),
+            provider.name,
+            pair,
+            attempts,
+            repetitions=1,
+            concurrency=2,
+            budget=None,
         )
         summary = summary_markdown(report)
         self.assertIn("| Created dashboard | Pass | Pass |", summary)
@@ -142,20 +166,30 @@ class EvalRunnerTests(unittest.IsolatedAsyncioTestCase):
             generated.append(payload)
             return Response(
                 200,
-                stream=ResponsesWire([{
-                    "type": "response.completed", "sequence_number": 0, "response": completion(),
-                }]),
+                stream=ResponsesWire(
+                    [
+                        {
+                            "type": "response.completed",
+                            "sequence_number": 0,
+                            "response": completion(),
+                        }
+                    ]
+                ),
                 headers={"Content-Type": "text/event-stream"},
             )
 
-        async with AsyncClient(transport=MockTransport(respond)) as http:
-            async with AsyncOpenAI(api_key="test-key", http_client=http, max_retries=0) as client:
-                provider = OpenAIProvider(client, (MODEL, "gpt-5.4-nano"))
-                agent = Conversations(async_sessionmaker(self.engine, expire_on_commit=False), provider)
-                budget = SpendBudget(provider, Decimal("0.018507"))
-                dataset = cases("quoted request")
-                pair = configurations(MODEL, MODEL)
-                attempts = await run_dataset(agent, dataset, pair, repetitions=1, concurrency=2, budget=budget)
+        async with (
+            AsyncClient(transport=MockTransport(respond)) as http,
+            AsyncOpenAI(api_key="test-key", http_client=http, max_retries=0) as client,
+        ):
+            provider = OpenAIProvider(client, (MODEL, "gpt-5.4-nano"))
+            agent = Conversations(async_sessionmaker(self.engine, expire_on_commit=False), provider)
+            budget = SpendBudget(provider, Decimal("0.018507"))
+            dataset = cases("quoted request")
+            pair = configurations(MODEL, MODEL)
+            attempts = await run_dataset(
+                agent, dataset, pair, repetitions=1, concurrency=2, budget=budget
+            )
 
         self.assertEqual(len(counted), 2)
         self.assertEqual(len(generated), 1)
@@ -165,13 +199,21 @@ class EvalRunnerTests(unittest.IsolatedAsyncioTestCase):
         quoted = next(item for item in counted if item["instructions"] == actual["instructions"])
         self.assertEqual(quoted, {key: actual[key] for key in quoted})
         self.assertEqual(budget.reserved, budget.cap)
-        self.assertCountEqual([attempt.outcome for attempt in attempts], ["passed", "budget_skipped"])
+        self.assertCountEqual(
+            [attempt.outcome for attempt in attempts], ["passed", "budget_skipped"]
+        )
         skipped = next(attempt for attempt in attempts if attempt.outcome == "budget_skipped")
         self.assertEqual(skipped.runs, [])
         self.assertIsNone(skipped.conversation_id)
         report = make_report(
-            dataset, CodeRevision(revision=None, dirty=None), provider.name, pair, attempts,
-            repetitions=1, concurrency=2, budget=budget,
+            dataset,
+            CodeRevision(revision=None, dirty=None),
+            provider.name,
+            pair,
+            attempts,
+            repetitions=1,
+            concurrency=2,
+            budget=budget,
         )
         self.assertEqual(report.comparison.paired_attempts, 0)
         self.assertIsNone(report.comparison.quality_delta_pp)
@@ -184,15 +226,21 @@ class EvalRunnerTests(unittest.IsolatedAsyncioTestCase):
             paths.append(request.url.path)
             return Response(500, json={"error": {"message": "Test error"}})
 
-        async with AsyncClient(transport=MockTransport(respond)) as http:
-            async with AsyncOpenAI(api_key="test-key", http_client=http, max_retries=0) as client:
-                provider = OpenAIProvider(client, (MODEL, "gpt-5.4-nano"))
-                agent = Conversations(async_sessionmaker(self.engine, expire_on_commit=False), provider)
-                budget = SpendBudget(provider, Decimal("0.25"))
-                attempts = await run_dataset(
-                    agent, cases("unavailable count"), configurations(MODEL, MODEL),
-                    repetitions=1, concurrency=2, budget=budget,
-                )
+        async with (
+            AsyncClient(transport=MockTransport(respond)) as http,
+            AsyncOpenAI(api_key="test-key", http_client=http, max_retries=0) as client,
+        ):
+            provider = OpenAIProvider(client, (MODEL, "gpt-5.4-nano"))
+            agent = Conversations(async_sessionmaker(self.engine, expire_on_commit=False), provider)
+            budget = SpendBudget(provider, Decimal("0.25"))
+            attempts = await run_dataset(
+                agent,
+                cases("unavailable count"),
+                configurations(MODEL, MODEL),
+                repetitions=1,
+                concurrency=2,
+                budget=budget,
+            )
 
         self.assertEqual(paths, ["/v1/responses/input_tokens"] * 2)
         self.assertEqual(budget.reserved, Decimal(0))
@@ -212,39 +260,78 @@ class EvalRunnerTests(unittest.IsolatedAsyncioTestCase):
             with self.subTest(allow_continuation=allow_continuation):
                 requests: list[tuple[str, dict[str, Any]]] = []
 
-                def respond(request: Request) -> Response:
+                def respond(
+                    request: Request, request_log: list[tuple[str, dict[str, Any]]] = requests
+                ) -> Response:
                     payload = json.loads(request.content)
                     action = payload["tool_choice"]["name"]
                     if request.url.path.endswith("/input_tokens"):
-                        requests.append(("count", payload))
+                        request_log.append(("count", payload))
                         count = 100 if action == CSV_TOOL_NAME else 1000
-                        return Response(200, json={"object": "response.input_tokens", "input_tokens": count})
-                    requests.append(("generate", payload))
-                    args = {"code": 'print(\'{"row_count":3}\')', "result_use": "artifact"} if action == CSV_TOOL_NAME else {
-                        "title": "CSV count",
-                        "html": f"<html><body>{CSV_RESULT_MARKER}<script>document.getElementById('csv-result')</script></body></html>",
-                    }
-                    output = [{
-                        "type": "function_call", "id": "fc_" + action, "call_id": "call_" + action,
-                        "name": action, "arguments": json.dumps(args), "status": "completed",
-                    }]
+                        return Response(
+                            200, json={"object": "response.input_tokens", "input_tokens": count}
+                        )
+                    request_log.append(("generate", payload))
+                    args = (
+                        {"code": "print('{\"row_count\":3}')", "result_use": "artifact"}
+                        if action == CSV_TOOL_NAME
+                        else {
+                            "title": "CSV count",
+                            "html": f"<html><body>{CSV_RESULT_MARKER}<script>document.getElementById('csv-result')</script></body></html>",
+                        }
+                    )
+                    output = [
+                        {
+                            "type": "function_call",
+                            "id": "fc_" + action,
+                            "call_id": "call_" + action,
+                            "name": action,
+                            "arguments": json.dumps(args),
+                            "status": "completed",
+                        }
+                    ]
                     return Response(
-                        200, headers={"Content-Type": "text/event-stream"}, stream=ResponsesWire([{
-                            "type": "response.completed", "sequence_number": 0, "response": completion(output=output),
-                        }]),
+                        200,
+                        headers={"Content-Type": "text/event-stream"},
+                        stream=ResponsesWire(
+                            [
+                                {
+                                    "type": "response.completed",
+                                    "sequence_number": 0,
+                                    "response": completion(output=output),
+                                }
+                            ]
+                        ),
                     )
 
-                cap = first_allowance + second_allowance - (Decimal(0) if allow_continuation else Decimal("0.000001"))
-                with patch("clear_sky.openai_provider.analyze_csv", new=AsyncMock(return_value='{"row_count":3}')):
-                    async with AsyncClient(transport=MockTransport(respond)) as http:
-                        async with AsyncOpenAI(api_key="test-key", http_client=http, max_retries=0) as client:
-                            provider = OpenAIProvider(client, (MODEL, "gpt-5.4-nano"))
-                            agent = Conversations(async_sessionmaker(self.engine, expire_on_commit=False), provider)
-                            budget = SpendBudget(provider, cap)
-                            attempt = await run_case(agent, case, configurations(MODEL, MODEL)[0], 1, budget)
+                cap = (
+                    first_allowance
+                    + second_allowance
+                    - (Decimal(0) if allow_continuation else Decimal("0.000001"))
+                )
+                with patch(
+                    "clear_sky.openai_provider.analyze_csv",
+                    new=AsyncMock(return_value='{"row_count":3}'),
+                ):
+                    async with (
+                        AsyncClient(transport=MockTransport(respond)) as http,
+                        AsyncOpenAI(api_key="test-key", http_client=http, max_retries=0) as client,
+                    ):
+                        provider = OpenAIProvider(client, (MODEL, "gpt-5.4-nano"))
+                        agent = Conversations(
+                            async_sessionmaker(self.engine, expire_on_commit=False), provider
+                        )
+                        budget = SpendBudget(provider, cap)
+                        attempt = await run_case(
+                            agent, case, configurations(MODEL, MODEL)[0], 1, budget
+                        )
 
-                self.assertEqual([kind for kind, _ in requests],
-                                 ["count", "generate", "count", "generate"] if allow_continuation else ["count", "generate", "count"])
+                self.assertEqual(
+                    [kind for kind, _ in requests],
+                    ["count", "generate", "count", "generate"]
+                    if allow_continuation
+                    else ["count", "generate", "count"],
+                )
                 quote = requests[2][1]
                 self.assertEqual(quote["tool_choice"]["name"], HTML_TOOL_NAME)
                 self.assertEqual(json.loads(quote["input"][-1]["output"]), {"row_count": 3})
@@ -264,17 +351,25 @@ class EvalRunnerTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_rejects_expected_data_inside_an_inert_template(self) -> None:
         class InertArtifactProvider(DeterministicProvider):
-            async def stream(self, request: GenerationRequest) -> AsyncGenerator[GenerationEvent, None]:
+            async def stream(
+                self, request: GenerationRequest
+            ) -> AsyncGenerator[GenerationEvent, None]:
                 yield GenerationToolStarted("analyze_csv")
                 yield GenerationToolStarted("create")
                 html = '<template><script type="application/json" id="csv-result">{"row_count":3}</script></template>'
-                call = GenerationToolCall(HTML_TOOL_NAME, json.dumps({"title": "CSV count", "html": html}))
+                call = GenerationToolCall(
+                    HTML_TOOL_NAME, json.dumps({"title": "CSV count", "html": html})
+                )
                 yield GenerationFinished(text=None, tool_calls=(call,))
 
         provider = InertArtifactProvider()
         agent = Conversations(async_sessionmaker(self.engine, expire_on_commit=False), provider)
         attempt = await run_case(
-            agent, load_dataset(CSV_DATASET).cases[0], configurations(*provider.models)[0], 1, None,
+            agent,
+            load_dataset(CSV_DATASET).cases[0],
+            configurations(*provider.models)[0],
+            1,
+            None,
         )
         self.assertEqual(attempt.outcome, "failed_check")
         assert attempt.csv_artifact_result is not None

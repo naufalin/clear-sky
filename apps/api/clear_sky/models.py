@@ -3,7 +3,18 @@ from typing import Literal
 from uuid import UUID, uuid4
 
 from pydantic import JsonValue
-from sqlalchemy import BigInteger, CheckConstraint, DateTime, ForeignKey, Identity, String, Text, UniqueConstraint, func, text
+from sqlalchemy import (
+    BigInteger,
+    CheckConstraint,
+    DateTime,
+    ForeignKey,
+    Identity,
+    String,
+    Text,
+    UniqueConstraint,
+    func,
+    text,
+)
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 
@@ -23,12 +34,16 @@ class Conversation(Base):
     id: Mapped[UUID] = mapped_column(primary_key=True, default=uuid4)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
     title: Mapped[str] = mapped_column(String(MAX_CONVERSATION_TITLE_LENGTH))
-    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), index=True)
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), index=True
+    )
 
 
 class ConversationCsv(Base):
     __tablename__ = "conversation_csv"
-    __table_args__ = (CheckConstraint("size_bytes BETWEEN 1 AND 262144", name="ck_conversation_csv_size"),)
+    __table_args__ = (
+        CheckConstraint("size_bytes BETWEEN 1 AND 262144", name="ck_conversation_csv_size"),
+    )
 
     conversation_id: Mapped[UUID] = mapped_column(ForeignKey("conversations.id"), primary_key=True)
     filename: Mapped[str] = mapped_column(String(180))
@@ -72,8 +87,12 @@ class ModelRun(Base):
     total_latency_ms: Mapped[int | None]
     usage: Mapped[dict[str, int | str | None] | None] = mapped_column(JSONB(none_as_null=True))
     cost: Mapped[dict[str, int | str | None] | None] = mapped_column(JSONB(none_as_null=True))
-    steps: Mapped[list[dict[str, JsonValue]]] = mapped_column(JSONB, server_default=text("'[]'::jsonb"))
-    csv_analysis: Mapped[dict[str, str | None] | None] = mapped_column(JSONB(none_as_null=True), deferred=True)
+    steps: Mapped[list[dict[str, JsonValue]]] = mapped_column(
+        JSONB, server_default=text("'[]'::jsonb")
+    )
+    csv_analysis: Mapped[dict[str, str | None] | None] = mapped_column(
+        JSONB(none_as_null=True), deferred=True
+    )
 
     tool_error: Mapped[str | None] = mapped_column(Text)
 

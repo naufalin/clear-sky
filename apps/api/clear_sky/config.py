@@ -31,6 +31,8 @@ def preview_library_hosts() -> tuple[str, ...]:
             or labels[-1].isdigit()
             or any(DNS_LABEL.fullmatch(label) is None for label in labels)
         ):
-            raise ValueError("Use comma-separated DNS hostnames in CLEAR_SKY_PREVIEW_EXTRA_LIBRARY_HOSTS.")
+            raise ValueError(
+                "Use comma-separated DNS hostnames in CLEAR_SKY_PREVIEW_EXTRA_LIBRARY_HOSTS."
+            )
         hosts.append(host.lower())
     return tuple(dict.fromkeys(hosts))

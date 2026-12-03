@@ -14,9 +14,12 @@ class PreviewLibraryHostsTests(unittest.TestCase):
             self.assertEqual(preview_library_hosts(), DEFAULT_HOSTS)
 
     def test_appends_exact_hosts_and_normalizes_duplicates(self) -> None:
-        with patch.dict(os.environ, {
-            ENVIRONMENT_KEY: " Library-Assets.Example.Test , CDN.JSDELIVR.NET, ,static.example.test ",
-        }):
+        with patch.dict(
+            os.environ,
+            {
+                ENVIRONMENT_KEY: " Library-Assets.Example.Test , CDN.JSDELIVR.NET, ,static.example.test ",
+            },
+        ):
             self.assertEqual(
                 preview_library_hosts(),
                 (*DEFAULT_HOSTS, "library-assets.example.test", "static.example.test"),
@@ -31,6 +34,9 @@ class PreviewLibraryHostsTests(unittest.TestCase):
             "assets.example.test; connect-src https:",
             "assets.example.test\r\nX-Injected: yes",
         ):
-            with self.subTest(value=value), patch.dict(os.environ, {ENVIRONMENT_KEY: value}):
-                with self.assertRaisesRegex(ValueError, ENVIRONMENT_KEY):
-                    preview_library_hosts()
+            with (
+                self.subTest(value=value),
+                patch.dict(os.environ, {ENVIRONMENT_KEY: value}),
+                self.assertRaisesRegex(ValueError, ENVIRONMENT_KEY),
+            ):
+                preview_library_hosts()

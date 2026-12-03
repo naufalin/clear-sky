@@ -16,7 +16,9 @@ depends_on = None
 def upgrade() -> None:
     op.create_table(
         "conversation_csv",
-        sa.Column("conversation_id", sa.Uuid(), sa.ForeignKey("conversations.id"), primary_key=True),
+        sa.Column(
+            "conversation_id", sa.Uuid(), sa.ForeignKey("conversations.id"), primary_key=True
+        ),
         sa.Column("filename", sa.String(180), nullable=False),
         sa.Column("size_bytes", sa.Integer(), nullable=False),
         sa.Column("content", sa.Text(), nullable=False),

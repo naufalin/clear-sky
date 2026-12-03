@@ -63,11 +63,18 @@ class CsvDataParser(HTMLParser):
 
 
 async def check_csv_artifact(
-    agent: Conversations, conversation_id: UUID, reply_id: int | None, result: CsvArtifactResult,
+    agent: Conversations,
+    conversation_id: UUID,
+    reply_id: int | None,
+    result: CsvArtifactResult,
 ) -> None:
     result.checks.ran_analysis_before_creation = result.tool_actions == ["analyze_csv", "create"]
     conversation = await agent.read(conversation_id)
-    artifacts = [(message.id, artifact) for message in conversation.messages for artifact in message.artifacts]
+    artifacts = [
+        (message.id, artifact)
+        for message in conversation.messages
+        for artifact in message.artifacts
+    ]
     if len(artifacts) == 1 and artifacts[0][0] == reply_id and artifacts[0][1].version == 1:
         result.artifact = artifacts[0][1]
     result.checks.saved_one_artifact_on_the_reply = result.artifact is not None
@@ -85,6 +92,8 @@ async def check_csv_artifact(
         return
     try:
         result.actual = json.loads(parser.payload, parse_constant=reject_non_json_number)
-        result.checks.computed_data_matches = Draft202012Validator({"const": result.expected}).is_valid(result.actual)
+        result.checks.computed_data_matches = Draft202012Validator(
+            {"const": result.expected}
+        ).is_valid(result.actual)
     except (ValueError, RecursionError):
         pass

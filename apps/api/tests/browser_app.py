@@ -19,7 +19,6 @@ from clear_sky.generation import (
 from clear_sky.main import create_app
 from clear_sky.pricing import STANDARD_RATES_DATE, STANDARD_RATES_SOURCE
 
-
 ISOLATION_ARTIFACT = HtmlArtifactInput(
     title="Isolation check",
     html="""<!doctype html>
@@ -82,10 +81,20 @@ LIBRARY_ARTIFACT = HtmlArtifactInput(
 
 class BrowserProvider(DeterministicProvider):
     models = (
-        *DeterministicProvider.models, "test-failure", "test-interruption",
-        "test-stall", "test-closure", "test-priced", "test-artifact-failure", "test-isolation",
-        "test-libraries", "test-revision-failure", "test-foreign-revision", "test-wrong-create",
-        "test-ordinary-answer", "test-agent-controls",
+        *DeterministicProvider.models,
+        "test-failure",
+        "test-interruption",
+        "test-stall",
+        "test-closure",
+        "test-priced",
+        "test-artifact-failure",
+        "test-isolation",
+        "test-libraries",
+        "test-revision-failure",
+        "test-foreign-revision",
+        "test-wrong-create",
+        "test-ordinary-answer",
+        "test-agent-controls",
         "test-csv-html-failure",
     )
 
@@ -93,7 +102,9 @@ class BrowserProvider(DeterministicProvider):
         self.stalled: set[str] = set()
 
     def reasoning_options(self, model: str) -> tuple[ReasoningEffort, ...]:
-        return ("low", "high") if model == "test-agent-controls" else super().reasoning_options(model)
+        return (
+            ("low", "high") if model == "test-agent-controls" else super().reasoning_options(model)
+        )
 
     async def stream(self, request: GenerationRequest) -> AsyncGenerator[GenerationEvent, None]:
         match request.model:
@@ -108,40 +119,64 @@ class BrowserProvider(DeterministicProvider):
             case "test-libraries":
                 yield GenerationFinished(
                     text=None,
-                    tool_calls=(GenerationToolCall(HTML_TOOL_NAME, LIBRARY_ARTIFACT.model_dump_json()),),
+                    tool_calls=(
+                        GenerationToolCall(HTML_TOOL_NAME, LIBRARY_ARTIFACT.model_dump_json()),
+                    ),
                 )
             case "test-ordinary-answer":
                 yield GenerationFinished(text="1, 2, 3")
             case "test-wrong-create":
                 yield GenerationFinished(
                     text=None,
-                    tool_calls=(GenerationToolCall(HTML_TOOL_NAME, json.dumps({
-                        "title": "Unexpected artifact",
-                        "html": "<p>A new artifact would be wrong here.</p>",
-                    })),),
+                    tool_calls=(
+                        GenerationToolCall(
+                            HTML_TOOL_NAME,
+                            json.dumps(
+                                {
+                                    "title": "Unexpected artifact",
+                                    "html": "<p>A new artifact would be wrong here.</p>",
+                                }
+                            ),
+                        ),
+                    ),
                 )
             case "test-revision-failure":
                 assert request.revision is not None
                 yield GenerationFinished(
                     text=None,
-                    tool_calls=(GenerationToolCall(REVISE_TOOL_NAME, json.dumps({
-                        "artifact_id": str(request.revision.artifact.artifact_id),
-                        "title": "Sales dashboard",
-                        "html": "",
-                    })),),
+                    tool_calls=(
+                        GenerationToolCall(
+                            REVISE_TOOL_NAME,
+                            json.dumps(
+                                {
+                                    "artifact_id": str(request.revision.artifact.artifact_id),
+                                    "title": "Sales dashboard",
+                                    "html": "",
+                                }
+                            ),
+                        ),
+                    ),
                 )
             case "test-foreign-revision":
                 yield GenerationFinished(
                     text=None,
-                    tool_calls=(GenerationToolCall(REVISE_TOOL_NAME, json.dumps({
-                        "artifact_id": request.messages[-1].content,
-                        "title": "Foreign artifact",
-                        "html": "<p>Invalid target</p>",
-                    })),),
+                    tool_calls=(
+                        GenerationToolCall(
+                            REVISE_TOOL_NAME,
+                            json.dumps(
+                                {
+                                    "artifact_id": request.messages[-1].content,
+                                    "title": "Foreign artifact",
+                                    "html": "<p>Invalid target</p>",
+                                }
+                            ),
+                        ),
+                    ),
                 )
             case "test-artifact-failure":
                 yield GenerationFinished(
-                    text=None, tool_calls=(GenerationToolCall(HTML_TOOL_NAME, '{"title":"Invalid"}'),)
+                    text=None,
+                    tool_calls=(GenerationToolCall(HTML_TOOL_NAME, '{"title":"Invalid"}'),),
                 )
             case "test-csv-html-failure":
                 async for event in super().stream(request):
@@ -152,7 +187,9 @@ class BrowserProvider(DeterministicProvider):
             case "test-isolation":
                 yield GenerationFinished(
                     text=None,
-                    tool_calls=(GenerationToolCall(HTML_TOOL_NAME, ISOLATION_ARTIFACT.model_dump_json()),),
+                    tool_calls=(
+                        GenerationToolCall(HTML_TOOL_NAME, ISOLATION_ARTIFACT.model_dump_json()),
+                    ),
                 )
             case "test-failure":
                 raise RuntimeError("Provider test failure")
@@ -172,10 +209,14 @@ class BrowserProvider(DeterministicProvider):
                 yield GenerationFinished(text=text)
             case "test-priced":
                 async with request.measure_step("model_request") as step:
-                    step.usage = TokenUsage(input_tokens=10, output_tokens=2, total_tokens=12, cached_input_tokens=1)
+                    step.usage = TokenUsage(
+                        input_tokens=10, output_tokens=2, total_tokens=12, cached_input_tokens=1
+                    )
                     step.cost = RunCost(
-                        usd=Decimal("0.000015825"), kind="estimated",
-                        source=STANDARD_RATES_SOURCE, rate_date=STANDARD_RATES_DATE,
+                        usd=Decimal("0.000015825"),
+                        kind="estimated",
+                        source=STANDARD_RATES_SOURCE,
+                        rate_date=STANDARD_RATES_DATE,
                     )
                 yield GenerationFinished(
                     text="Usage is available.",

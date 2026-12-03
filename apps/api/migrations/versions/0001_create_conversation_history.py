@@ -16,7 +16,9 @@ def upgrade() -> None:
     op.create_table(
         "conversations",
         sa.Column("id", sa.Uuid(), primary_key=True),
-        sa.Column("created_at", sa.DateTime(timezone=True), server_default=sa.func.now(), nullable=False),
+        sa.Column(
+            "created_at", sa.DateTime(timezone=True), server_default=sa.func.now(), nullable=False
+        ),
     )
     op.create_table(
         "messages",
@@ -35,7 +37,9 @@ def upgrade() -> None:
         sa.Column("assistant_message_id", sa.BigInteger(), sa.ForeignKey("messages.id")),
         sa.Column("model", sa.String(128), nullable=False),
         sa.Column("status", sa.String(16), nullable=False),
-        sa.Column("started_at", sa.DateTime(timezone=True), server_default=sa.func.now(), nullable=False),
+        sa.Column(
+            "started_at", sa.DateTime(timezone=True), server_default=sa.func.now(), nullable=False
+        ),
         sa.Column("finished_at", sa.DateTime(timezone=True)),
         sa.CheckConstraint(
             "status IN ('running', 'completed', 'failed', 'interrupted')",

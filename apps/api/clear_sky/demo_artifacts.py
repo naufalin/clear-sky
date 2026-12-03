@@ -1,6 +1,11 @@
 import json
 
-from clear_sky.artifact_tool import CSV_RESULT_ID, CSV_RESULT_MARKER, HtmlArtifactInput, bind_csv_result
+from clear_sky.artifact_tool import (
+    CSV_RESULT_ID,
+    CSV_RESULT_MARKER,
+    HtmlArtifactInput,
+    bind_csv_result,
+)
 
 DEMO_PROMPT = "Create an interactive sales dashboard"
 DEMO_ARTIFACT = HtmlArtifactInput(
@@ -88,13 +93,19 @@ def csv_result_artifact(data_json: str) -> HtmlArtifactInput:
     except (ValueError, RecursionError):
         data = None
     row_count = (
-        isinstance(data, dict) and set(data) == {"row_count"}
-        and type(data["row_count"]) is int and 0 <= data["row_count"] < 2**53
+        isinstance(data, dict)
+        and set(data) == {"row_count"}
+        and type(data["row_count"]) is int
+        and 0 <= data["row_count"] < 2**53
     )
     title = "CSV row count" if row_count else "CSV result"
     label = "row count" if row_count else "JSON"
     output_tag = "p" if row_count else "pre"
-    value = 'JSON.parse(source.textContent).row_count + " data rows"' if row_count else "source.textContent"
+    value = (
+        'JSON.parse(source.textContent).row_count + " data rows"'
+        if row_count
+        else "source.textContent"
+    )
     artifact = HtmlArtifactInput(
         title=title,
         html=f"""<!doctype html>

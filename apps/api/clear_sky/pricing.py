@@ -38,9 +38,16 @@ STANDARD_RATES = {
 
 def rates_for(model: str, input_tokens: int) -> TextRates | None:
     rates = STANDARD_RATES.get(model)
-    if rates is not None and rates.long_context_after is not None and input_tokens > rates.long_context_after:
+    if (
+        rates is not None
+        and rates.long_context_after is not None
+        and input_tokens > rates.long_context_after
+    ):
         return replace(
-            rates, input=rates.input * 2, cached_input=rates.cached_input * 2, output=rates.output * Decimal("1.5"),
+            rates,
+            input=rates.input * 2,
+            cached_input=rates.cached_input * 2,
+            output=rates.output * Decimal("1.5"),
         )
     return rates
 
@@ -73,7 +80,11 @@ def estimate_openai_cost(
     if cached is None or not 0 <= cached <= usage.input_tokens:
         return None
 
-    if cache_write_tokens is None and rates.bills_cache_writes and usage.input_tokens >= MIN_CACHEABLE_INPUT:
+    if (
+        cache_write_tokens is None
+        and rates.bills_cache_writes
+        and usage.input_tokens >= MIN_CACHEABLE_INPUT
+    ):
         return None
     writes = cache_write_tokens or 0
     if not 0 <= writes <= usage.input_tokens - cached:
@@ -81,8 +92,11 @@ def estimate_openai_cost(
     write_cost = Decimal(0)
     if writes:
         if (
-            not rates.bills_cache_writes or write_30m_tokens is None or write_12h_tokens is None
-            or min(write_30m_tokens, write_12h_tokens) < 0 or write_30m_tokens + write_12h_tokens != writes
+            not rates.bills_cache_writes
+            or write_30m_tokens is None
+            or write_12h_tokens is None
+            or min(write_30m_tokens, write_12h_tokens) < 0
+            or write_30m_tokens + write_12h_tokens != writes
         ):
             return None
         write_cost = rates.input * (
