@@ -37,6 +37,8 @@ npm run dev
 
 Open [Clear Sky](http://127.0.0.1:5173). Send a message and wait for the reply. Open a saved chat from the conversation sidebar and send a follow-up.
 
+Press **⌘ Enter** in the message field to send. Press **Enter** to add a line.
+
 Use the sidebar icon to hide or show conversation history. Clear Sky remembers your desktop choice in this browser. On a phone, open the sidebar when you need it. Press **Escape** or select outside it to close it.
 
 Use **Appearance** in the workspace header to select **System**, **Light**, or **Dark**. Clear Sky remembers your choice in this browser. Artifact previews keep the colors in the saved HTML.
@@ -47,7 +49,7 @@ Search saved titles and messages in the sidebar. The first message supplies the 
 
 In `.env`, uncomment `OPENAI_API_KEY` and set it to your key. Set `CLEAR_SKY_PROVIDER=openai`. Restart the API with the startup command above and refresh the web app.
 
-The default model list is `gpt-5.4-mini,gpt-5.4-nano`. Use models that support Responses API function calling. Set `OPENAI_MODELS` to a comma-separated list of at least two model IDs available to your OpenAI project. Use `CLEAR_SKY_PROVIDER=deterministic` to switch to local replies.
+GPT-6 Luna is the default for new OpenAI conversations. The default model list is `gpt-6-luna,gpt-5.4-mini,gpt-5.4-nano`. If you set `OPENAI_MODELS`, put your default model first. Use at least two model IDs that support Responses API function calling and are available to your OpenAI project. Use `CLEAR_SKY_PROVIDER=deterministic` to switch to local replies.
 
 Choose a model and open **System prompt** to edit the instructions. Select **Reasoning effort** when the model offers it. Send a message, or select **Stop** while the reply streams. Open the run details to inspect the saved settings, timing, token use, and cost.
 

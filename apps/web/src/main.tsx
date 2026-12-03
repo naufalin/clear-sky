@@ -429,6 +429,12 @@ function App() {
                 value={draft}
                 placeholder={revision ? "Describe the changes…" : conversationId ? "Ask a follow-up…" : "Send a message…"}
                 onChange={(event) => setDraft(event.target.value)}
+                onKeyDown={(event) => {
+                  if (event.key !== "Enter" || !event.metaKey || event.altKey || event.ctrlKey ||
+                    event.shiftKey || event.nativeEvent.isComposing) return;
+                  event.preventDefault();
+                  if (!event.repeat) event.currentTarget.form?.requestSubmit();
+                }}
                 disabled={cannotSend}
               />
               <div className="composer-toolbar">
@@ -487,7 +493,8 @@ function App() {
                     <WorkspaceIcon name="stop" />
                   </button>
                 ) : (
-                  <button type="submit" className="send-button" aria-label="Send" title="Send"
+                  <button type="submit" className="send-button" aria-label="Send" title="Send (⌘ Enter)"
+                    aria-keyshortcuts="Meta+Enter"
                     disabled={cannotSend || !draft.trim()}><WorkspaceIcon name="send" /></button>
                 )}
               </div>

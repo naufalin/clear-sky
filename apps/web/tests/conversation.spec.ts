@@ -31,7 +31,9 @@ test("reopens a saved conversation and uses its messages in a follow-up", async 
 
   const firstMessage = "My note says Awan ☁";
   await message.fill(firstMessage);
-  await send.click();
+  await message.press("Enter");
+  await expect(message).toHaveValue(firstMessage + "\n");
+  await message.press("Meta+Enter");
   await expect(conversation.getByText(`You said: ${firstMessage}`, { exact: true })).toBeVisible();
   await expect(page).toHaveURL(/\?conversation=[0-9a-f-]+$/);
   await expect(message).toBeEnabled();
