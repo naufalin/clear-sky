@@ -61,6 +61,7 @@ function App() {
     }
   });
   const [mobileHistoryOpen, setMobileHistoryOpen] = useState(false);
+  const [historyMotion, setHistoryMotion] = useState(false);
   const [historyRefresh, setHistoryRefresh] = useState(0);
   const [artifactOpen, setArtifactOpen] = useState(false);
   const [artifactVersionId, setArtifactVersionId] = useState<string | null>(null);
@@ -80,6 +81,7 @@ function App() {
   const reasoning = catalog?.reasoning?.[model];
 
   function openArtifact(artifact: ArtifactVersion) {
+    setHistoryMotion(false);
     setMobileHistoryOpen(false);
     setArtifactVersionId(artifact.id);
     setArtifactView("preview");
@@ -91,8 +93,9 @@ function App() {
     requestAnimationFrame(() => artifactsButton.current?.focus());
   }
 
-  function changeHistory(open: boolean) {
+  function changeHistory(open: boolean, pointer: boolean) {
     if (narrowSidebar) {
+      setHistoryMotion(pointer);
       setMobileHistoryOpen(open);
     } else {
       setDesktopHistoryOpen(open);
@@ -102,13 +105,14 @@ function App() {
         // The sidebar still works when storage is unavailable.
       }
     }
-    requestAnimationFrame(() => (open ? hideHistoryButton : showHistoryButton).current?.focus());
+    requestAnimationFrame(() => (open ? hideHistoryButton : showHistoryButton).current?.focus({ preventScroll: true }));
   }
 
   useEffect(() => {
     const layout = window.matchMedia(narrowSidebarLayout);
     function update() {
       setNarrowSidebar(layout.matches);
+      setHistoryMotion(false);
       setMobileHistoryOpen(false);
     }
     layout.addEventListener("change", update);
@@ -119,8 +123,9 @@ function App() {
     if (!historyOverlay) return;
     function dismiss(event: KeyboardEvent) {
       if (event.key !== "Escape") return;
+      setHistoryMotion(false);
       setMobileHistoryOpen(false);
-      requestAnimationFrame(() => showHistoryButton.current?.focus());
+      requestAnimationFrame(() => showHistoryButton.current?.focus({ preventScroll: true }));
     }
     document.addEventListener("keydown", dismiss);
     return () => document.removeEventListener("keydown", dismiss);
@@ -316,17 +321,18 @@ function App() {
   return (
     <div className="app">
       <div className="workspace-layout" data-artifact-open={showArtifacts}>
-        {historyOverlay && <button type="button" className="history-backdrop" aria-label="Dismiss sidebar"
-          tabIndex={-1} onClick={() => changeHistory(false)} />}
-        <ConversationHistory activeId={conversationId} open={historyOpen} refresh={historyRefresh}
-          closeButtonRef={hideHistoryButton} onClose={() => changeHistory(false)} onRename={setConversationTitle} />
+        {narrowSidebar && <button type="button" className="history-backdrop" aria-label="Dismiss sidebar"
+          data-motion={historyMotion} data-open={historyOverlay} inert={!historyOverlay} tabIndex={-1}
+          onClick={(event) => changeHistory(false, event.detail > 0)} />}
+        <ConversationHistory activeId={conversationId} open={historyOpen} motion={historyMotion} refresh={historyRefresh}
+          closeButtonRef={hideHistoryButton} onClose={(pointer) => changeHistory(false, pointer)} onRename={setConversationTitle} />
         <main className="workspace" inert={historyOverlay}>
           <header className="workspace-header">
             {!historyOpen && (
               <div className="workspace-nav">
                 <button ref={showHistoryButton} type="button" className="icon-button" aria-label="Show sidebar"
                   title="Show sidebar" aria-expanded={false} aria-controls="conversation-history"
-                  onClick={() => changeHistory(true)}><WorkspaceIcon name="sidebar" /></button>
+                  onClick={(event) => changeHistory(true, event.detail > 0)}><WorkspaceIcon name="sidebar" /></button>
                 <a className="icon-button" href="/" aria-label="New conversation" title="New conversation">
                   <WorkspaceIcon name="plus" />
                 </a>

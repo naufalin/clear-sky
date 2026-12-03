@@ -5,12 +5,13 @@ import { WorkspaceIcon } from "./WorkspaceIcon";
 const pageSize = 20;
 const dateLabel = new Intl.DateTimeFormat(undefined, { month: "short", day: "numeric", year: "numeric" });
 
-export function ConversationHistory({ activeId, open, refresh, closeButtonRef, onClose, onRename }: {
+export function ConversationHistory({ activeId, open, motion, refresh, closeButtonRef, onClose, onRename }: {
   activeId: string | null;
   open: boolean;
+  motion: boolean;
   refresh: number;
   closeButtonRef: Ref<HTMLButtonElement>;
-  onClose: () => void;
+  onClose: (pointer: boolean) => void;
   onRename: (title: string) => void;
 }) {
   const [query, setQuery] = useState("");
@@ -59,12 +60,13 @@ export function ConversationHistory({ activeId, open, refresh, closeButtonRef, o
   }
 
   return (
-    <aside className="history" id="conversation-history" aria-label="Conversation history" hidden={!open}>
+    <aside className="history" id="conversation-history" aria-label="Conversation history"
+      data-motion={motion} data-open={open} inert={!open}>
       <header className="history-header">
         <span className="brand-mark" aria-hidden="true"><i /><i /><i /></span>
         <strong>Clear Sky</strong>
         <button ref={closeButtonRef} type="button" className="icon-button" aria-label="Hide sidebar" title="Hide sidebar"
-          aria-controls="conversation-history" aria-expanded={open} onClick={onClose}>
+          aria-controls="conversation-history" aria-expanded={open} onClick={(event) => onClose(event.detail > 0)}>
           <WorkspaceIcon name="sidebar" />
         </button>
       </header>

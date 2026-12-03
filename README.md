@@ -41,6 +41,8 @@ Press **⌘ Enter** in the message field to send. Press **Enter** to add a line.
 
 Use the sidebar icon to hide or show conversation history. Clear Sky remembers your desktop choice in this browser. On a phone, open the sidebar when you need it. Press **Escape** or select outside it to close it.
 
+On a phone, the sidebar slides in when you tap its icon. With reduced motion, it fades in place.
+
 Use **Appearance** in the workspace header to select **System**, **Light**, or **Dark**. Clear Sky remembers your choice in this browser. Artifact previews keep the colors in the saved HTML.
 
 Search saved titles and messages in the sidebar. The first message supplies the title. Select **Rename** to change it. Replies support Markdown. Use **Copy code** to copy a code block.

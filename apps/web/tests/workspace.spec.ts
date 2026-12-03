@@ -78,12 +78,21 @@ test("remembers the desktop sidebar choice and keeps the artifact open", async (
 
 test("opens and dismisses the conversation sidebar as a phone drawer", async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
+  await page.emulateMedia({ reducedMotion: "no-preference" });
   await page.goto("/");
   const show = page.getByRole("button", { name: "Show sidebar" });
   const history = page.getByRole("complementary", { name: "Conversation history" });
+  const transitions = await page.locator("#conversation-history").evaluateHandle((drawer) => {
+    const properties: string[] = [];
+    drawer.addEventListener("transitionrun", (event) => {
+      if (event.target === drawer && event instanceof TransitionEvent) properties.push(event.propertyName);
+    });
+    return properties;
+  });
 
   await expect(history).toBeHidden();
   await show.click();
+  await expect.poll(() => transitions.jsonValue()).toContain("transform");
   await expect(history.getByRole("button", { name: "Hide sidebar" })).toBeFocused();
   await history.getByRole("searchbox").focus();
   await page.keyboard.press("Escape");
@@ -94,6 +103,19 @@ test("opens and dismisses the conversation sidebar as a phone drawer", async ({ 
   await page.getByRole("button", { name: "Dismiss sidebar" }).click({ position: { x: 365, y: 200 } });
   await expect(show).toBeFocused();
   await expect(history).toBeHidden();
+
+  await show.press("Enter");
+  await expect(history).toHaveCSS("transition-duration", "0s");
+  await expect(history.getByRole("button", { name: "Hide sidebar" })).toBeFocused();
+  await page.keyboard.press("Escape");
+
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await show.click();
+  await expect.poll(() => transitions.jsonValue()).toContain("opacity");
+  await expect(history).toHaveCSS("transform", "none");
+  await expect(history.getByRole("button", { name: "Hide sidebar" })).toBeFocused();
+  await page.keyboard.press("Escape");
+
   await page.setViewportSize({ width: 1440, height: 900 });
   await expect(history).toBeVisible();
 });
