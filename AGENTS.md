@@ -4,7 +4,7 @@ Favor clean, lean modules, easy to maintain, and explicit typed interfaces. Avoi
 
 ## Stack
 
-Python 3.12+, uv, FastAPI, Pydantic v2, SQLAlchemy 2/Alembic, Postgres, OpenAI models via Agents SDK or Responses API, React/Vite/TypeScript strict.
+Python 3.12+, uv, ruff, FastAPI, Pydantic v2, SQLAlchemy 2/Alembic, Postgres, OpenAI models via Agents SDK or Responses API, React/Vite/TypeScript strict.
 
 
 ## Git commits
