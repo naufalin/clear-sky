@@ -97,3 +97,45 @@ test("opens and dismisses the conversation sidebar as a phone drawer", async ({ 
   await page.setViewportSize({ width: 1440, height: 900 });
   await expect(history).toBeVisible();
 });
+
+test("follows the system appearance and keeps an explicit choice after reload", async ({ page }) => {
+  await page.emulateMedia({ colorScheme: "dark" });
+  await page.goto("/");
+  const appearance = page.getByRole("combobox", { name: "Appearance" });
+  const workspace = page.locator(".workspace-layout");
+
+  await expect(appearance).toHaveValue("system");
+  await expect(workspace).toHaveCSS("background-color", "rgb(17, 29, 44)");
+  await appearance.selectOption("light");
+  await expect(workspace).toHaveCSS("background-color", "rgb(248, 251, 254)");
+  await page.reload();
+  await expect(appearance).toHaveValue("light");
+  await expect(workspace).toHaveCSS("background-color", "rgb(248, 251, 254)");
+
+  await page.emulateMedia({ colorScheme: "light" });
+  await appearance.selectOption("dark");
+  await page.reload();
+  await expect(appearance).toHaveValue("dark");
+  await expect(workspace).toHaveCSS("background-color", "rgb(17, 29, 44)");
+
+  await appearance.selectOption("system");
+  await expect(workspace).toHaveCSS("background-color", "rgb(248, 251, 254)");
+  await page.emulateMedia({ colorScheme: "dark" });
+  await expect(workspace).toHaveCSS("background-color", "rgb(17, 29, 44)");
+});
+
+test("changes appearance without resetting the draft or artifact preview", async ({ page }) => {
+  await page.goto("/");
+  await send(page, "Create an interactive sales dashboard");
+  const frame = page.getByRole("region", { name: "Artifact workspace" }).frameLocator("iframe");
+  const region = frame.getByLabel("Region");
+  const message = page.getByRole("textbox", { name: "Message" });
+
+  await region.selectOption("South");
+  await message.fill("Keep this draft");
+  await page.getByRole("combobox", { name: "Appearance" }).selectOption("dark");
+  await expect(region).toHaveValue("South");
+  await expect(message).toHaveValue("Keep this draft");
+  const artifactUsesDark = await frame.locator("html").evaluate(() => matchMedia("(prefers-color-scheme: dark)").matches);
+  expect(artifactUsesDark).toBe(false);
+});

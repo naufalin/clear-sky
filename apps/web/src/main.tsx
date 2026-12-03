@@ -6,6 +6,7 @@ import {
   type ArtifactVersion, type CsvAttachment, type CsvFile, type Message, type ModelCatalog, type ModelRun,
   type ReasoningEffort, type ReplyEvent, type ToolAction,
 } from "./conversation";
+import { AppearanceControl } from "./AppearanceControl";
 import { ArtifactPreview } from "./ArtifactPreview";
 import { ArtifactWorkspace, NARROW_ARTIFACT_LAYOUT, type ArtifactView } from "./ArtifactWorkspace";
 import { ConversationHistory } from "./ConversationHistory";
@@ -342,6 +343,7 @@ function App() {
                 <WorkspaceIcon name="chart" />Artifacts
               </button>
             )}
+            <AppearanceControl />
           </header>
           <div
             className="transcript"

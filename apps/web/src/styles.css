@@ -1,19 +1,28 @@
 :root {
   font: 500 0.9375rem/1.55 "Avenir Next", system-ui, sans-serif;
-  color: #20352b;
-  background: #e8eee8;
+  color: var(--ink);
+  background: var(--surround);
+  color-scheme: light dark;
   font-synthesis: none;
-  --canvas: #fcfefc;
-  --surface: #fff;
-  --sidebar: #eff4ee;
-  --soft: #f3f7f2;
-  --selected: #e2ede5;
-  --muted: #536a5e;
-  --line: #d7e3d9;
-  --accent: #245846;
-  --danger: #8b2929;
+  --ink: light-dark(#142d45, #e6effa);
+  --surround: light-dark(#e7eff7, #0d1725);
+  --canvas: light-dark(#f8fbfe, #111d2c);
+  --surface: light-dark(#fff, #162436);
+  --sidebar: light-dark(#edf5fc, #132033);
+  --soft: light-dark(#f0f6fb, #1b2d43);
+  --selected: light-dark(#dcebfa, #253c56);
+  --muted: light-dark(#4e647d, #a5b8cd);
+  --line: light-dark(#ccdceb, #344a63);
+  --accent: light-dark(#245c99, #8bbfff);
+  --on-accent: light-dark(#fff, #10243a);
+  --danger: light-dark(#8b2929, #f5a6aa);
+  --shadow: light-dark(#183c651b, #0005);
+  --scrim: light-dark(#152f4b70, #030910a6);
   --gutter: clamp(0.9rem, 2.3vw, 1.8rem);
 }
+
+:root[data-appearance="light"] { color-scheme: light; }
+:root[data-appearance="dark"] { color-scheme: dark; }
 
 * { box-sizing: border-box; }
 
@@ -61,7 +70,7 @@ button:not(:disabled), select:not(:disabled) { cursor: pointer; }
   border: 1px solid var(--line);
   border-radius: 1.2rem;
   background: var(--canvas);
-  box-shadow: 0 0.9rem 2.4rem #23442d13, 0 0.15rem 0.5rem #23442d10;
+  box-shadow: 0 0.9rem 2.4rem var(--shadow);
 }
 
 .workspace-header {
@@ -101,10 +110,13 @@ button:not(:disabled), select:not(:disabled) { cursor: pointer; }
 
 .provider {
   display: inline-block;
+  max-width: 100%;
   margin-top: 0.2rem;
+  overflow: hidden;
   color: var(--muted);
   font-size: 0.76rem;
-  overflow-wrap: anywhere;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .icon-button, .artifacts-toggle {
@@ -132,6 +144,20 @@ button:not(:disabled), select:not(:disabled) { cursor: pointer; }
 .icon-button:hover, .artifacts-toggle:hover { background: var(--soft); }
 .artifacts-toggle[aria-expanded="true"] { background: var(--selected); }
 .icon-button svg, .artifacts-toggle svg, .new-conversation svg { flex: none; }
+
+.appearance-control { position: relative; }
+
+.appearance-control select {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  opacity: 0;
+}
+
+.appearance-control:focus-within {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
 
 .history {
   display: flex;
@@ -170,7 +196,7 @@ button:not(:disabled), select:not(:disabled) { cursor: pointer; }
   height: 1.95rem;
   border-radius: 0.58rem;
   background: var(--accent);
-  color: #fff;
+  color: var(--on-accent);
 }
 
 .brand-mark i { width: 0.88rem; height: 1px; background: currentColor; }
@@ -271,11 +297,11 @@ button:not(:disabled), select:not(:disabled) { cursor: pointer; }
 
 .history-item:hover,
 .history-item[data-active="true"] {
-  background: #e3ece2;
+  background: var(--selected);
 }
 
 .history-item[data-active="true"] {
-  border-color: #c8d7cc;
+  border-color: var(--line);
 }
 
 .history-item a {
@@ -364,7 +390,7 @@ button:not(:disabled), select:not(:disabled) { cursor: pointer; }
     inset: 0 auto 0 0;
     z-index: 5;
     width: min(17rem, 85vw);
-    box-shadow: 0.7rem 0 1.8rem #1a312b29;
+    box-shadow: 0.7rem 0 1.8rem var(--shadow);
   }
 
   .history-backdrop {
@@ -373,11 +399,24 @@ button:not(:disabled), select:not(:disabled) { cursor: pointer; }
     inset: 0;
     display: block;
     border: 0;
-    background: #182c2470;
+    background: var(--scrim);
   }
 
   .workspace-header, .history-header { min-height: 4.2rem; }
   .workspace-header .icon-button, .history-header .icon-button { width: 2.75rem; min-height: 2.75rem; }
+}
+
+@media (max-width: 26rem) {
+  .workspace-header {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto auto;
+    row-gap: 0.45rem;
+  }
+
+  .workspace-nav { grid-area: 1 / 1; justify-self: start; }
+  .artifacts-toggle { grid-area: 1 / 2; }
+  .appearance-control { grid-area: 1 / 3; }
+  .workspace-title { grid-area: 2 / 1 / 3 / -1; }
 }
 
 .workspace {
@@ -464,7 +503,7 @@ button:not(:disabled), select:not(:disabled) { cursor: pointer; }
 .assistant-mark {
   border-color: transparent;
   background: var(--accent);
-  color: #fff;
+  color: var(--on-accent);
 }
 
 .message > p {
@@ -512,7 +551,7 @@ button:not(:disabled), select:not(:disabled) { cursor: pointer; }
 .reply-markdown :not(pre) > code {
   padding: 0.1rem 0.25rem;
   border-radius: 0.25rem;
-  background: #eef3ee;
+  background: var(--soft);
 }
 
 .code-block {
@@ -520,7 +559,7 @@ button:not(:disabled), select:not(:disabled) { cursor: pointer; }
   margin-block: 0.6rem;
   border: 1px solid var(--line);
   border-radius: 0.5rem;
-  background: #f1f4f0;
+  background: var(--soft);
 }
 
 .code-block button {
@@ -529,7 +568,7 @@ button:not(:disabled), select:not(:disabled) { cursor: pointer; }
   padding: 0.2rem 0.5rem;
   border: 1px solid var(--line);
   border-radius: 0.35rem;
-  background: #fff;
+  background: var(--surface);
   color: var(--accent);
   font-size: 0.75rem;
   cursor: pointer;
@@ -550,10 +589,10 @@ button:not(:disabled), select:not(:disabled) { cursor: pointer; }
   border: 1px solid var(--line);
   border-radius: 0.95rem;
   background: var(--surface);
-  box-shadow: 0 0.3rem 0.9rem #28483014;
+  box-shadow: 0 0.3rem 0.9rem var(--shadow);
 }
 
-.composer:focus-within { border-color: #8aa99a; }
+.composer:focus-within { border-color: var(--accent); }
 
 .composer > textarea {
   display: block;
@@ -624,7 +663,7 @@ button:not(:disabled), select:not(:disabled) { cursor: pointer; }
   border: 1px solid var(--line);
   border-radius: 0.7rem;
   background: var(--surface);
-  box-shadow: 0 0.35rem 1rem #28483022;
+  box-shadow: 0 0.35rem 1rem var(--shadow);
 }
 
 .system-prompt-editor textarea {
@@ -649,7 +688,7 @@ button:not(:disabled), select:not(:disabled) { cursor: pointer; }
   border: 0;
   border-radius: 0.65rem;
   background: var(--accent);
-  color: #fff;
+  color: var(--on-accent);
 }
 
 .send-button:disabled { opacity: 0.62; }
@@ -667,9 +706,9 @@ button:not(:disabled), select:not(:disabled) { cursor: pointer; }
 
 .run-feedback > button {
   padding: 0.28rem 0.55rem;
-  border: 1px solid #b8cdbd;
+  border: 1px solid var(--line);
   border-radius: 0.45rem;
-  background: #eef4ee;
+  background: var(--soft);
   color: var(--accent);
   font-size: 0.82rem;
   cursor: pointer;
@@ -685,7 +724,7 @@ button:not(:disabled), select:not(:disabled) { cursor: pointer; }
   padding: 0.3rem 0.7rem;
   border: 1px solid var(--line);
   border-radius: 0.5rem;
-  background: #fff;
+  background: var(--surface);
 }
 
 .run-instructions {
@@ -708,7 +747,7 @@ button:not(:disabled), select:not(:disabled) { cursor: pointer; }
 
 .model-run-failed summary,
 .model-run-interrupted summary {
-  color: #8b2929;
+  color: var(--danger);
 }
 
 .model-run dl {
@@ -762,7 +801,7 @@ button:not(:disabled), select:not(:disabled) { cursor: pointer; }
 
 .run-steps li[data-status="failed"] .run-step-heading span,
 .run-steps li[data-status="interrupted"] .run-step-heading span {
-  color: #8b2929;
+  color: var(--danger);
 }
 
 .python-run-details {
@@ -784,7 +823,7 @@ button:not(:disabled), select:not(:disabled) { cursor: pointer; }
   overflow: auto;
   padding: 0.45rem 0.6rem;
   border-radius: 0.35rem;
-  background: #f1f4f0;
+  background: var(--soft);
   font-size: 0.8rem;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
@@ -879,6 +918,8 @@ button:not(:disabled), select:not(:disabled) { cursor: pointer; }
   flex: 1;
   min-height: 0;
   border: 0;
+  background: #fff;
+  color-scheme: light;
 }
 
 .artifact-workspace {
@@ -944,8 +985,7 @@ button:not(:disabled), select:not(:disabled) { cursor: pointer; }
   padding: 0.42rem 0.5rem;
   border: 1px solid var(--line);
   border-radius: 0.4rem;
-  background: #fff;
-  color: #222a26;
+  background: var(--surface);
   font: inherit;
   font-size: 0.875rem;
 }
@@ -967,7 +1007,7 @@ button:not(:disabled), select:not(:disabled) { cursor: pointer; }
   padding: 0.34rem 0.55rem;
   border: 1px solid var(--line);
   border-radius: 0.35rem;
-  background: #fff;
+  background: var(--surface);
   color: var(--accent);
   font-size: 0.78rem;
   text-decoration: none;
@@ -975,7 +1015,7 @@ button:not(:disabled), select:not(:disabled) { cursor: pointer; }
 }
 
 .artifact-workspace :is(button:not(:disabled), a):hover {
-  background: #eef4ee;
+  background: var(--soft);
 }
 
 .artifact-view {
@@ -1010,7 +1050,7 @@ button:not(:disabled), select:not(:disabled) { cursor: pointer; }
   flex: 1;
   min-height: 0;
   overflow: auto;
-  background: #f5f7f2;
+  background: var(--soft);
   font-size: 0.84rem;
   tab-size: 2;
 }
@@ -1028,7 +1068,7 @@ button:not(:disabled), select:not(:disabled) { cursor: pointer; }
 
 .tool-error {
   margin: 0;
-  color: #8b2929;
+  color: var(--danger);
   font-size: 0.875rem;
 }
 
