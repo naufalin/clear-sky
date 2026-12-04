@@ -1,11 +1,10 @@
 :root {
   font: 500 0.9375rem/1.55 "Avenir Next", system-ui, sans-serif;
   color: var(--ink);
-  background: var(--surround);
+  background: var(--canvas);
   color-scheme: light dark;
   font-synthesis: none;
   --ink: light-dark(#142d45, #e6effa);
-  --surround: light-dark(#e7eff7, #0d1725);
   --canvas: light-dark(#f8fbfe, #111d2c);
   --surface: light-dark(#fff, #162436);
   --sidebar: light-dark(#edf5fc, #132033);
@@ -19,6 +18,7 @@
   --shadow: light-dark(#183c651b, #0005);
   --scrim: light-dark(#152f4b70, #030910a6);
   --gutter: clamp(0.9rem, 2.3vw, 1.8rem);
+  --reading-width: 49rem;
   --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
   --ease-drawer: cubic-bezier(0.32, 0.72, 0, 1);
   --drawer-duration: 220ms;
@@ -58,7 +58,6 @@ button:not(:disabled), select:not(:disabled) { cursor: pointer; }
   height: 100vh;
   height: 100dvh;
   display: flex;
-  padding: clamp(0.55rem, 1.3vw, 1.15rem);
 }
 
 .workspace-layout {
@@ -67,13 +66,8 @@ button:not(:disabled), select:not(:disabled) { cursor: pointer; }
   flex: 1;
   min-width: 0;
   min-height: 0;
-  max-width: 104rem;
-  margin-inline: auto;
   overflow: hidden;
-  border: 1px solid var(--line);
-  border-radius: 1.2rem;
   background: var(--canvas);
-  box-shadow: 0 0.9rem 2.4rem var(--shadow);
 }
 
 .workspace-header {
@@ -397,13 +391,6 @@ button:not(:disabled), select:not(:disabled) { cursor: pointer; }
 }
 
 @media (max-width: 47.5rem) {
-  .app { padding: 0; }
-
-  .workspace-layout {
-    border: 0;
-    border-radius: 0;
-  }
-
   .history {
     position: absolute;
     inset: 0 auto 0 0;
@@ -520,7 +507,7 @@ button:not(:disabled), select:not(:disabled) { cursor: pointer; }
 .empty .assistant-mark { width: 2.65rem; height: 2.65rem; }
 
 .messages, .composer-wrap {
-  width: min(100%, 49rem);
+  width: min(100%, var(--reading-width));
   margin-inline: auto;
   padding-inline: var(--gutter);
 }

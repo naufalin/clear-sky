@@ -7,6 +7,29 @@ async function send(page: Page, text: string) {
   await expect(composer).toBeEnabled();
 }
 
+test("fills the viewport and keeps composers readable on wide screens", async ({ page }) => {
+  const views = [
+    { route: "/", workspace: ".workspace-layout" },
+    { route: "/compare", workspace: ".compare-workspace" },
+  ];
+  const viewports = [{ width: 1920, height: 1080 }, { width: 390, height: 844 }];
+
+  for (const { route, workspace } of views) {
+    await page.goto(route);
+    for (const viewport of viewports) {
+      await page.setViewportSize(viewport);
+      const app = await page.locator(".app").boundingBox();
+      expect(app).toEqual({ x: 0, y: 0, ...viewport });
+      const panel = await page.locator(workspace).boundingBox();
+      expect(panel?.x).toBe(0);
+      expect(panel?.width).toBe(viewport.width);
+      expect(panel && panel.y + panel.height).toBeCloseTo(viewport.height);
+      const composer = await page.locator(".composer").boundingBox();
+      expect(composer?.width).toBeLessThan(Math.min(viewport.width, 800));
+    }
+  }
+});
+
 test("finds, renames, and resumes a saved conversation from the workspace", async ({ page }) => {
   const reference = `workspace-${crypto.randomUUID().slice(0, 8)}%`;
   const title = `Dashboard ${reference}`;

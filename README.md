@@ -37,6 +37,8 @@ npm run dev
 
 Open [Clear Sky](http://127.0.0.1:5173). Send a message and wait for the reply. Open a saved chat from the conversation sidebar and send a follow-up.
 
+Chat and Compare fill the browser viewport. Replies and composers keep a narrower reading width on wide screens.
+
 Press **⌘ Enter** in the message field to send. Press **Enter** to add a line.
 
 Use the sidebar icon to hide or show conversation history. Clear Sky remembers your desktop choice in this browser. On a phone, open the sidebar when you need it. Press **Escape** or select outside it to close it.
