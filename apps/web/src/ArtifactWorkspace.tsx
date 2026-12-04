@@ -51,8 +51,8 @@ export function ArtifactWorkspace({
   onSelect: (version: ArtifactVersion) => void;
   onView: (view: ArtifactView) => void;
   onClose: () => void;
-  onRevise: (version: ArtifactVersion) => void;
-  disabled: boolean;
+  onRevise?: (version: ArtifactVersion) => void;
+  disabled?: boolean;
 }) {
   const closeButton = useRef<HTMLButtonElement>(null);
   useEffect(() => {
@@ -114,7 +114,7 @@ export function ArtifactWorkspace({
           <button type="button" aria-pressed={view === "source"} onClick={() => onView("source")}>HTML source</button>
         </div>
         <div className="artifact-workspace-actions">
-          <button type="button" disabled={disabled} onClick={() => onRevise(selected)}>Revise latest</button>
+          {onRevise && <button type="button" disabled={disabled} onClick={() => onRevise(selected)}>Revise latest</button>}
           <a href={sourcePath} download={downloadName(selected)}>Download HTML</a>
         </div>
       </div>

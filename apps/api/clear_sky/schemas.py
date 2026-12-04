@@ -44,6 +44,7 @@ class ModelRunView(BaseModel):
     status: RunStatus
     user_message_id: int
     assistant_message_id: int | None
+    comparison_turn_id: UUID | None = None
     system_prompt: str | None
     settings: GenerationSettings | None
     resolved_model: str | None
@@ -145,3 +146,50 @@ class RunFinished(BaseModel):
 
 
 ReplyEvent = RunStarted | TextDelta | ToolStarted | RunFinished
+
+
+class ComparisonSummary(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: UUID
+    title: str
+    updated_at: datetime
+
+
+class ComparisonView(ComparisonSummary):
+    lanes: tuple[ConversationView, ConversationView]
+
+
+class ComparisonAgent(BaseModel):
+    model: str
+    system_prompt: str | None = None
+    reasoning_effort: ReasoningEffort | None = None
+
+
+class SendComparison(BaseModel):
+    comparison_id: UUID | None = None
+    content: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1)]
+    agents: tuple[ComparisonAgent, ComparisonAgent]
+    csv_attachment: CsvAttachment | None = None
+
+
+ComparisonLane = Literal[0, 1]
+
+
+class ComparisonStarted(BaseModel):
+    type: Literal["comparison"] = "comparison"
+    comparison: ComparisonSummary
+
+
+class ComparisonRunEvent(BaseModel):
+    type: Literal["lane"] = "lane"
+    lane: ComparisonLane
+    event: ReplyEvent
+
+
+class ComparisonRunError(BaseModel):
+    type: Literal["lane_error"] = "lane_error"
+    lane: ComparisonLane
+
+
+ComparisonEvent = ComparisonStarted | ComparisonRunEvent | ComparisonRunError

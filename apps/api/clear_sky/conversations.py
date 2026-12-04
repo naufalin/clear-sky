@@ -49,6 +49,7 @@ from clear_sky.models import (
     MAX_CONVERSATION_TITLE_LENGTH,
     Artifact,
     ArtifactVersion,
+    Comparison,
     Conversation,
     ConversationCsv,
     Message,
@@ -324,8 +325,17 @@ class Conversations:
     async def list_conversations(
         self, query: str, limit: int, offset: int
     ) -> list[ConversationSummary]:
-        statement = select(Conversation).order_by(
-            Conversation.updated_at.desc(), Conversation.id.desc()
+        comparison_lane = (
+            select(Comparison.id)
+            .where(
+                or_(Comparison.left_id == Conversation.id, Comparison.right_id == Conversation.id)
+            )
+            .exists()
+        )
+        statement = (
+            select(Conversation)
+            .where(~comparison_lane)
+            .order_by(Conversation.updated_at.desc(), Conversation.id.desc())
         )
         if query:
             matching_message = (
@@ -473,6 +483,27 @@ class Conversations:
         authorize_continuation: AuthorizeResponse | None = None,
         retry_run_id: UUID | None = None,
     ) -> ActiveTurn:
+        async with self.sessions.begin() as session:
+            turn = await self.prepare_turn(
+                session,
+                body,
+                authorize=authorize,
+                authorize_continuation=authorize_continuation,
+                retry_run_id=retry_run_id,
+            )
+        self.register(turn)
+        return turn
+
+    async def prepare_turn(
+        self,
+        session: AsyncSession,
+        body: SendMessage,
+        *,
+        authorize: Callable[[GenerationRequest], Awaitable[None]] | None = None,
+        authorize_continuation: AuthorizeResponse | None = None,
+        retry_run_id: UUID | None = None,
+        comparison_turn_id: UUID | None = None,
+    ) -> ActiveTurn:
         model = self.provider.models[0] if body.model is None else body.model
         if model not in self.provider.models:
             raise HTTPException(status_code=422, detail="Select a configured model.")
@@ -484,214 +515,201 @@ class Conversations:
                 status_code=422, detail="Select a reasoning effort supported by this model."
             )
 
-        async with self.sessions.begin() as session:
-            conversation_id = body.conversation_id
-            conversation: Conversation | None
-            retry_message: Message | None = None
-            saved_analysis = None
-            csv_result_run_id = None
-            retry_requires_csv = False
-            if conversation_id is None:
-                first_line = body.content.partition("\n")[0]
-                title = " ".join(first_line.split())[:MAX_CONVERSATION_TITLE_LENGTH].rstrip()
-                conversation = Conversation(title=title or "New conversation")
-                session.add(conversation)
-                await session.flush()
-                conversation_id = conversation.id
-            else:
-                conversation = await session.get(
-                    Conversation, conversation_id, with_for_update=True
-                )
-                if conversation is None:
-                    raise HTTPException(status_code=404, detail="Conversation not found.")
-                running = await session.scalar(
-                    select(ModelRun.id).where(
-                        ModelRun.conversation_id == conversation_id, ModelRun.status == "running"
-                    )
-                )
-                if running is not None:
-                    raise HTTPException(status_code=409, detail="Wait for the current reply.")
-                if retry_run_id is not None:
-                    latest = await session.scalar(
-                        select(ModelRun)
-                        .options(undefer(ModelRun.csv_analysis))
-                        .where(ModelRun.conversation_id == conversation_id)
-                        .order_by(
-                            ModelRun.user_message_id.desc(),
-                            ModelRun.started_at.desc(),
-                            ModelRun.id.desc(),
-                        )
-                        .limit(1)
-                    )
-                    if latest is None or latest.id != retry_run_id or latest.status != "failed":
-                        raise HTTPException(
-                            status_code=409, detail="Only the latest failed turn can be retried."
-                        )
-                    retry_message = await session.get(Message, latest.user_message_id)
-                    assert retry_message is not None
-                    previous_settings = latest.settings or {}
-                    retry_requires_csv = previous_settings.get("require_csv") is True or any(
-                        step.get("kind") == "python_execution" for step in latest.steps
-                    )
-                    if body.revision_artifact_id is None:
-                        saved_analysis = csv_artifact_retry_result(latest)
-                        if saved_analysis is not None:
-                            previous_source = previous_settings.get("csv_result_run_id")
-                            csv_result_run_id = (
-                                previous_source
-                                if isinstance(previous_source, str)
-                                else str(latest.id)
-                            )
-
-            history_query = (
-                select(Message)
-                .where(Message.conversation_id == conversation_id)
-                .order_by(Message.id)
-            )
-            if retry_message is not None:
-                history_query = history_query.where(Message.id < retry_message.id)
-            history = list(await session.scalars(history_query))
-
-            artifacts = await artifact_references(session, conversation_id)
-            saved_csv = await session.get(ConversationCsv, conversation_id)
-            require_csv = (
-                body.csv_attachment is not None
-                or retry_requires_csv
-                or (
-                    saved_csv is not None
-                    and (
-                        re.search(
-                            r"\b(?:csv|(?:attached|uploaded) (?:file|data|table))\b",
-                            body.content,
-                            re.IGNORECASE,
-                        )
-                        is not None
-                        or saved_csv.filename.casefold() in body.content.casefold()
-                    )
-                )
-            )
-            target = None
-            revision_requested = body.revision_artifact_id is not None
-            if revision_requested:
-                target = next(
-                    (item for item in artifacts if item.artifact_id == body.revision_artifact_id),
-                    None,
-                )
-                if target is None:
-                    raise HTTPException(
-                        status_code=404, detail="Artifact not found in this conversation."
-                    )
-            elif artifacts and not require_csv and saved_analysis is None:
-                named = named_revision_target(body.content, artifacts)
-                if is_revision_request(body.content, named_target=named is not None):
-                    revision_requested = True
-                    target = named
-                else:
-                    answer = named_revision_target(body.content, artifacts, clarification=True)
-                    if (
-                        answer is not None
-                        and history
-                        and (history[-1].role, history[-1].content) == ("assistant", CLARIFICATION)
-                    ):
-                        revision_requested = True
-                        target = answer
-
-            source = None
-            settings = self.provider.settings_for(model, body.reasoning_effort)
-            if csv_result_run_id is not None:
-                settings["csv_result_run_id"] = csv_result_run_id
-            if target is not None:
-                html = await session.scalar(
-                    select(ArtifactVersion.html).where(ArtifactVersion.id == target.version_id)
-                )
-                assert html is not None
-                source = RevisionSource(target, html)
-                settings["revision_source_version_id"] = str(target.version_id)
-
-            if body.csv_attachment is not None:
-                if saved_csv is not None:
-                    raise HTTPException(
-                        status_code=409, detail="This conversation already has a CSV file."
-                    )
-                if revision_requested:
-                    raise HTTPException(
-                        status_code=422, detail="Attach the CSV in a separate message."
-                    )
-                saved_csv = ConversationCsv(
-                    conversation_id=conversation_id,
-                    filename=body.csv_attachment.filename,
-                    size_bytes=body.csv_attachment.size_bytes,
-                    content=body.csv_attachment.content,
-                )
-                session.add(saved_csv)
-            csv_input = None
-            if saved_csv is not None and not revision_requested:
-                settings["csv_filename"] = saved_csv.filename
-                if require_csv:
-                    settings["require_csv"] = True
-                if saved_analysis is None:
-                    csv_input = body.csv_attachment or CsvAttachment(
-                        filename=saved_csv.filename, content=saved_csv.content
-                    )
-
-            inputs = tuple(PromptMessage(role=item.role, content=item.content) for item in history)
-            request = GenerationRequest(
-                model=model,
-                system_prompt=body.system_prompt,
-                messages=(*inputs, PromptMessage(role="user", content=body.content)),
-                artifacts=artifacts,
-                revision=source,
-                revision_requested=revision_requested,
-                reasoning_effort=body.reasoning_effort,
-                csv_file=csv_input,
-                require_csv=require_csv and csv_input is not None,
-                csv_artifact_result=saved_analysis.result_json
-                if saved_analysis is not None
-                else None,
-                authorize_continuation=authorize_continuation,
-            )
-            if authorize is not None:
-                await authorize(request)
-            if body.conversation_id is not None:
-                conversation.updated_at = datetime.now(UTC)
-
-            message = retry_message
-            if message is None:
-                message = Message(
-                    conversation_id=conversation_id, role="user", content=body.content
-                )
-                session.add(message)
-                await session.flush()
-            run = ModelRun(
-                conversation_id=conversation_id,
-                user_message_id=message.id,
-                model=model,
-                system_prompt=body.system_prompt,
-                input_messages=[item.model_dump() for item in request.messages],
-                settings=settings,
-                status="running",
-                csv_analysis=saved_analysis.model_dump(mode="json")
-                if saved_analysis is not None
-                else None,
-            )
-            session.add(run)
+        conversation_id = body.conversation_id
+        conversation: Conversation | None
+        retry_message: Message | None = None
+        saved_analysis = None
+        csv_result_run_id = None
+        retry_requires_csv = False
+        if conversation_id is None:
+            first_line = body.content.partition("\n")[0]
+            title = " ".join(first_line.split())[:MAX_CONVERSATION_TITLE_LENGTH].rstrip()
+            conversation = Conversation(title=title or "New conversation")
+            session.add(conversation)
             await session.flush()
-            turn = ActiveTurn(
-                started=RunStarted(
-                    run_id=run.id,
-                    conversation_id=conversation_id,
-                    message=MessageView.model_validate(message),
-                    run=ModelRunView.model_validate(run),
-                    csv_file=CsvFileView.model_validate(saved_csv)
-                    if saved_csv is not None
-                    else None,
-                ),
-                request=request,
+            conversation_id = conversation.id
+        else:
+            conversation = await session.get(Conversation, conversation_id, with_for_update=True)
+            if conversation is None:
+                raise HTTPException(status_code=404, detail="Conversation not found.")
+            running = await session.scalar(
+                select(ModelRun.id).where(
+                    ModelRun.conversation_id == conversation_id, ModelRun.status == "running"
+                )
             )
+            if running is not None:
+                raise HTTPException(status_code=409, detail="Wait for the current reply.")
+            if retry_run_id is not None:
+                latest = await session.scalar(
+                    select(ModelRun)
+                    .options(undefer(ModelRun.csv_analysis))
+                    .where(ModelRun.conversation_id == conversation_id)
+                    .order_by(
+                        ModelRun.user_message_id.desc(),
+                        ModelRun.started_at.desc(),
+                        ModelRun.id.desc(),
+                    )
+                    .limit(1)
+                )
+                if latest is None or latest.id != retry_run_id or latest.status != "failed":
+                    raise HTTPException(
+                        status_code=409, detail="Only the latest failed turn can be retried."
+                    )
+                retry_message = await session.get(Message, latest.user_message_id)
+                assert retry_message is not None
+                previous_settings = latest.settings or {}
+                retry_requires_csv = previous_settings.get("require_csv") is True or any(
+                    step.get("kind") == "python_execution" for step in latest.steps
+                )
+                if body.revision_artifact_id is None:
+                    saved_analysis = csv_artifact_retry_result(latest)
+                    if saved_analysis is not None:
+                        previous_source = previous_settings.get("csv_result_run_id")
+                        csv_result_run_id = (
+                            previous_source if isinstance(previous_source, str) else str(latest.id)
+                        )
 
+        history_query = (
+            select(Message).where(Message.conversation_id == conversation_id).order_by(Message.id)
+        )
+        if retry_message is not None:
+            history_query = history_query.where(Message.id < retry_message.id)
+        history = list(await session.scalars(history_query))
+
+        artifacts = await artifact_references(session, conversation_id)
+        saved_csv = await session.get(ConversationCsv, conversation_id)
+        require_csv = (
+            body.csv_attachment is not None
+            or retry_requires_csv
+            or (
+                saved_csv is not None
+                and (
+                    re.search(
+                        r"\b(?:csv|(?:attached|uploaded) (?:file|data|table))\b",
+                        body.content,
+                        re.IGNORECASE,
+                    )
+                    is not None
+                    or saved_csv.filename.casefold() in body.content.casefold()
+                )
+            )
+        )
+        target = None
+        revision_requested = body.revision_artifact_id is not None
+        if revision_requested:
+            target = next(
+                (item for item in artifacts if item.artifact_id == body.revision_artifact_id),
+                None,
+            )
+            if target is None:
+                raise HTTPException(
+                    status_code=404, detail="Artifact not found in this conversation."
+                )
+        elif artifacts and not require_csv and saved_analysis is None:
+            named = named_revision_target(body.content, artifacts)
+            if is_revision_request(body.content, named_target=named is not None):
+                revision_requested = True
+                target = named
+            else:
+                answer = named_revision_target(body.content, artifacts, clarification=True)
+                if (
+                    answer is not None
+                    and history
+                    and (history[-1].role, history[-1].content) == ("assistant", CLARIFICATION)
+                ):
+                    revision_requested = True
+                    target = answer
+
+        source = None
+        settings = self.provider.settings_for(model, body.reasoning_effort)
+        if csv_result_run_id is not None:
+            settings["csv_result_run_id"] = csv_result_run_id
+        if target is not None:
+            html = await session.scalar(
+                select(ArtifactVersion.html).where(ArtifactVersion.id == target.version_id)
+            )
+            assert html is not None
+            source = RevisionSource(target, html)
+            settings["revision_source_version_id"] = str(target.version_id)
+
+        if body.csv_attachment is not None:
+            if saved_csv is not None:
+                raise HTTPException(
+                    status_code=409, detail="This conversation already has a CSV file."
+                )
+            if revision_requested:
+                raise HTTPException(status_code=422, detail="Attach the CSV in a separate message.")
+            saved_csv = ConversationCsv(
+                conversation_id=conversation_id,
+                filename=body.csv_attachment.filename,
+                size_bytes=body.csv_attachment.size_bytes,
+                content=body.csv_attachment.content,
+            )
+            session.add(saved_csv)
+        csv_input = None
+        if saved_csv is not None and not revision_requested:
+            settings["csv_filename"] = saved_csv.filename
+            if require_csv:
+                settings["require_csv"] = True
+            if saved_analysis is None:
+                csv_input = body.csv_attachment or CsvAttachment(
+                    filename=saved_csv.filename, content=saved_csv.content
+                )
+
+        inputs = tuple(PromptMessage(role=item.role, content=item.content) for item in history)
+        request = GenerationRequest(
+            model=model,
+            system_prompt=body.system_prompt,
+            messages=(*inputs, PromptMessage(role="user", content=body.content)),
+            artifacts=artifacts,
+            revision=source,
+            revision_requested=revision_requested,
+            reasoning_effort=body.reasoning_effort,
+            csv_file=csv_input,
+            require_csv=require_csv and csv_input is not None,
+            csv_artifact_result=saved_analysis.result_json if saved_analysis is not None else None,
+            authorize_continuation=authorize_continuation,
+        )
+        if authorize is not None:
+            await authorize(request)
+        if body.conversation_id is not None:
+            conversation.updated_at = datetime.now(UTC)
+
+        message = retry_message
+        if message is None:
+            message = Message(conversation_id=conversation_id, role="user", content=body.content)
+            session.add(message)
+            await session.flush()
+        run = ModelRun(
+            conversation_id=conversation_id,
+            user_message_id=message.id,
+            comparison_turn_id=comparison_turn_id,
+            model=model,
+            system_prompt=body.system_prompt,
+            input_messages=[item.model_dump() for item in request.messages],
+            settings=settings,
+            status="running",
+            csv_analysis=saved_analysis.model_dump(mode="json")
+            if saved_analysis is not None
+            else None,
+        )
+        session.add(run)
+        await session.flush()
+        turn = ActiveTurn(
+            started=RunStarted(
+                run_id=run.id,
+                conversation_id=conversation_id,
+                message=MessageView.model_validate(message),
+                run=ModelRunView.model_validate(run),
+                csv_file=CsvFileView.model_validate(saved_csv) if saved_csv is not None else None,
+            ),
+            request=request,
+        )
+        return turn
+
+    def register(self, turn: ActiveTurn) -> None:
         self.active[turn.started.run_id] = turn
         logger.info("Model run %s started", turn.started.run_id)
-        return turn
 
     def stop(self, run_id: UUID) -> None:
         if (turn := self.active.get(run_id)) is not None:

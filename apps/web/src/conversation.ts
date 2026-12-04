@@ -21,6 +21,13 @@ export interface ModelCatalog {
 export type ReasoningEffort = "none" | "low" | "medium" | "high" | "xhigh" | "max";
 export type ToolAction = "create" | "revise" | "analyze_csv";
 
+export const effortLabels: Record<ReasoningEffort, string> = {
+  none: "None", low: "Low", medium: "Medium", high: "High", xhigh: "Extra high", max: "Maximum",
+};
+export const toolProgress: Record<ToolAction, string> = {
+  create: "Creating HTML artifact…", revise: "Revising HTML artifact…", analyze_csv: "Analyzing CSV…",
+};
+
 export interface CsvFile {
   filename: string;
   size_bytes: number;
@@ -68,6 +75,7 @@ export interface ModelRun {
   status: "running" | RunOutcome;
   user_message_id: number;
   assistant_message_id: number | null;
+  comparison_turn_id?: string | null;
   system_prompt: string | null;
   settings: Record<string, string | number | boolean> | null;
   resolved_model: string | null;
@@ -85,7 +93,7 @@ export interface ConversationSummary {
   updated_at: string;
 }
 
-interface Conversation extends ConversationSummary {
+export interface Conversation extends ConversationSummary {
   messages: Message[];
   model_runs: ModelRun[];
   csv_file: CsvFile | null;
@@ -160,7 +168,7 @@ export async function stopRun(id: string): Promise<void> {
 }
 
 export function streamReply(message: SendMessage): AsyncGenerator<ReplyEvent> {
-  return streamEvents("/api/conversations/stream", message);
+  return streamEvents<ReplyEvent>("/api/conversations/stream", message);
 }
 
 interface RetryOptions {
@@ -169,10 +177,10 @@ interface RetryOptions {
 }
 
 export function retryReply(id: string, options: RetryOptions): AsyncGenerator<ReplyEvent> {
-  return streamEvents(`/api/model-runs/${encodeURIComponent(id)}/retry`, options);
+  return streamEvents<ReplyEvent>(`/api/model-runs/${encodeURIComponent(id)}/retry`, options);
 }
 
-async function* streamEvents(path: string, body: SendMessage | RetryOptions): AsyncGenerator<ReplyEvent> {
+export async function* streamEvents<Event>(path: string, body: object): AsyncGenerator<Event> {
   const response = await fetch(path, {
     method: "POST",
     headers: { "Content-Type": "application/json", Accept: "text/event-stream" },
@@ -202,7 +210,7 @@ async function* streamEvents(path: string, body: SendMessage | RetryOptions): As
       buffered = frames.pop() ?? "";
       for (const frame of frames) {
         if (frame.startsWith("data: ")) {
-          yield JSON.parse(frame.slice(6)) as ReplyEvent;
+          yield JSON.parse(frame.slice(6)) as Event;
         }
       }
     }

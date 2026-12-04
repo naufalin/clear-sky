@@ -1,0 +1,103 @@
+import { useEffect, useRef, useState } from "react";
+import { ArtifactWorkspace, type ArtifactView } from "./ArtifactWorkspace";
+import { type AgentSettings, type Pair, type Side, sideNames, sides } from "./comparison";
+import { effortLabels, type ArtifactVersion, type ModelCatalog } from "./conversation";
+import type { LaneState } from "./CompareLane";
+import { WorkspaceIcon } from "./WorkspaceIcon";
+
+export function CompareSettings({
+  side, initial, catalog, onSave, onClose,
+}: {
+  side: Side;
+  initial: AgentSettings;
+  catalog: ModelCatalog;
+  onSave: (settings: AgentSettings) => void;
+  onClose: () => void;
+}) {
+  const dialog = useRef<HTMLDialogElement>(null);
+  const [draft, setDraft] = useState(initial);
+  const reasoning = catalog.reasoning?.[draft.model];
+  useEffect(() => { dialog.current?.showModal(); }, []);
+
+  return (
+    <dialog ref={dialog} className="compare-dialog" aria-labelledby="compare-settings-title" onClose={onClose}>
+      <header className="compare-dialog-header">
+        <h2 id="compare-settings-title">{sideNames[side]} settings</h2>
+        <button type="button" className="icon-button" aria-label="Close settings"
+          onClick={() => dialog.current?.close()}><WorkspaceIcon name="close" /></button>
+      </header>
+      <form className="compare-settings" onSubmit={(event) => {
+        event.preventDefault();
+        onSave(draft);
+        dialog.current?.close();
+      }}>
+        <label>Model
+          <select value={draft.model} onChange={(event) => setDraft({
+            ...draft, model: event.target.value, reasoning_effort: undefined,
+          })}>
+            {catalog.models.map((model) => <option key={model}>{model}</option>)}
+          </select>
+        </label>
+        {reasoning && <label>Reasoning effort
+          <select value={draft.reasoning_effort ?? ""} onChange={(event) => setDraft({
+            ...draft, reasoning_effort: reasoning.efforts.find((option) => option === event.target.value),
+          })}>
+            <option value="">{reasoning.default ? `Default (${effortLabels[reasoning.default]})` : "Model default"}</option>
+            {reasoning.efforts.map((option) => <option key={option} value={option}>{effortLabels[option]}</option>)}
+          </select>
+        </label>}
+        <label>System prompt<textarea rows={4} value={draft.system_prompt ?? ""}
+          onChange={(event) => setDraft({ ...draft, system_prompt: event.target.value || null })} /></label>
+        <button className="compare-primary" type="submit">Save settings</button>
+      </form>
+    </dialog>
+  );
+}
+
+export interface ArtifactSelection {
+  side: Side;
+  version: ArtifactVersion;
+}
+
+export function CompareArtifact({
+  selection, lanes, onSelect, onClose,
+}: {
+  selection: ArtifactSelection;
+  lanes: Pair<LaneState>;
+  onSelect: (selected: ArtifactSelection) => void;
+  onClose: () => void;
+}) {
+  const dialog = useRef<HTMLDialogElement>(null);
+  const [view, setView] = useState<ArtifactView>("preview");
+  const lane = lanes[selection.side];
+  const otherSide = selection.side === 0 ? 1 : 0;
+  const otherLane = lanes[otherSide];
+  const message = lane.messages.find((item) => item.artifacts.some((version) => version.id === selection.version.id));
+  const turnId = lane.runs.find((run) => run.assistant_message_id === message?.id)?.comparison_turn_id;
+  const counterpart = turnId ? otherLane.runs.find(
+    (run) => run.comparison_turn_id === turnId && run.assistant_message_id !== null,
+  ) : undefined;
+  const otherVersion = otherLane.messages.find((item) => item.id === counterpart?.assistant_message_id)?.artifacts[0];
+  useEffect(() => { dialog.current?.showModal(); }, []);
+
+  if (!lane.id) return null;
+  return (
+    <dialog ref={dialog} className="compare-dialog compare-artifact" aria-label="Comparison artifact preview"
+      onClose={onClose}>
+      <div className="compare-artifact-agents" role="group" aria-label="Artifact agent">
+        {sides.map((side) => <button key={side} type="button" className="compare-button"
+          aria-pressed={side === selection.side} disabled={side !== selection.side && !otherVersion}
+          onClick={() => {
+            if (side !== selection.side && otherVersion) {
+              onSelect({ side, version: otherVersion });
+              setView("preview");
+            }
+          }}>{sideNames[side]}</button>)}
+        {!otherVersion && <span>The other agent has no artifact for this turn.</span>}
+      </div>
+      <ArtifactWorkspace conversationId={lane.id} versions={lane.messages.flatMap((item) => item.artifacts)}
+        selected={selection.version} view={view} onSelect={(version) => onSelect({ side: selection.side, version })}
+        onView={setView} onClose={() => dialog.current?.close()} />
+    </dialog>
+  );
+}

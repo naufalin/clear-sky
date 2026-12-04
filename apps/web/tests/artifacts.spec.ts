@@ -44,7 +44,7 @@ test("opens the artifact workspace and downloads the selected saved version", as
 });
 
 test("returns from the artifact workspace to a targeted revision on a narrow screen", async ({ page }) => {
-  await page.setViewportSize({ width: 390, height: 844 });
+  await page.setViewportSize({ width: 320, height: 780 });
   await page.goto("/");
   const message = page.getByRole("textbox", { name: "Message" });
   await message.fill("Create an interactive sales dashboard");
@@ -56,6 +56,7 @@ test("returns from the artifact workspace to a targeted revision on a narrow scr
   await expect(workspace).toBeHidden();
   await expect(message).toBeFocused();
   await expect(page.getByText("Revising Sales dashboard", { exact: true })).toBeVisible();
+  await expect(page.getByRole("link", { name: "Compare agents" })).toBeInViewport({ ratio: 1 });
 });
 
 test("creates, filters, and reopens an interactive HTML artifact", async ({ page }) => {

@@ -51,6 +51,17 @@ class ConversationCsv(Base):
     content: Mapped[str] = mapped_column(Text)
 
 
+class Comparison(Base):
+    __tablename__ = "comparisons"
+    __table_args__ = (CheckConstraint("left_id <> right_id", name="ck_comparison_distinct_lanes"),)
+
+    id: Mapped[UUID] = mapped_column(primary_key=True, default=uuid4)
+    title: Mapped[str] = mapped_column(String(MAX_CONVERSATION_TITLE_LENGTH))
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), index=True)
+    left_id: Mapped[UUID] = mapped_column(ForeignKey("conversations.id"), unique=True)
+    right_id: Mapped[UUID] = mapped_column(ForeignKey("conversations.id"), unique=True)
+
+
 class Message(Base):
     __tablename__ = "messages"
     __table_args__ = (CheckConstraint("role IN ('user', 'assistant')", name="ck_message_role"),)
@@ -74,6 +85,7 @@ class ModelRun(Base):
     conversation_id: Mapped[UUID] = mapped_column(ForeignKey("conversations.id"), index=True)
     user_message_id: Mapped[int] = mapped_column(ForeignKey("messages.id"))
     assistant_message_id: Mapped[int | None] = mapped_column(ForeignKey("messages.id"))
+    comparison_turn_id: Mapped[UUID | None]
     model: Mapped[str] = mapped_column(String(128))
     status: Mapped[RunStatus] = mapped_column(String(16))
     started_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())

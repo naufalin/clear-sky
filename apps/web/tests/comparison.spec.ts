@@ -1,0 +1,159 @@
+import { expect, test, type Page } from "@playwright/test";
+import type { Comparison } from "../src/comparison";
+
+async function setAgent(page: Page, name: string, model: string, prompt = "") {
+  await page.getByRole("button", { name: `${name} settings`, exact: true }).click();
+  const settings = page.getByRole("dialog", { name: `${name} settings` });
+  await settings.getByRole("combobox", { name: "Model", exact: true }).selectOption(model);
+  await settings.getByRole("textbox", { name: "System prompt" }).fill(prompt);
+  await settings.getByRole("button", { name: "Save settings" }).click();
+}
+
+async function sendToBoth(page: Page, text: string) {
+  await page.getByRole("textbox", { name: "Message both agents" }).fill(text);
+  await page.getByRole("button", { name: "Send to both" }).click();
+}
+
+async function savedComparison(page: Page): Promise<Comparison> {
+  const id = new URL(page.url()).searchParams.get("comparison");
+  const response = await page.request.get(`/api/comparisons/${id}`);
+  await expect(response).toBeOK();
+  return response.json() as Promise<Comparison>;
+}
+
+test("reopens a comparison and sends the same follow-up with separate histories", async ({ page }) => {
+  await page.goto("/");
+  await page.getByRole("link", { name: "Compare agents" }).click();
+  const left = page.getByRole("region", { name: "Agent A", exact: true });
+  const right = page.getByRole("region", { name: "Agent B", exact: true });
+  await setAgent(page, "Agent A", "deterministic", "Keep it brief.");
+  await setAgent(page, "Agent B", "test-priced", "Include details.");
+  await sendToBoth(page, "Compare two agent settings");
+  await expect(left.getByText("You said: Compare two agent settings", { exact: true })).toBeVisible();
+  await expect(right.getByText("Usage is available.", { exact: true })).toBeVisible();
+  await expect(right.getByText("$0.000015825 (estimated)", { exact: true })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Stop both" })).toHaveCount(0);
+  const url = page.url();
+  const saved = await savedComparison(page);
+  expect(saved.lanes[0].id).not.toBe(saved.lanes[1].id);
+  expect(saved.lanes[0].model_runs[0].comparison_turn_id).toBeTruthy();
+  expect(saved.lanes[0].model_runs[0].comparison_turn_id).toBe(saved.lanes[1].model_runs[0].comparison_turn_id);
+
+  await page.getByRole("link", { name: "New comparison" }).click();
+  await page.getByRole("combobox", { name: "Saved comparisons" }).selectOption(saved.id);
+  await expect(page).toHaveURL(url);
+  await expect(left.getByText("Completed · deterministic", { exact: true })).toBeVisible();
+  await expect(right.getByText("Completed · test-priced", { exact: true })).toBeVisible();
+  await sendToBoth(page, "What did I ask?");
+  await expect(left.getByText("Earlier messages: 2. Earlier you said: Compare two agent settings You said: What did I ask?", { exact: true })).toBeVisible();
+  await expect(right.getByText("Completed · test-priced", { exact: true })).toHaveCount(2);
+  const followed = await savedComparison(page);
+  for (const [side, lane] of followed.lanes.entries()) {
+    const response = await page.request.get(`/api/model-runs/${lane.model_runs[1].id}`);
+    await expect(response).toBeOK();
+    expect(await response.json()).toMatchObject({
+      system_prompt: side === 0 ? "Keep it brief." : "Include details.",
+      input_messages: [
+        { role: "user", content: "Compare two agent settings" },
+        { role: "assistant", content: side === 0 ? "You said: Compare two agent settings" : "Usage is available." },
+        { role: "user", content: "What did I ask?" },
+      ],
+    });
+  }
+});
+
+test("keeps the other lane running and rejects a second send while the pair is busy", async ({ page }) => {
+  await page.goto("/compare");
+  const left = page.getByRole("region", { name: "Agent A", exact: true });
+  const right = page.getByRole("region", { name: "Agent B", exact: true });
+  await setAgent(page, "Agent A", "deterministic");
+  await setAgent(page, "Agent B", "test-stall");
+  await sendToBoth(page, "Check parallel replies");
+  await expect(right.getByText("Waiting for Stop", { exact: true })).toBeVisible();
+  await expect(left.getByText("Completed · deterministic", { exact: true })).toBeVisible();
+  const id = new URL(page.url()).searchParams.get("comparison");
+  const duplicate = await page.request.post("/api/comparisons/stream", {
+    data: { comparison_id: id, content: "Concurrent send", agents: [{ model: "deterministic" }, { model: "deterministic" }] },
+  });
+  expect(duplicate.status()).toBe(409);
+  await right.getByRole("button", { name: "Stop Agent B" }).click();
+  await expect(right.getByText("Cancelled · test-stall", { exact: true })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Stop both" })).toHaveCount(0);
+  const saved = await savedComparison(page);
+  expect(saved.lanes.map((lane) => lane.model_runs.map((run) => run.status))).toEqual([["completed"], ["cancelled"]]);
+
+  const invalid = await page.request.post("/api/comparisons/stream", {
+    data: { comparison_id: id, content: "Invalid settings", agents: [{ model: "deterministic" }, { model: "missing-model" }] },
+  });
+  expect(invalid.status()).toBe(422);
+  const afterInvalid = await savedComparison(page);
+  expect(afterInvalid.lanes.map((lane) => lane.model_runs.map((run) => run.id)))
+    .toEqual(saved.lanes.map((lane) => lane.model_runs.map((run) => run.id)));
+
+  await setAgent(page, "Agent A", "test-failure");
+  await setAgent(page, "Agent B", "deterministic");
+  await sendToBoth(page, "Check failed lane");
+  await expect(left.getByText("Failed · test-failure", { exact: true })).toBeVisible();
+  await expect(right.getByText("Completed · deterministic", { exact: true })).toBeVisible();
+});
+
+test("settles both saved runs when the comparison tab disconnects", async ({ page, context }) => {
+  await page.goto("/compare");
+  await setAgent(page, "Agent A", "test-stall");
+  await setAgent(page, "Agent B", "test-stall");
+  await sendToBoth(page, "Disconnect the paired reply");
+  await expect(page.getByText("Waiting for Stop", { exact: true })).toHaveCount(2);
+  const url = page.url();
+  await page.close();
+  const reopened = await context.newPage();
+  await reopened.goto(url);
+  await expect(reopened.getByText("Interrupted · test-stall", { exact: true })).toHaveCount(2);
+  await setAgent(reopened, "Agent A", "deterministic");
+  await setAgent(reopened, "Agent B", "deterministic-alt");
+  await sendToBoth(reopened, "Continue the saved comparison");
+  await expect(reopened.getByText("Completed · deterministic", { exact: true })).toBeVisible();
+  await expect(reopened.getByText("Completed · deterministic-alt", { exact: true })).toBeVisible();
+});
+
+test("switches between the artifacts from the same turn and uses one lane on phones", async ({ page }) => {
+  await page.goto("/compare");
+  const left = page.getByRole("region", { name: "Agent A", exact: true });
+  const right = page.getByRole("region", { name: "Agent B", exact: true });
+  await sendToBoth(page, "Create an interactive sales dashboard");
+  const open = left.getByRole("button", { name: "Open Sales dashboard preview" });
+  await expect(right.getByRole("button", { name: "Open Sales dashboard preview" })).toBeVisible();
+  await sendToBoth(page, "Create an interactive calculator");
+  await expect(right.getByRole("button", { name: "Open Calculator preview" })).toBeVisible();
+  await open.click();
+  const dialog = page.getByRole("dialog", { name: "Comparison artifact preview" });
+  const iframe = dialog.locator("iframe");
+  const firstPath = await iframe.getAttribute("src");
+  await expect(iframe).toHaveAttribute("sandbox", "allow-scripts");
+  await dialog.getByRole("button", { name: "Agent B", exact: true }).click();
+  await expect(iframe).not.toHaveAttribute("src", firstPath!);
+  await expect(iframe.contentFrame().getByRole("heading", { name: "Sales dashboard" })).toBeVisible();
+  await iframe.contentFrame().getByLabel("Region").selectOption("South");
+  await expect(iframe.contentFrame().getByRole("row", { name: /Valley Store/ })).toBeVisible();
+  await dialog.getByRole("button", { name: "Close artifact workspace" }).click();
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expect(left).toBeVisible();
+  await expect(right).toBeHidden();
+  await page.getByRole("group", { name: "Visible agent" }).getByRole("button", { name: "Agent B" }).click();
+  await expect(right).toBeVisible();
+  await expect(left).toBeHidden();
+  await expect(page.getByRole("textbox", { name: "Message both agents" })).toBeVisible();
+});
+
+test("gives both lanes the same CSV attachment", async ({ page }) => {
+  test.skip(process.env.TEST_CSV_SANDBOX !== "1", "Requires local Docker and the sandbox image.");
+  await page.goto("/compare");
+  await page.getByLabel("Attach CSV").setInputFiles({
+    name: "regions.csv", mimeType: "text/csv", buffer: Buffer.from("region\nEast\nWest\n"),
+  });
+  await sendToBoth(page, "Count the rows in the CSV");
+  for (const name of ["Agent A", "Agent B"]) {
+    await expect(page.getByRole("region", { name, exact: true }).getByText("CSV data rows: 2.")).toBeVisible();
+  }
+  const saved = await savedComparison(page);
+  expect(saved.lanes.map((lane) => lane.csv_file?.filename)).toEqual(["regions.csv", "regions.csv"]);
+});

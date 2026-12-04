@@ -2,11 +2,12 @@ import { Fragment, useEffect, useRef, useState, type FormEvent } from "react";
 import { createRoot } from "react-dom/client";
 
 import {
-  loadConversation, loadModels, retryReply, stopRun, streamReply,
+  effortLabels, loadConversation, loadModels, retryReply, stopRun, streamReply, toolProgress,
   type ArtifactVersion, type CsvAttachment, type CsvFile, type Message, type ModelCatalog, type ModelRun,
   type ReasoningEffort, type ReplyEvent, type ToolAction,
 } from "./conversation";
 import { AppearanceControl } from "./AppearanceControl";
+import { ComparePage } from "./ComparePage";
 import { ArtifactPreview } from "./ArtifactPreview";
 import { ArtifactWorkspace, NARROW_ARTIFACT_LAYOUT, type ArtifactView } from "./ArtifactWorkspace";
 import { ConversationHistory } from "./ConversationHistory";
@@ -18,12 +19,6 @@ import "./styles.css";
 
 const narrowSidebarLayout = "(max-width: 47.5rem)";
 const sidebarPreference = "clear-sky.sidebar";
-const effortLabels: Record<ReasoningEffort, string> = {
-  none: "None", low: "Low", medium: "Medium", high: "High", xhigh: "Extra high", max: "Maximum",
-};
-const toolProgress: Record<ToolAction, string> = {
-  create: "Creating HTML artifact…", revise: "Revising HTML artifact…", analyze_csv: "Analyzing CSV…",
-};
 
 function App() {
   const [initialId] = useState(
@@ -344,12 +339,18 @@ function App() {
             </div>
             {selectedArtifact && (
               <button ref={artifactsButton} type="button" className="artifacts-toggle"
+                aria-label="Artifacts" title="Artifacts"
                 aria-expanded={showArtifacts} aria-controls={showArtifacts ? "artifact-workspace" : undefined}
                 onClick={() => setArtifactOpen((value) => !value)}>
-                <WorkspaceIcon name="chart" />Artifacts
+                <WorkspaceIcon name="chart" /><span className="artifacts-toggle-label">Artifacts</span>
               </button>
             )}
-            <AppearanceControl />
+            <div className="workspace-actions">
+              <a className="icon-button" href="/compare" aria-label="Compare agents" title="Compare agents">
+                <WorkspaceIcon name="compare" />
+              </a>
+              <AppearanceControl />
+            </div>
           </header>
           <div
             className="transcript"
@@ -525,4 +526,6 @@ function App() {
   );
 }
 
-createRoot(document.getElementById("root")!).render(<App />);
+createRoot(document.getElementById("root")!).render(
+  window.location.pathname.replace(/\/$/, "") === "/compare" ? <ComparePage /> : <App />,
+);

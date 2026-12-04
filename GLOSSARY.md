@@ -34,7 +34,7 @@ One recorded part of a model run, such as a model request or Python execution.
 
 **Comparison**
 
-Two model runs that use the same input messages and system prompt.
+Two agent conversations that receive the same user messages. Each lane keeps its own replies and can use different settings.
 
 **Eval case**
 

@@ -5,8 +5,8 @@ export function ArtifactPreview({ artifact, open, onOpen, onRevise, disabled }: 
   artifact: ArtifactVersion;
   open: boolean;
   onOpen: () => void;
-  onRevise: () => void;
-  disabled: boolean;
+  onRevise?: () => void;
+  disabled?: boolean;
 }) {
   return (
     <section className="artifact" aria-label={`${artifact.title} version ${artifact.version}`}>
@@ -25,14 +25,14 @@ export function ArtifactPreview({ artifact, open, onOpen, onRevise, disabled }: 
             <small>HTML saved · Version {artifact.version}</small>
           </span>
         </button>
-        <button
+        {onRevise && <button
           type="button"
           aria-label={`Revise ${artifact.title}`}
           onClick={onRevise}
           disabled={disabled}
         >
           Revise
-        </button>
+        </button>}
       </div>
     </section>
   );

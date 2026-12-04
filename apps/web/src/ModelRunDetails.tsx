@@ -42,6 +42,16 @@ function CostDetails({ cost }: { cost: ModelRun["cost"] }) {
   );
 }
 
+export function ModelRunMetrics({ run }: { run: ModelRun }) {
+  return (
+    <dl className="compare-metrics">
+      <div><dt>First text</dt><dd>{milliseconds(run.first_text_ms)}</dd></div>
+      <div><dt>Total</dt><dd>{milliseconds(run.total_latency_ms)}</dd></div>
+      <div><dt>Cost</dt><dd>{costText(run.cost)}</dd></div>
+    </dl>
+  );
+}
+
 export function ModelRunDetails({ run, conversationId, artifacts, onOpenArtifact }: {
   run: ModelRun;
   conversationId: string | null;

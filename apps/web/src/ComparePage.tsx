@@ -1,0 +1,270 @@
+import { useEffect, useState, type FormEvent } from "react";
+import { AppearanceControl } from "./AppearanceControl";
+import { CompareArtifact, CompareSettings, type ArtifactSelection } from "./CompareDialogs";
+import { activeRun, CompareLane, laneFrom, type LaneState } from "./CompareLane";
+import {
+  comparisonUrl, listComparisons, loadComparison, sideNames, sides, streamComparison,
+  type AgentSettings, type Comparison, type ComparisonSummary, type Pair, type Side,
+} from "./comparison";
+import { loadModels, stopRun, type CsvAttachment, type ModelCatalog, type ReplyEvent } from "./conversation";
+import { CsvAttachmentControl } from "./CsvAttachmentControl";
+import { WorkspaceIcon } from "./WorkspaceIcon";
+import "./compare.css";
+
+function settingsFor(catalog: ModelCatalog, comparison: Comparison | null, side: Side): AgentSettings {
+  const last = comparison?.lanes[side].model_runs.at(-1);
+  const model = last && catalog.models.includes(last.model) ? last.model : (catalog.models[side] ?? catalog.models[0]);
+  return {
+    model,
+    system_prompt: last?.system_prompt ?? null,
+    reasoning_effort: catalog.reasoning?.[model]?.efforts.find((effort) => effort === last?.settings?.reasoning_effort),
+  };
+}
+
+function replaceSide<T>(pair: Pair<T>, side: Side, value: T): Pair<T> {
+  return side === 0 ? [value, pair[1]] : [pair[0], value];
+}
+
+function savedLanes(saved: Comparison, previous: Pair<LaneState>): Pair<LaneState> {
+  function restore(side: Side) {
+    const lane = laneFrom(saved.lanes[side]);
+    return { ...lane, stopping: Boolean(activeRun(lane)) && previous[side].stopping, error: previous[side].error };
+  }
+  return [restore(0), restore(1)];
+}
+
+function applyReply(lane: LaneState, event: ReplyEvent): LaneState {
+  switch (event.type) {
+    case "start":
+      return {
+        ...lane, id: event.conversation_id, csv: event.csv_file, messages: [...lane.messages, event.message],
+        runs: [...lane.runs, event.run], reply: "", tool: null, error: "",
+      };
+    case "delta":
+      return { ...lane, reply: lane.reply + event.text };
+    case "tool_started":
+      return { ...lane, tool: event.action };
+    default:
+      return {
+        ...lane, reply: "", tool: null, stopping: false,
+        messages: event.message ? [...lane.messages, event.message] : lane.messages,
+        runs: lane.runs.map((run) => run.id === event.run_id ? event.run : run),
+      };
+  }
+}
+
+export function ComparePage() {
+  const [initialId] = useState(() => new URLSearchParams(location.search).get("comparison"));
+  const [comparison, setComparison] = useState<ComparisonSummary | null>(null);
+  const [recent, setRecent] = useState<ComparisonSummary[]>([]);
+  const [lanes, setLanes] = useState<Pair<LaneState>>(() => [laneFrom(), laneFrom()]);
+  const [catalog, setCatalog] = useState<ModelCatalog | null>(null);
+  const [agents, setAgents] = useState<Pair<AgentSettings> | null>(null);
+  const [draft, setDraft] = useState("");
+  const [loading, setLoading] = useState(true);
+  const [sending, setSending] = useState(false);
+  const [error, setError] = useState("");
+  const [historyError, setHistoryError] = useState("");
+  const [pendingCsv, setPendingCsv] = useState<CsvAttachment | null>(null);
+  const [readingCsv, setReadingCsv] = useState(false);
+  const [mobileLane, setMobileLane] = useState<Side>(0);
+  const [settingsSide, setSettingsSide] = useState<Side | null>(null);
+  const [artifact, setArtifact] = useState<ArtifactSelection | null>(null);
+  const comparisonId = comparison?.id ?? null;
+  const running = lanes.some(activeRun);
+  const recovering = running && !sending;
+  const busy = sending || running || readingCsv;
+  const sharedCsv = lanes[0].csv ?? lanes[1].csv;
+
+  function updateLane(side: Side, update: (lane: LaneState) => LaneState) {
+    setLanes((previous) => replaceSide(previous, side, update(previous[side])));
+  }
+
+  useEffect(() => {
+    const request = new AbortController();
+    void Promise.all([
+      loadModels(request.signal), initialId ? loadComparison(initialId, request.signal) : null,
+    ]).then(([models, saved]) => {
+      if (request.signal.aborted) return;
+      setCatalog(models);
+      setAgents([settingsFor(models, saved, 0), settingsFor(models, saved, 1)]);
+      if (saved) {
+        setComparison(saved);
+        setLanes([laneFrom(saved.lanes[0]), laneFrom(saved.lanes[1])]);
+      }
+    }).catch((cause: unknown) => {
+      if (!request.signal.aborted) setError(cause instanceof Error ? cause.message : "Could not open Compare.");
+    }).finally(() => {
+      if (!request.signal.aborted) setLoading(false);
+    });
+    void listComparisons(request.signal).then((items) => {
+      if (!request.signal.aborted) {
+        setRecent((current) => [...current, ...items.filter((item) => !current.some(({ id }) => id === item.id))]);
+      }
+    }).catch(() => {
+      if (!request.signal.aborted) setHistoryError("Could not load saved comparisons.");
+    });
+    return () => request.abort();
+  }, [initialId]);
+
+  useEffect(() => {
+    if (!comparisonId || !recovering) return;
+    const id = comparisonId;
+    const request = new AbortController();
+    let timer: number;
+    async function refresh() {
+      const saved = await loadComparison(id, request.signal).catch(() => null);
+      if (request.signal.aborted) return;
+      if (saved) {
+        setLanes((previous) => savedLanes(saved, previous));
+        if (!saved.lanes.some((lane) => lane.model_runs.some((run) => run.status === "running"))) return;
+      }
+      timer = window.setTimeout(() => void refresh(), 350);
+    }
+    timer = window.setTimeout(() => void refresh(), 350);
+    return () => {
+      request.abort();
+      window.clearTimeout(timer);
+    };
+  }, [comparisonId, recovering]);
+
+  async function send(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const content = draft.trim();
+    if (loading || busy || !agents || !content) return;
+    setSending(true);
+    setDraft("");
+    setError("");
+    setLanes(([left, right]) => [{ ...left, error: "" }, { ...right, error: "" }]);
+    const finished: Pair<boolean> = [false, false];
+    let acceptedId: string | null = null;
+    let reconcile = false;
+    try {
+      for await (const update of streamComparison({
+        comparison_id: comparisonId, content, agents, csv_attachment: pendingCsv ?? undefined,
+      })) {
+        if (update.type === "comparison") {
+          const saved = update.comparison;
+          acceptedId = saved.id;
+          setComparison(saved);
+          setPendingCsv(null);
+          setRecent((items) => [saved, ...items.filter((item) => item.id !== saved.id)]);
+          history.replaceState(null, "", comparisonUrl(saved.id));
+        } else if (update.type === "lane_error") {
+          reconcile = true;
+          finished[update.lane] = true;
+          updateLane(update.lane, (lane) => ({
+            ...lane, reply: "", error: "This reply stopped before it finished.",
+          }));
+        } else {
+          finished[update.lane] = !["start", "delta", "tool_started"].includes(update.event.type);
+          updateLane(update.lane, (lane) => applyReply(lane, update.event));
+        }
+      }
+      if (!finished.every(Boolean)) throw new Error("The reply stream closed. Check both lanes before continuing.");
+    } catch (cause) {
+      if (acceptedId) reconcile = true;
+      else setDraft(content);
+      setError(cause instanceof Error ? cause.message : "Could not send to both agents.");
+    } finally {
+      if (reconcile && acceptedId) {
+        const saved = await loadComparison(acceptedId).catch(() => null);
+        if (saved) setLanes((previous) => savedLanes(saved, previous));
+      }
+      setSending(false);
+    }
+  }
+
+  async function stop(side: Side) {
+    const run = activeRun(lanes[side]);
+    if (!run || lanes[side].stopping) return;
+    updateLane(side, (lane) => ({ ...lane, stopping: true }));
+    try {
+      await stopRun(run.id);
+    } catch (cause) {
+      updateLane(side, (lane) => ({
+        ...lane, stopping: false,
+        error: cause instanceof Error ? cause.message : "Could not stop the reply.",
+      }));
+    }
+  }
+
+  const stopAvailable = sides.some((side) => activeRun(lanes[side]) && !lanes[side].stopping);
+  const choices = comparison && !recent.some((item) => item.id === comparison.id) ? [comparison, ...recent] : recent;
+
+  return (
+    <div className="app compare-app">
+      <header className="compare-topbar">
+        <a className="compare-brand" href="/">
+          <span className="brand-mark" aria-hidden="true"><i /><i /><i /></span>
+          Clear Sky
+        </a>
+        <span className="compare-breadcrumb">Compare</span>
+        <div className="compare-navigation">
+          <select aria-label="Saved comparisons" value={comparisonId ?? ""} onChange={(event) => {
+            if (event.target.value) location.assign(comparisonUrl(event.target.value));
+          }}>
+            <option value="" disabled>Saved comparisons</option>
+            {choices.map((item) => <option key={item.id} value={item.id}>{item.title}</option>)}
+          </select>
+          <a className="icon-button" href="/compare" aria-label="New comparison" title="New comparison">
+            <WorkspaceIcon name="plus" />
+          </a>
+          <AppearanceControl />
+        </div>
+      </header>
+      <main className="compare-workspace" data-mobile-lane={mobileLane}>
+        <header className="compare-heading">
+          <h1>{comparison?.title ?? "Compare agents"}</h1>
+          <p>{catalog?.provider ? `${catalog.provider} · ` : ""}One composer for both agents</p>
+          {historyError && <p role="status">{historyError}</p>}
+        </header>
+        <div className="compare-mobile-lanes" role="group" aria-label="Visible agent">
+          {sides.map((side) => <button key={side} type="button" className="compare-button"
+            aria-pressed={mobileLane === side} onClick={() => setMobileLane(side)}>{sideNames[side]}</button>)}
+        </div>
+        <div className="compare-lanes">
+          {sides.map((side) => (
+            <CompareLane key={side} side={side} lane={lanes[side]} settings={agents?.[side]}
+              canEdit={Boolean(agents) && !busy} selectedVersion={artifact?.side === side ? artifact.version.id : undefined}
+              onSettings={() => setSettingsSide(side)} onStop={() => void stop(side)}
+              onArtifact={(version) => setArtifact({ side, version })} />
+          ))}
+        </div>
+        <footer className="composer-wrap compare-composer-wrap">
+          <form className="composer" onSubmit={(event) => void send(event)}>
+            {loading && <p role="status">Opening Compare…</p>}
+            {error && <p role="alert">{error}</p>}
+            {sending && !running && <p role="status">Starting both agents…</p>}
+            <label className="visually-hidden" htmlFor="compare-message">Message both agents</label>
+            <textarea id="compare-message" rows={2} placeholder={comparison ? "Ask both agents a follow-up…" : "Send the same prompt to both agents…"}
+              value={draft} onChange={(event) => setDraft(event.target.value)}
+              disabled={loading || !agents} onKeyDown={(event) => {
+                if (event.key !== "Enter" || !event.metaKey || event.altKey || event.ctrlKey ||
+                  event.shiftKey || event.nativeEvent.isComposing) return;
+                event.preventDefault();
+                if (!event.repeat) event.currentTarget.form?.requestSubmit();
+              }} />
+            <div className="compare-composer-controls">
+              <CsvAttachmentControl attached={sharedCsv} pending={pendingCsv} disabled={loading || busy || !agents}
+                loading={readingCsv} onChange={setPendingCsv} onLoading={setReadingCsv} onError={setError} />
+              {sending || running
+                ? <button type="button" className="compare-button" disabled={!stopAvailable}
+                  onClick={() => { void Promise.all(sides.map(stop)); }}>Stop both</button>
+                : <button type="submit" className="compare-primary" aria-keyshortcuts="Meta+Enter"
+                  disabled={loading || busy || !agents || !draft.trim()}>
+                  Send to both <WorkspaceIcon name="send" />
+                </button>}
+            </div>
+          </form>
+        </footer>
+      </main>
+      {settingsSide !== null && agents && catalog && (
+        <CompareSettings side={settingsSide} initial={agents[settingsSide]} catalog={catalog}
+          onSave={(updated) => setAgents(replaceSide(agents, settingsSide, updated))}
+          onClose={() => setSettingsSide(null)} />
+      )}
+      {artifact && <CompareArtifact selection={artifact} lanes={lanes} onSelect={setArtifact} onClose={() => setArtifact(null)} />}
+    </div>
+  );
+}

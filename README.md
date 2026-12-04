@@ -67,6 +67,16 @@ OpenAI receives the saved conversation messages and the system prompt for each l
 
 Costs for supported OpenAI models use verified Standard rates. Estimates include uncached input, cached input, billed cache writes, and output. They use long-context rates when applicable. Each estimate shows the rate source and date. The app shows missing usage or cost as **Unavailable**. [OpenAI pricing](https://developers.openai.com/api/docs/pricing)
 
+## Compare two agents
+
+Open **Compare agents** in the workspace header. Set the model, system prompt, and reasoning effort for each lane. Use the shared composer to send a prompt to both agents. On a narrow screen, use **Agent A** and **Agent B** to switch lanes.
+
+Both lanes accept the same prompt and run in parallel. Each agent uses its own conversation history. Attach a CSV once to give both agents the same file. Each lane uses the same tools as a normal conversation.
+
+Each lane shows its own reply, timing, and available cost. Use a lane’s **Stop** button to stop that reply, or select **Stop both**. Open an artifact card and use the agent buttons to switch between the artifacts from that turn.
+
+Open **Saved comparisons** to resume both lanes and restore their last run settings. The regular conversation sidebar lists standalone chats.
+
 ## Analyze a CSV
 
 Start local Docker and download the sandbox image once.
@@ -238,6 +248,10 @@ The server sends JSON in Server-Sent Events. Each event includes a model run ID.
 `POST /api/model-runs/{run_id}/cancel` requests cancellation. Repeat the request safely for the same run ID. Wait for the `cancelled` event or the final run status before sending a follow-up. A reply that already completed stays saved.
 
 `GET /api/conversations/{conversation_id}` returns saved messages and run details. `GET /api/model-runs/{run_id}` also returns the input snapshot.
+
+`GET /api/comparisons` lists saved pairs. `GET /api/comparisons/{comparison_id}` returns the pair and its two conversations.
+
+`POST /api/comparisons/stream` accepts an optional comparison ID, one prompt, and two agent configurations in lane order. It accepts an optional shared CSV. The API saves both runs in one transaction. It sends a comparison event, then wraps reply events with a lane index of `0` or `1`. The two runs share a `comparison_turn_id`.
 
 `GET /api/conversations/{conversation_id}/artifact-versions/{version_id}/preview` returns the saved HTML for that conversation and version. Message attachments contain the version ID, artifact ID, version number, and title.
 

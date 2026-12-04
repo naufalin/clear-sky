@@ -1,5 +1,6 @@
 const paths = {
   sidebar: "M4 5h16v14H4zM9 5v14",
+  compare: "M3 5h7v14H3zM14 5h7v14h-7z",
   plus: "M12 5v14M5 12h14",
   search: "m20 20-4.5-4.5M17 11a6 6 0 1 1-12 0 6 6 0 0 1 12 0Z",
   rename: "m5 16-1 4 4-1L20 7l-3-3L5 16Zm10-10 3 3",

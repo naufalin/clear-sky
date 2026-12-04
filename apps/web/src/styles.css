@@ -93,6 +93,12 @@ button:not(:disabled), select:not(:disabled) { cursor: pointer; }
   flex: none;
 }
 
+.workspace-actions {
+  display: flex;
+  flex: none;
+  gap: 0.3rem;
+}
+
 .workspace-title {
   flex: 1;
   min-width: 0;
@@ -466,8 +472,18 @@ button:not(:disabled), select:not(:disabled) { cursor: pointer; }
 
   .workspace-nav { grid-area: 1 / 1; justify-self: start; }
   .artifacts-toggle { grid-area: 1 / 2; }
-  .appearance-control { grid-area: 1 / 3; }
+  .workspace-actions { grid-area: 1 / 3; }
   .workspace-title { grid-area: 2 / 1 / 3 / -1; }
+}
+
+@media (max-width: 23rem) {
+  .workspace-header .artifacts-toggle {
+    width: 2.75rem;
+    min-height: 2.75rem;
+    padding: 0;
+  }
+
+  .artifacts-toggle-label { display: none; }
 }
 
 .workspace {

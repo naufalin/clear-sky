@@ -9,11 +9,15 @@ from fastapi.responses import HTMLResponse, PlainTextResponse
 from fastapi.sse import EventSourceResponse
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 
+from clear_sky.comparisons import Comparisons, ComparisonTurn
 from clear_sky.config import database_url, preview_library_hosts
 from clear_sky.conversations import ActiveTurn, Conversations
 from clear_sky.generation import GenerationProvider
 from clear_sky.providers import configured_provider
 from clear_sky.schemas import (
+    ComparisonEvent,
+    ComparisonSummary,
+    ComparisonView,
     ConversationSummary,
     ConversationView,
     ModelCatalog,
@@ -22,6 +26,7 @@ from clear_sky.schemas import (
     RenameConversation,
     ReplyEvent,
     RetryRun,
+    SendComparison,
     SendMessage,
 )
 
@@ -54,6 +59,7 @@ def create_app(provider: GenerationProvider | None = None) -> FastAPI:
     conversations = Conversations(
         async_sessionmaker(engine, expire_on_commit=False), active_provider
     )
+    comparisons = Comparisons(conversations)
 
     @asynccontextmanager
     async def lifespan(_: FastAPI) -> AsyncIterator[None]:
@@ -162,6 +168,32 @@ def create_app(provider: GenerationProvider | None = None) -> FastAPI:
         turn: Annotated[ActiveTurn, Depends(pending_turn, scope="request")],
     ) -> AsyncIterator[ReplyEvent]:
         async with aclosing(conversations.stream(turn)) as stream:
+            async for event in stream:
+                yield event
+
+    @app.get("/api/comparisons")
+    async def list_comparisons(
+        limit: Annotated[int, Query(ge=1, le=100)] = 30,
+        offset: Annotated[int, Query(ge=0)] = 0,
+    ) -> list[ComparisonSummary]:
+        return await comparisons.list(limit, offset)
+
+    @app.get("/api/comparisons/{comparison_id}")
+    async def read_comparison(comparison_id: UUID) -> ComparisonView:
+        return await comparisons.read(comparison_id)
+
+    async def pending_comparison(body: SendComparison) -> AsyncIterator[ComparisonTurn]:
+        turn = await comparisons.begin(body)
+        try:
+            yield turn
+        finally:
+            await comparisons.cleanup(turn)
+
+    @app.post("/api/comparisons/stream", response_class=EventSourceResponse)
+    async def stream_comparison(
+        turn: Annotated[ComparisonTurn, Depends(pending_comparison, scope="request")],
+    ) -> AsyncIterator[ComparisonEvent]:
+        async with aclosing(comparisons.stream(turn)) as stream:
             async for event in stream:
                 yield event
 
