@@ -1,5 +1,6 @@
 import os
 import re
+from urllib.parse import urlsplit
 
 DEFAULT_PREVIEW_LIBRARY_HOSTS = ("cdn.jsdelivr.net", "cdnjs.cloudflare.com", "unpkg.com")
 DNS_LABEL = re.compile(r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?", re.IGNORECASE | re.ASCII)
@@ -7,6 +8,26 @@ DNS_LABEL = re.compile(r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?", re.IGNORECASE | 
 
 def database_url() -> str:
     return os.environ.get("DATABASE_URL", "postgresql+psycopg://127.0.0.1/clear_sky")
+
+
+def public_origin() -> str | None:
+    value = os.environ.get("CLEAR_SKY_PUBLIC_ORIGIN", "").strip()
+    if not value:
+        return None
+    url = urlsplit(value)
+    if (
+        url.scheme != "https"
+        or not url.hostname
+        or url.username is not None
+        or url.path
+        or url.query
+        or url.fragment
+        or value != f"https://{url.netloc}"
+        or url.netloc != url.netloc.lower()
+        or url.port == 443
+    ):
+        raise ValueError("Set CLEAR_SKY_PUBLIC_ORIGIN to the exact HTTPS origin without a path.")
+    return value
 
 
 def openai_models(*, discover: bool = False) -> tuple[str, ...]:

@@ -287,6 +287,7 @@ test("keeps earlier versions on failure and rejects targets from another convers
   await sendPrompt(page, "Start a separate conversation");
   const other = new URL(page.url()).searchParams.get("conversation");
   const rejected = await page.request.post("/api/conversations/stream", {
+    headers: { Origin: new URL(page.url()).origin },
     data: {
       conversation_id: other,
       content: "Edit the other dashboard",

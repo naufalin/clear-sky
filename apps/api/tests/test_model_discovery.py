@@ -2,10 +2,12 @@ import asyncio
 import os
 import unittest
 from unittest.mock import AsyncMock, patch
+from uuid import uuid4
 
 from httpx2 import ASGITransport, AsyncClient, MockTransport, Request, Response
 from openai import AsyncOpenAI
 
+from clear_sky.auth import SignedIn, current_account
 from clear_sky.generation import DeterministicProvider
 from clear_sky.main import create_app
 from clear_sky.model_discovery import CatalogSource, discover_openrouter
@@ -53,6 +55,9 @@ class ModelDiscoveryTests(unittest.IsolatedAsyncioTestCase):
                 ),
             ):
                 app = create_app(provider)
+                app.dependency_overrides[current_account] = lambda: SignedIn(
+                    id=uuid4(), username="catalog-test"
+                )
             async with AsyncClient(
                 transport=ASGITransport(app), base_url="http://localhost"
             ) as api:

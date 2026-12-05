@@ -1,3 +1,4 @@
+import { apiFetch } from "./auth";
 import { useEffect, useRef, useState } from "react";
 import { artifactVersionPath, type ArtifactVersion } from "./conversation";
 import { WorkspaceIcon } from "./WorkspaceIcon";
@@ -18,7 +19,7 @@ function ArtifactSource({ path }: { path: string }) {
 
   useEffect(() => {
     const request = new AbortController();
-    void fetch(path, { signal: request.signal }).then(async (response) => {
+    void apiFetch(path, { signal: request.signal }).then(async (response) => {
       if (!response.ok) throw new Error("Could not load HTML source.");
       const html = await response.text();
       if (!request.signal.aborted) setSource(html);

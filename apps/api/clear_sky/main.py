@@ -4,18 +4,20 @@ from collections.abc import AsyncIterator
 from contextlib import AsyncExitStack, aclosing, asynccontextmanager
 from functools import partial
 from typing import Annotated
+from urllib.parse import urlsplit
 from uuid import UUID
 
 import httpx2
-from fastapi import Depends, FastAPI, Query, Response
+from fastapi import APIRouter, Depends, FastAPI, Query, Request, Response
 from fastapi.middleware.trustedhost import TrustedHostMiddleware
 from fastapi.responses import HTMLResponse, PlainTextResponse
 from fastapi.sse import EventSourceResponse
 from openai import AsyncOpenAI
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 
+from clear_sky.auth import Authentication, Login, PrivateApiCache, SignedIn, current_account
 from clear_sky.comparisons import Comparisons, ComparisonTurn
-from clear_sky.config import database_url, preview_library_hosts
+from clear_sky.config import database_url, preview_library_hosts, public_origin
 from clear_sky.conversations import ActiveTurn, Conversations
 from clear_sky.generation import GenerationProvider, ProviderId
 from clear_sky.model_discovery import CatalogSource, discover_openai, discover_openrouter
@@ -39,6 +41,8 @@ from clear_sky.schemas import (
     SendComparison,
     SendMessage,
 )
+
+User = Annotated[SignedIn, Depends(current_account)]
 
 
 def preview_policy(library_hosts: tuple[str, ...]) -> str:
@@ -105,8 +109,9 @@ def create_app(
             await source.read()
 
     engine = create_async_engine(database_url(), hide_parameters=True)
+    sessions = async_sessionmaker(engine, expire_on_commit=False)
     conversations = Conversations(
-        async_sessionmaker(engine, expire_on_commit=False),
+        sessions,
         active_provider,
         additional_providers=additional_providers,
         refresh_models=refresh_models,
@@ -144,9 +149,30 @@ def create_app(
         )
 
     app = FastAPI(title="Clear Sky", lifespan=lifespan)
-    app.add_middleware(TrustedHostMiddleware, allowed_hosts=["127.0.0.1", "localhost"])
+    origin = public_origin()
+    trusted_host = urlsplit(origin).hostname if origin else None
+    app.add_middleware(
+        TrustedHostMiddleware,
+        allowed_hosts=[trusted_host] if trusted_host else ["127.0.0.1", "localhost"],
+    )
+    app.add_middleware(PrivateApiCache)
+    auth = Authentication(sessions, origin)
+    app.state.auth = auth
+    api = APIRouter(prefix="/api", dependencies=[Depends(current_account)])
 
-    @app.get("/api/models")
+    @app.post("/api/session")
+    async def login(body: Login, request: Request, response: Response) -> SignedIn:
+        return await auth.login(body, request, response)
+
+    @app.get("/api/session")
+    async def read_session(user: User) -> SignedIn:
+        return user
+
+    @app.delete("/api/session", status_code=204, response_class=Response)
+    async def logout(request: Request, response: Response) -> None:
+        await auth.logout(request, response)
+
+    @api.get("/models")
     async def list_models(response: Response) -> ModelCatalog:
         response.headers["Cache-Control"] = "no-store"
         groups = tuple(
@@ -167,30 +193,31 @@ def create_app(
             groups=groups,
         )
 
-    @app.get("/api/conversations")
+    @api.get("/conversations")
     async def list_conversations(
+        user: User,
         q: Annotated[str, Query(max_length=200)] = "",
         limit: Annotated[int, Query(ge=1, le=100)] = 30,
         offset: Annotated[int, Query(ge=0)] = 0,
     ) -> list[ConversationSummary]:
-        return await conversations.list_conversations(q.strip(), limit, offset)
+        return await conversations.list_conversations(q.strip(), limit, offset, owner_id=user.id)
 
-    @app.get("/api/conversations/{conversation_id}")
-    async def read_conversation(conversation_id: UUID) -> ConversationView:
-        return await conversations.read(conversation_id)
+    @api.get("/conversations/{conversation_id}")
+    async def read_conversation(conversation_id: UUID, user: User) -> ConversationView:
+        return await conversations.read(conversation_id, owner_id=user.id)
 
-    @app.patch("/api/conversations/{conversation_id}")
+    @api.patch("/conversations/{conversation_id}")
     async def rename_conversation(
-        conversation_id: UUID, body: RenameConversation
+        conversation_id: UUID, body: RenameConversation, user: User
     ) -> ConversationSummary:
-        return await conversations.rename(conversation_id, body.title)
+        return await conversations.rename(conversation_id, body.title, owner_id=user.id)
 
-    @app.get(
-        "/api/conversations/{conversation_id}/artifact-versions/{version_id}/preview",
+    @api.get(
+        "/conversations/{conversation_id}/artifact-versions/{version_id}/preview",
         response_class=HTMLResponse,
     )
-    async def preview_artifact(conversation_id: UUID, version_id: UUID) -> HTMLResponse:
-        html = await conversations.read_artifact_html(conversation_id, version_id)
+    async def preview_artifact(conversation_id: UUID, version_id: UUID, user: User) -> HTMLResponse:
+        html = await conversations.read_artifact_html(conversation_id, version_id, owner_id=user.id)
         return HTMLResponse(
             html,
             headers={
@@ -201,41 +228,43 @@ def create_app(
             },
         )
 
-    @app.get(
-        "/api/conversations/{conversation_id}/artifact-versions/{version_id}/source",
+    @api.get(
+        "/conversations/{conversation_id}/artifact-versions/{version_id}/source",
         response_class=PlainTextResponse,
     )
-    async def artifact_source(conversation_id: UUID, version_id: UUID) -> PlainTextResponse:
-        html = await conversations.read_artifact_html(conversation_id, version_id)
+    async def artifact_source(
+        conversation_id: UUID, version_id: UUID, user: User
+    ) -> PlainTextResponse:
+        html = await conversations.read_artifact_html(conversation_id, version_id, owner_id=user.id)
         return PlainTextResponse(
             html, headers={"Cache-Control": "no-store", "X-Content-Type-Options": "nosniff"}
         )
 
-    @app.get("/api/model-runs/{run_id}")
-    async def read_run(run_id: UUID, response: Response) -> ModelRunRecord:
+    @api.get("/model-runs/{run_id}")
+    async def read_run(run_id: UUID, response: Response, user: User) -> ModelRunRecord:
         response.headers["Cache-Control"] = "no-store"
-        return await conversations.read_run(run_id)
+        return await conversations.read_run(run_id, owner_id=user.id)
 
-    @app.post("/api/model-runs/{run_id}/cancel", status_code=202)
-    async def cancel_run(run_id: UUID) -> Response:
-        conversations.stop(run_id)
+    @api.post("/model-runs/{run_id}/cancel", status_code=202)
+    async def cancel_run(run_id: UUID, user: User) -> Response:
+        await conversations.cancel(run_id, owner_id=user.id)
         return Response(status_code=202)
 
-    async def pending_turn(body: SendMessage) -> AsyncIterator[ActiveTurn]:
-        turn = await conversations.begin(body)
+    async def pending_turn(body: SendMessage, user: User) -> AsyncIterator[ActiveTurn]:
+        turn = await conversations.begin(body, owner_id=user.id)
         try:
             yield turn
         finally:
             await conversations.cleanup(turn)
 
-    async def pending_retry(run_id: UUID, body: RetryRun) -> AsyncIterator[ActiveTurn]:
-        turn = await conversations.retry(run_id, body)
+    async def pending_retry(run_id: UUID, body: RetryRun, user: User) -> AsyncIterator[ActiveTurn]:
+        turn = await conversations.retry(run_id, body, owner_id=user.id)
         try:
             yield turn
         finally:
             await conversations.cleanup(turn)
 
-    @app.post("/api/model-runs/{run_id}/retry", response_class=EventSourceResponse)
+    @api.post("/model-runs/{run_id}/retry", response_class=EventSourceResponse)
     async def retry_reply(
         turn: Annotated[ActiveTurn, Depends(pending_retry, scope="request")],
     ) -> AsyncIterator[ReplyEvent]:
@@ -243,7 +272,7 @@ def create_app(
             async for event in stream:
                 yield event
 
-    @app.post("/api/conversations/stream", response_class=EventSourceResponse)
+    @api.post("/conversations/stream", response_class=EventSourceResponse)
     async def stream_reply(
         turn: Annotated[ActiveTurn, Depends(pending_turn, scope="request")],
     ) -> AsyncIterator[ReplyEvent]:
@@ -251,25 +280,26 @@ def create_app(
             async for event in stream:
                 yield event
 
-    @app.get("/api/comparisons")
+    @api.get("/comparisons")
     async def list_comparisons(
+        user: User,
         limit: Annotated[int, Query(ge=1, le=100)] = 30,
         offset: Annotated[int, Query(ge=0)] = 0,
     ) -> list[ComparisonSummary]:
-        return await comparisons.list(limit, offset)
+        return await comparisons.list(limit, offset, owner_id=user.id)
 
-    @app.get("/api/comparisons/{comparison_id}")
-    async def read_comparison(comparison_id: UUID) -> ComparisonView:
-        return await comparisons.read(comparison_id)
+    @api.get("/comparisons/{comparison_id}")
+    async def read_comparison(comparison_id: UUID, user: User) -> ComparisonView:
+        return await comparisons.read(comparison_id, owner_id=user.id)
 
-    async def pending_comparison(body: SendComparison) -> AsyncIterator[ComparisonTurn]:
-        turn = await comparisons.begin(body)
+    async def pending_comparison(body: SendComparison, user: User) -> AsyncIterator[ComparisonTurn]:
+        turn = await comparisons.begin(body, owner_id=user.id)
         try:
             yield turn
         finally:
             await comparisons.cleanup(turn)
 
-    @app.post("/api/comparisons/stream", response_class=EventSourceResponse)
+    @api.post("/comparisons/stream", response_class=EventSourceResponse)
     async def stream_comparison(
         turn: Annotated[ComparisonTurn, Depends(pending_comparison, scope="request")],
     ) -> AsyncIterator[ComparisonEvent]:
@@ -277,6 +307,7 @@ def create_app(
             async for event in stream:
                 yield event
 
+    app.include_router(api)
     return app
 
 

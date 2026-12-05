@@ -47,7 +47,7 @@ test("retries with the saved provider or an explicitly selected provider", async
   const id = new URL(page.url()).searchParams.get("conversation");
   const response = await page.request.get(`/api/conversations/${id}`);
   const saved = await response.json() as Conversation;
-  const retried = await page.request.post(`/api/model-runs/${saved.model_runs[0].id}/retry`, { data: {} });
+  const retried = await page.request.post(`/api/model-runs/${saved.model_runs[0].id}/retry`, { headers: { Origin: new URL(page.url()).origin }, data: {} });
   await expect(retried).toBeOK();
   expect(await retried.text()).toContain('"provider":"openrouter"');
 
@@ -80,6 +80,7 @@ test("runs separate providers in Compare even when their model IDs match", async
   expect(saved.lanes.map((lane) => lane.model_runs[0].provider)).toEqual(["deterministic", "openrouter"]);
 
   const rejected = await page.request.post("/api/comparisons/stream", {
+    headers: { Origin: new URL(page.url()).origin },
     data: {
       comparison_id: id,
       content: "Count the CSV rows",

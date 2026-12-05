@@ -17,12 +17,13 @@ import { ModelPicker } from "./ModelPicker";
 import { ModelRunDetails } from "./ModelRunDetails";
 import { ReplyMarkdown } from "./ReplyMarkdown";
 import { WorkspaceIcon } from "./WorkspaceIcon";
+import { SessionGate, SignOutButton } from "./SessionGate";
 import "./styles.css";
 
 const narrowSidebarLayout = "(max-width: 47.5rem)";
 const sidebarPreference = "clear-sky.sidebar";
 
-function App() {
+function App({ username }: { username: string }) {
   const [initialId] = useState(
     () => new URLSearchParams(window.location.search).get("conversation") || null,
   );
@@ -325,6 +326,7 @@ function App() {
           data-motion={historyMotion} data-open={historyOverlay} inert={!historyOverlay} tabIndex={-1}
           onClick={(event) => changeHistory(false, event.detail > 0)} />}
         <ConversationHistory activeId={conversationId} open={historyOpen} motion={historyMotion} refresh={historyRefresh}
+          username={username}
           closeButtonRef={hideHistoryButton} onClose={(pointer) => changeHistory(false, pointer)} onRename={setConversationTitle} />
         <main className="workspace" inert={historyOverlay}>
           <header className="workspace-header">
@@ -355,6 +357,7 @@ function App() {
                 <WorkspaceIcon name="compare" />
               </a>
               <AppearanceControl />
+              {!historyOpen && <SignOutButton />}
             </div>
           </header>
           <div
@@ -529,5 +532,6 @@ function App() {
 }
 
 createRoot(document.getElementById("root")!).render(
-  window.location.pathname.replace(/\/$/, "") === "/compare" ? <ComparePage /> : <App />,
+  <SessionGate>{(session) => window.location.pathname.replace(/\/$/, "") === "/compare"
+    ? <ComparePage /> : <App username={session.username} />}</SessionGate>,
 );

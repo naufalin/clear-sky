@@ -1,11 +1,12 @@
 import { useEffect, useState, type FormEvent, type Ref } from "react";
 import { conversationUrl, listConversations, renameConversation, type ConversationSummary } from "./conversation";
 import { WorkspaceIcon } from "./WorkspaceIcon";
+import { SignOutButton } from "./SessionGate";
 
 const pageSize = 20;
 const dateLabel = new Intl.DateTimeFormat(undefined, { month: "short", day: "numeric", year: "numeric" });
 
-export function ConversationHistory({ activeId, open, motion, refresh, closeButtonRef, onClose, onRename }: {
+export function ConversationHistory({ activeId, open, motion, refresh, closeButtonRef, onClose, onRename, username }: {
   activeId: string | null;
   open: boolean;
   motion: boolean;
@@ -13,6 +14,7 @@ export function ConversationHistory({ activeId, open, motion, refresh, closeButt
   closeButtonRef: Ref<HTMLButtonElement>;
   onClose: (pointer: boolean) => void;
   onRename: (title: string) => void;
+  username: string;
 }) {
   const [query, setQuery] = useState("");
   const [page, setPage] = useState(0);
@@ -147,6 +149,10 @@ export function ConversationHistory({ activeId, open, motion, refresh, closeButt
           </div>
         )}
       </div>
+      <footer className="history-account">
+        <span title={username}>{username}</span>
+        <SignOutButton />
+      </footer>
     </aside>
   );
 }

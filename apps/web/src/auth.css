@@ -1,0 +1,87 @@
+.sign-in {
+  display: grid;
+  min-height: 100dvh;
+  align-items: center;
+  justify-items: center;
+  padding: 4rem var(--gutter);
+  background: var(--canvas);
+}
+
+.sign-in-appearance {
+  position: absolute;
+  inset-block-start: var(--gutter);
+  inset-inline-end: var(--gutter);
+}
+
+.sign-in-panel {
+  width: min(100%, 25rem);
+  padding: clamp(1.4rem, 5vw, 2.5rem);
+  border: 1px solid var(--line);
+  border-radius: 1rem;
+  background: var(--surface);
+  box-shadow: 0 0.65rem 2rem var(--shadow);
+}
+
+.sign-in-brand {
+  display: flex;
+  gap: 0.65rem;
+  align-items: center;
+  font-weight: 700;
+}
+
+.sign-in-panel h1 { margin: 1.45rem 0 1.15rem; }
+.sign-in-panel form { display: grid; gap: 0.55rem; }
+.sign-in-panel label { font-weight: 650; }
+
+.sign-in-panel input {
+  width: 100%;
+  min-height: 2.75rem;
+  padding: 0.5rem 0.65rem;
+  border: 1px solid var(--line);
+  border-radius: 0.5rem;
+  background: var(--canvas);
+  font-size: 1rem;
+}
+
+.sign-in-panel input + label { margin-top: 0.45rem; }
+
+.sign-in-panel button, .sign-in-check button {
+  min-height: 2.75rem;
+  margin-top: 0.85rem;
+  padding: 0.5rem 0.9rem;
+  color: var(--on-accent);
+  background: var(--accent);
+  border: 0;
+  border-radius: 0.5rem;
+  font-weight: 700;
+}
+
+.sign-in-panel button:disabled { opacity: 0.65; }
+.sign-in-error { margin: 0.35rem 0 0; color: var(--danger); }
+
+.sign-out { position: relative; }
+.sign-out-error {
+  position: absolute;
+  z-index: 3;
+  inset-inline-end: 0;
+  width: max-content;
+  max-width: 11rem;
+  margin: 0.25rem 0;
+  padding: 0.4rem 0.6rem;
+  border: 1px solid var(--line);
+  border-radius: 0.4rem;
+  background: var(--surface);
+  color: var(--danger);
+}
+
+.history-account {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  padding: 0.45rem 0.8rem;
+  border-top: 1px solid var(--line);
+}
+.history-account > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.history-account .sign-out { flex: none; }
+.history-account .sign-out-error { inset-block-end: 100%; }

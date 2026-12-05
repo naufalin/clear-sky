@@ -1,4 +1,5 @@
 import { defineConfig } from "@playwright/test";
+import { browserSession } from "./tests/browser-auth";
 
 const databaseUrl = process.env.TEST_DATABASE_URL;
 if (!databaseUrl) {
@@ -7,13 +8,15 @@ if (!databaseUrl) {
 
 export default defineConfig({
   testDir: "tests",
-  use: { baseURL: "http://127.0.0.1:5174" },
+  globalSetup: "./tests/browser-auth.ts",
+  use: { baseURL: "http://127.0.0.1:5174", storageState: browserSession },
   webServer: [
     {
-      command: "uv run --locked alembic upgrade head && uv run --locked uvicorn tests.browser_app:app --host 127.0.0.1 --port 8011",
+      command: "uv run --locked alembic upgrade head && uv run --locked python -m tests.browser_accounts && uv run --locked uvicorn tests.browser_app:app --host 127.0.0.1 --port 8011",
       cwd: "../api",
       env: {
         DATABASE_URL: databaseUrl,
+        TEST_DATABASE_URL: databaseUrl,
         CLEAR_SKY_PROVIDER: "deterministic",
         OPENROUTER_API_KEY: "browser-test",
         CLEAR_SKY_PREVIEW_EXTRA_LIBRARY_HOSTS: "library-assets.example.test",

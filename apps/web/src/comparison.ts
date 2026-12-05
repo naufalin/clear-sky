@@ -1,3 +1,4 @@
+import { apiFetch } from "./auth";
 import { streamEvents, type Conversation, type CsvAttachment, type ModelSelection, type ReplyEvent, type ReasoningEffort } from "./conversation";
 
 export type Side = 0 | 1;
@@ -30,13 +31,13 @@ export function comparisonUrl(id: string): string {
 }
 
 export async function listComparisons(signal: AbortSignal): Promise<ComparisonSummary[]> {
-  const response = await fetch("/api/comparisons", { signal });
+  const response = await apiFetch("/api/comparisons", { signal });
   if (!response.ok) throw new Error("Could not load saved comparisons.");
   return response.json() as Promise<ComparisonSummary[]>;
 }
 
 export async function loadComparison(id: string, signal?: AbortSignal): Promise<Comparison> {
-  const response = await fetch(`/api/comparisons/${encodeURIComponent(id)}`, { signal });
+  const response = await apiFetch(`/api/comparisons/${encodeURIComponent(id)}`, { signal });
   if (!response.ok) {
     throw new Error(response.status === 404 ? "Comparison not found." : "Could not open the comparison.");
   }

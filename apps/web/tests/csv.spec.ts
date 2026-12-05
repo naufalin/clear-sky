@@ -124,6 +124,7 @@ test("analyzes an attached CSV again after reopening the conversation", async ({
   expect((await response.json()).csv_file).toEqual({ filename: file.name, size_bytes: file.buffer.length });
 
   const replacement = await page.request.post("/api/conversations/stream", {
+    headers: { Origin: new URL(page.url()).origin },
     data: { conversation_id: id, content: "Replace the file.", csv_attachment: { filename: "other.csv", content: "name\nA\n" } },
   });
   expect(replacement.status()).toBe(409);
@@ -164,6 +165,6 @@ test("retries a failed HTML step with the saved CSV result", async ({ page }) =>
   ]);
   expect(runs[2].settings.csv_result_run_id).toBe(runs[0].id);
 
-  const duplicate = await page.request.post(`/api/model-runs/${runs[1].id}/retry`, { data: {} });
+  const duplicate = await page.request.post(`/api/model-runs/${runs[1].id}/retry`, { headers: { Origin: new URL(page.url()).origin }, data: {} });
   expect(duplicate.status()).toBe(409);
 });

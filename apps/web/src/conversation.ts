@@ -1,3 +1,4 @@
+import { apiFetch } from "./auth";
 export interface ArtifactVersion {
   id: string;
   artifact_id: string;
@@ -167,13 +168,13 @@ export async function listConversations(
   query: string, limit: number, offset: number, signal: AbortSignal,
 ): Promise<ConversationSummary[]> {
   const search = new URLSearchParams({ q: query, limit: String(limit), offset: String(offset) });
-  const response = await fetch(`/api/conversations?${search}`, { signal });
+  const response = await apiFetch(`/api/conversations?${search}`, { signal });
   if (!response.ok) throw new Error("Could not load conversation history.");
   return response.json() as Promise<ConversationSummary[]>;
 }
 
 export async function renameConversation(id: string, title: string): Promise<void> {
-  const response = await fetch(`/api/conversations/${encodeURIComponent(id)}`, {
+  const response = await apiFetch(`/api/conversations/${encodeURIComponent(id)}`, {
     method: "PATCH",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ title }),
@@ -197,13 +198,13 @@ export type ReplyEvent =
   | { type: RunOutcome; run_id: string; run: ModelRun; message: Message | null };
 
 export async function loadModels(signal: AbortSignal): Promise<ModelCatalog> {
-  const response = await fetch("/api/models", { signal });
+  const response = await apiFetch("/api/models", { signal });
   if (!response.ok) throw new Error("Could not load the configured models.");
   return response.json() as Promise<ModelCatalog>;
 }
 
 export async function loadConversation(id: string, signal?: AbortSignal): Promise<Conversation> {
-  const response = await fetch(`/api/conversations/${encodeURIComponent(id)}`, { signal });
+  const response = await apiFetch(`/api/conversations/${encodeURIComponent(id)}`, { signal });
   if (!response.ok) {
     throw new Error(response.status === 404 ? "Conversation not found." : "Could not open the conversation.");
   }
@@ -211,14 +212,14 @@ export async function loadConversation(id: string, signal?: AbortSignal): Promis
 }
 
 export async function loadRunAnalysis(runId: string, signal: AbortSignal): Promise<CsvAnalysisDetails | null> {
-  const response = await fetch(`/api/model-runs/${encodeURIComponent(runId)}`, { signal });
+  const response = await apiFetch(`/api/model-runs/${encodeURIComponent(runId)}`, { signal });
   if (!response.ok) throw new Error("Could not load Python details.");
   const run = await response.json() as { csv_analysis?: CsvAnalysisDetails | null };
   return run.csv_analysis ?? null;
 }
 
 export async function stopRun(id: string): Promise<void> {
-  const response = await fetch(`/api/model-runs/${encodeURIComponent(id)}/cancel`, { method: "POST" });
+  const response = await apiFetch(`/api/model-runs/${encodeURIComponent(id)}/cancel`, { method: "POST" });
   if (!response.ok) throw new Error("Could not stop the model run.");
 }
 
@@ -235,7 +236,7 @@ export function retryReply(id: string, options?: RetryOptions): AsyncGenerator<R
 }
 
 export async function* streamEvents<Event>(path: string, body: object): AsyncGenerator<Event> {
-  const response = await fetch(path, {
+  const response = await apiFetch(path, {
     method: "POST",
     headers: { "Content-Type": "application/json", Accept: "text/event-stream" },
     body: JSON.stringify(body),

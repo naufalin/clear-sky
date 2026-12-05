@@ -79,6 +79,7 @@ test("shows saved provider errors and retries only the failed lane with its save
   await expect(right.getByText(/HTTP 429/)).toBeVisible();
   await setAgent(page, "Agent B", "deterministic-alt", "Use these settings for future turns.");
   const override = await page.request.post(`/api/model-runs/${originalRun.id}/retry`, {
+    headers: { Origin: new URL(page.url()).origin },
     data: { provider: "deterministic", model: "deterministic-alt" },
   });
   expect(override.status()).toBe(422);
@@ -106,7 +107,7 @@ test("shows saved provider errors and retries only the failed lane with its save
     });
   }
 
-  const stale = await page.request.post(`/api/model-runs/${originalRun.id}/retry`, { data: {} });
+  const stale = await page.request.post(`/api/model-runs/${originalRun.id}/retry`, { headers: { Origin: new URL(page.url()).origin }, data: {} });
   expect(stale.status()).toBe(409);
 });
 
@@ -121,6 +122,7 @@ test("keeps the other lane running and rejects a second send while the pair is b
   await expect(left.getByText("Completed · deterministic", { exact: true })).toBeVisible();
   const id = new URL(page.url()).searchParams.get("comparison");
   const duplicate = await page.request.post("/api/comparisons/stream", {
+    headers: { Origin: new URL(page.url()).origin },
     data: { comparison_id: id, content: "Concurrent send", agents: [{ model: "deterministic" }, { model: "deterministic" }] },
   });
   expect(duplicate.status()).toBe(409);
@@ -131,6 +133,7 @@ test("keeps the other lane running and rejects a second send while the pair is b
   expect(saved.lanes.map((lane) => lane.model_runs.map((run) => run.status))).toEqual([["completed"], ["cancelled"]]);
 
   const invalid = await page.request.post("/api/comparisons/stream", {
+    headers: { Origin: new URL(page.url()).origin },
     data: { comparison_id: id, content: "Invalid settings", agents: [{ model: "deterministic" }, { model: "missing-model" }] },
   });
   expect(invalid.status()).toBe(422);

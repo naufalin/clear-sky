@@ -35,7 +35,7 @@ npm ci
 npm run dev
 ```
 
-Open [Clear Sky](http://127.0.0.1:5173). Send a message and wait for the reply. Open a saved chat from the conversation sidebar and send a follow-up.
+Create your first user with the commands in [Set up local accounts](#set-up-local-accounts). Open [Clear Sky](http://127.0.0.1:5173) and sign in. Send a message and wait for the reply. Open a saved chat from the conversation sidebar and send a follow-up.
 
 Chat and Compare fill the browser viewport. Replies and composers keep a narrower reading width on wide screens.
 
@@ -62,7 +62,7 @@ uv run --locked --env-file ../../.env python -m clear_sky.accounts claim-history
 
 Choose your own username in place of `owner`. Use 3 to 64 letters, digits, dots, underscores, or hyphens. Start with a letter or digit. The command uses lowercase usernames. It prompts for a password of 15 to 256 characters. Enter it when prompted.
 
-`claim-history` assigns unowned conversations to the selected account, including both lanes of saved comparisons. Messages, runs, CSVs, and artifacts follow their conversation. Run the command again before the sign-in rollout if you add more conversations in the local app. Sign-in and per-account access checks arrive in the next slice.
+`claim-history` assigns unowned conversations to the selected account, including both lanes of saved comparisons. Messages, runs, CSVs, and artifacts follow their conversation. Run it for your account to see the work saved before sign-in.
 
 Use these commands to manage another account. The reset and disable commands revoke that account's sessions. Disabling an account keeps its saved work.
 
@@ -71,6 +71,10 @@ uv run --locked --env-file ../../.env python -m clear_sky.accounts create guest
 uv run --locked --env-file ../../.env python -m clear_sky.accounts reset-password guest
 uv run --locked --env-file ../../.env python -m clear_sky.accounts disable guest
 ```
+
+Use **Sign out** in the sidebar or in the Compare header. Each account can open its own conversations, comparisons, saved runs, CSVs, and artifacts. Sessions last seven days. Clear Sky limits repeated sign-in attempts by username and client address.
+
+For a hosted app, serve the web app and `/api` under one HTTPS origin. Set `CLEAR_SKY_PUBLIC_ORIGIN` to that exact origin, such as `https://clear-sky.example.com`. This sets the allowed host and enables secure session cookies. If you use a reverse proxy, configure Uvicorn to trust forwarded client addresses from that proxy only.
 
 ## Use OpenAI
 
@@ -262,11 +266,13 @@ npm run build
 TEST_DATABASE_URL='postgresql+psycopg://127.0.0.1/clear_sky_test' npm test
 ```
 
-Playwright applies the migration and starts the API and web app on local ports 8011 and 5174. Chromium checks conversations, model runs, preview isolation, and artifact revisions against the test database.
+Playwright applies the migration, creates test accounts, and starts the API and web app on ports 8011 and 5174. Chromium checks sign-in, account isolation, conversations, model runs, and artifact previews against the test database.
 
 Set `TEST_CSV_SANDBOX=1` when you run the Python and browser suites to include checks that use local Docker.
 
 ## Conversation API
+
+`POST /api/session` accepts a username and password and sets the session cookie. `GET /api/session` returns the signed-in account. `DELETE /api/session` revokes the session and clears the cookie. Send the matching `Origin` header on requests that change data.
 
 `GET /api/models` returns the default provider, its selectable models, and their reasoning options. The `groups` list describes the provider catalogs. Each group has a `provider_id`, a status, a `selectable` flag, a `tools_enabled` flag, and model entries. Check the model's `supports_tools` flag for artifact and CSV support.
 

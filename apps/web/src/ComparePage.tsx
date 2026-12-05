@@ -8,6 +8,7 @@ import {
 } from "./comparison";
 import { loadModels, modelCanUseTools, modelSelectionFor, reasoningFor, retryReply, selectableModelGroup, stopRun, type CsvAttachment, type ModelCatalog, type ReplyEvent } from "./conversation";
 import { CsvAttachmentControl } from "./CsvAttachmentControl";
+import { SignOutButton } from "./SessionGate";
 import { WorkspaceIcon } from "./WorkspaceIcon";
 import "./compare.css";
 
@@ -239,6 +240,7 @@ export function ComparePage() {
             <WorkspaceIcon name="plus" />
           </a>
           <AppearanceControl />
+          <SignOutButton />
         </div>
       </header>
       <main className="compare-workspace" data-mobile-lane={mobileLane}>

@@ -43,9 +43,10 @@ test("shows artifact progress and retries the same saved turn with a new effort"
   });
   const record = await (await page.request.get(`/api/model-runs/${saved.model_runs[1].id}`)).json();
   expect(record.input_messages).toEqual([{ role: "user", content: failed.messages[0].content }]);
-  const stale = await page.request.post(`/api/model-runs/${saved.model_runs[0].id}/retry`, { data: {} });
+  const stale = await page.request.post(`/api/model-runs/${saved.model_runs[0].id}/retry`, { headers: { Origin: new URL(page.url()).origin }, data: {} });
   expect(stale.status()).toBe(409);
   const unsupported = await page.request.post("/api/conversations/stream", {
+    headers: { Origin: new URL(page.url()).origin },
     data: { content: "Try unsupported effort", model: "deterministic", reasoning_effort: "high" },
   });
   expect(unsupported.status()).toBe(422);

@@ -9,9 +9,8 @@ from uuid import UUID, uuid4
 from anyio import create_memory_object_stream, create_task_group
 from anyio.abc import ObjectSendStream
 from fastapi import HTTPException
-from sqlalchemy import select
 
-from clear_sky.conversations import ActiveTurn, Conversations
+from clear_sky.conversations import ActiveTurn, Conversations, owned_comparisons
 from clear_sky.models import MAX_CONVERSATION_TITLE_LENGTH, Comparison, Conversation
 from clear_sky.schemas import (
     ComparisonEvent,
@@ -40,24 +39,26 @@ class Comparisons:
     def __init__(self, conversations: Conversations) -> None:
         self.conversations = conversations
 
-    async def list(self, limit: int, offset: int) -> list[ComparisonSummary]:
+    async def list(self, limit: int, offset: int, *, owner_id: UUID) -> list[ComparisonSummary]:
         async with self.conversations.sessions() as session:
             rows = await session.scalars(
-                select(Comparison)
+                owned_comparisons(owner_id)
                 .order_by(Comparison.updated_at.desc(), Comparison.id.desc())
                 .limit(limit)
                 .offset(offset)
             )
             return [ComparisonSummary.model_validate(row) for row in rows]
 
-    async def read(self, comparison_id: UUID) -> ComparisonView:
+    async def read(self, comparison_id: UUID, *, owner_id: UUID) -> ComparisonView:
         async with self.conversations.sessions() as session:
-            comparison = await session.get(Comparison, comparison_id)
+            comparison = await session.scalar(
+                owned_comparisons(owner_id).where(Comparison.id == comparison_id)
+            )
             if comparison is None:
                 raise HTTPException(status_code=404, detail="Comparison not found.")
         left, right = await asyncio.gather(
-            self.conversations.read(comparison.left_id),
-            self.conversations.read(comparison.right_id),
+            self.conversations.read(comparison.left_id, owner_id=owner_id),
+            self.conversations.read(comparison.right_id, owner_id=owner_id),
         )
         return ComparisonView(
             id=comparison.id,
@@ -66,14 +67,14 @@ class Comparisons:
             lanes=(left, right),
         )
 
-    async def begin(self, body: SendComparison) -> ComparisonTurn:
+    async def begin(self, body: SendComparison, *, owner_id: UUID) -> ComparisonTurn:
         async with self.conversations.sessions.begin() as session:
             now = datetime.now(UTC)
             if body.comparison_id is None:
                 first_line = body.content.partition("\n")[0]
                 title = " ".join(first_line.split())[:MAX_CONVERSATION_TITLE_LENGTH].rstrip()
-                left = Conversation(title=title)
-                right = Conversation(title=title)
+                left = Conversation(title=title, owner_id=owner_id)
+                right = Conversation(title=title, owner_id=owner_id)
                 session.add_all((left, right))
                 await session.flush()
                 comparison = Comparison(
@@ -82,7 +83,11 @@ class Comparisons:
                 session.add(comparison)
                 await session.flush()
             else:
-                existing = await session.get(Comparison, body.comparison_id, with_for_update=True)
+                existing = await session.scalar(
+                    owned_comparisons(owner_id)
+                    .where(Comparison.id == body.comparison_id)
+                    .with_for_update()
+                )
                 if existing is None:
                     raise HTTPException(status_code=404, detail="Comparison not found.")
                 comparison = existing
@@ -105,6 +110,7 @@ class Comparisons:
                             reasoning_effort=agent.reasoning_effort,
                             csv_attachment=body.csv_attachment,
                         ),
+                        owner_id=owner_id,
                         comparison_turn_id=turn_id,
                     )
                 )

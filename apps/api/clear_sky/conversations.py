@@ -302,6 +302,25 @@ def accept_tool_result(turn: ActiveTurn, result: GenerationFinished) -> None:
         turn.tool_error = error
 
 
+def owned_conversation(conversation_id: UUID, owner_id: UUID | None) -> Select[Conversation]:
+    return select(Conversation).where(
+        Conversation.id == conversation_id, Conversation.owner_id == owner_id
+    )
+
+
+def owned_run(run_id: UUID, owner_id: UUID | None) -> Select[ModelRun]:
+    return (
+        select(ModelRun)
+        .join(Conversation)
+        .where(ModelRun.id == run_id, Conversation.owner_id == owner_id)
+    )
+
+
+def owned_comparisons(owner_id: UUID | None) -> Select[Comparison]:
+    lanes = select(Conversation.id).where(Conversation.owner_id == owner_id)
+    return select(Comparison).where(Comparison.left_id.in_(lanes), Comparison.right_id.in_(lanes))
+
+
 class Conversations:
     def __init__(
         self,
@@ -342,7 +361,7 @@ class Conversations:
                 ]
 
     async def list_conversations(
-        self, query: str, limit: int, offset: int
+        self, query: str, limit: int, offset: int, *, owner_id: UUID | None = None
     ) -> list[ConversationSummary]:
         comparison_lane = (
             select(Comparison.id)
@@ -353,7 +372,7 @@ class Conversations:
         )
         statement = (
             select(Conversation)
-            .where(~comparison_lane)
+            .where(Conversation.owner_id == owner_id, ~comparison_lane)
             .order_by(Conversation.updated_at.desc(), Conversation.id.desc())
         )
         if query:
@@ -372,19 +391,25 @@ class Conversations:
             rows = await session.scalars(statement.limit(limit).offset(offset))
             return [ConversationSummary.model_validate(conversation) for conversation in rows]
 
-    async def rename(self, conversation_id: UUID, title: str) -> ConversationSummary:
+    async def rename(
+        self, conversation_id: UUID, title: str, *, owner_id: UUID | None = None
+    ) -> ConversationSummary:
         async with self.sessions.begin() as session:
-            conversation = await session.get(Conversation, conversation_id, with_for_update=True)
+            conversation = await session.scalar(
+                owned_conversation(conversation_id, owner_id).with_for_update()
+            )
             if conversation is None:
                 raise HTTPException(status_code=404, detail="Conversation not found.")
             conversation.title = title
             return ConversationSummary.model_validate(conversation)
 
-    async def read(self, conversation_id: UUID) -> ConversationView:
+    async def read(
+        self, conversation_id: UUID, *, owner_id: UUID | None = None
+    ) -> ConversationView:
         async with self.sessions() as session:
             # Read messages and model runs from the same database snapshot.
             await session.connection(execution_options={"isolation_level": "REPEATABLE READ"})
-            conversation = await session.get(Conversation, conversation_id)
+            conversation = await session.scalar(owned_conversation(conversation_id, owner_id))
             if conversation is None:
                 raise HTTPException(status_code=404, detail="Conversation not found.")
             runs = await session.scalars(
@@ -430,29 +455,38 @@ class Conversations:
                 model_runs=[ModelRunView.model_validate(run) for run in runs],
             )
 
-    async def read_artifact_html(self, conversation_id: UUID, version_id: UUID) -> str:
+    async def read_artifact_html(
+        self, conversation_id: UUID, version_id: UUID, *, owner_id: UUID | None = None
+    ) -> str:
         async with self.sessions() as session:
             html = await session.scalar(
                 select(ArtifactVersion.html)
                 .join(Artifact, ArtifactVersion.artifact_id == Artifact.id)
+                .join(Conversation, Artifact.conversation_id == Conversation.id)
                 .where(
-                    ArtifactVersion.id == version_id, Artifact.conversation_id == conversation_id
+                    ArtifactVersion.id == version_id,
+                    Conversation.id == conversation_id,
+                    Conversation.owner_id == owner_id,
                 )
             )
             if html is None:
                 raise HTTPException(status_code=404, detail="Artifact version not found.")
             return html
 
-    async def read_run(self, run_id: UUID) -> ModelRunRecord:
+    async def read_run(self, run_id: UUID, *, owner_id: UUID | None = None) -> ModelRunRecord:
         async with self.sessions() as session:
-            run = await session.get(ModelRun, run_id, options=(undefer(ModelRun.csv_analysis),))
+            run = await session.scalar(
+                owned_run(run_id, owner_id).options(undefer(ModelRun.csv_analysis))
+            )
             if run is None:
                 raise HTTPException(status_code=404, detail="Model run not found.")
             return ModelRunRecord.model_validate(run)
 
-    async def retry(self, run_id: UUID, options: RetryRun) -> ActiveTurn:
+    async def retry(
+        self, run_id: UUID, options: RetryRun, *, owner_id: UUID | None = None
+    ) -> ActiveTurn:
         async with self.sessions.begin() as session:
-            run = await session.get(ModelRun, run_id)
+            run = await session.scalar(owned_run(run_id, owner_id))
             if run is None:
                 raise HTTPException(status_code=404, detail="Model run not found.")
             if run.comparison_turn_id is not None:
@@ -461,7 +495,7 @@ class Conversations:
                         status_code=422, detail="Retry a comparison lane with its saved settings."
                     )
                 comparison = await session.scalar(
-                    select(Comparison)
+                    owned_comparisons(owner_id)
                     .where(
                         or_(
                             Comparison.left_id == run.conversation_id,
@@ -529,7 +563,11 @@ class Conversations:
                 reasoning_effort=effort,
             )
             turn = await self.prepare_turn(
-                session, body, retry_run_id=run_id, comparison_turn_id=run.comparison_turn_id
+                session,
+                body,
+                owner_id=owner_id,
+                retry_run_id=run_id,
+                comparison_turn_id=run.comparison_turn_id,
             )
         self.register(turn)
         return turn
@@ -538,6 +576,7 @@ class Conversations:
         self,
         body: SendMessage,
         *,
+        owner_id: UUID | None = None,
         authorize: Callable[[GenerationRequest], Awaitable[None]] | None = None,
         authorize_continuation: AuthorizeResponse | None = None,
         retry_run_id: UUID | None = None,
@@ -546,6 +585,7 @@ class Conversations:
             turn = await self.prepare_turn(
                 session,
                 body,
+                owner_id=owner_id,
                 authorize=authorize,
                 authorize_continuation=authorize_continuation,
                 retry_run_id=retry_run_id,
@@ -558,6 +598,7 @@ class Conversations:
         session: AsyncSession,
         body: SendMessage,
         *,
+        owner_id: UUID | None = None,
         authorize: Callable[[GenerationRequest], Awaitable[None]] | None = None,
         authorize_continuation: AuthorizeResponse | None = None,
         retry_run_id: UUID | None = None,
@@ -591,12 +632,14 @@ class Conversations:
         if conversation_id is None:
             first_line = body.content.partition("\n")[0]
             title = " ".join(first_line.split())[:MAX_CONVERSATION_TITLE_LENGTH].rstrip()
-            conversation = Conversation(title=title or "New conversation")
+            conversation = Conversation(title=title or "New conversation", owner_id=owner_id)
             session.add(conversation)
             await session.flush()
             conversation_id = conversation.id
         else:
-            conversation = await session.get(Conversation, conversation_id, with_for_update=True)
+            conversation = await session.scalar(
+                owned_conversation(conversation_id, owner_id).with_for_update()
+            )
             if conversation is None:
                 raise HTTPException(status_code=404, detail="Conversation not found.")
             running = await session.scalar(
@@ -795,6 +838,13 @@ class Conversations:
     def stop(self, run_id: UUID) -> None:
         if (turn := self.active.get(run_id)) is not None:
             turn.stop()
+
+    async def cancel(self, run_id: UUID, *, owner_id: UUID) -> None:
+        async with self.sessions() as session:
+            visible = await session.scalar(select(owned_run(run_id, owner_id).exists()))
+            if not visible:
+                raise HTTPException(status_code=404, detail="Model run not found.")
+        self.stop(run_id)
 
     async def record_step(
         self, turn: ActiveTurn, step: RunStep, analysis: CsvAnalysisDetails | None
