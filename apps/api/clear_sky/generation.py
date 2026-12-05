@@ -1,7 +1,7 @@
 import asyncio
 import json
 import re
-from collections.abc import AsyncGenerator, AsyncIterator, Awaitable, Callable
+from collections.abc import AsyncGenerator, Awaitable, Callable
 from contextlib import aclosing, asynccontextmanager
 from dataclasses import dataclass
 from datetime import date
@@ -159,7 +159,7 @@ class GenerationRequest:
     @asynccontextmanager
     async def measure_step(
         self, kind: RunStepKind, *, program: CsvProgram | None = None
-    ) -> AsyncIterator[StepResult]:
+    ) -> AsyncGenerator[StepResult, None]:
         result = StepResult()
         record = self.record_step
         if record is not None:

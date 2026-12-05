@@ -1,4 +1,4 @@
-from collections.abc import AsyncIterator
+from collections.abc import AsyncGenerator, AsyncIterator
 from contextlib import asynccontextmanager
 
 from anyio import CancelScope
@@ -46,7 +46,7 @@ class ShieldedResponseBody(AsyncByteStream):
 
 
 @asynccontextmanager
-async def provider_stream[Event](stream: AsyncStream[Event]) -> AsyncIterator[None]:
+async def provider_stream[Event](stream: AsyncStream[Event]) -> AsyncGenerator[None, None]:
     body = stream.response.stream
     if isinstance(body, AsyncByteStream):
         stream.response.stream = ShieldedResponseBody(body)
