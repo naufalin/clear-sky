@@ -49,6 +49,29 @@ Use **Appearance** in the workspace header to select **System**, **Light**, or *
 
 Search saved titles and messages in the sidebar. The first message supplies the title. Select **Rename** to change it. Replies support Markdown. Use **Copy code** to copy a code block.
 
+## Set up local accounts
+
+Run these commands from `apps/api`. Apply the latest migration before you create an account.
+
+```sh
+uv sync --locked
+uv run --locked --env-file ../../.env alembic upgrade head
+uv run --locked --env-file ../../.env python -m clear_sky.accounts create owner
+uv run --locked --env-file ../../.env python -m clear_sky.accounts claim-history owner
+```
+
+Choose your own username in place of `owner`. Use 3 to 64 letters, digits, dots, underscores, or hyphens. Start with a letter or digit. The command uses lowercase usernames. It prompts for a password of 15 to 256 characters. Enter it when prompted.
+
+`claim-history` assigns unowned conversations to the selected account, including both lanes of saved comparisons. Messages, runs, CSVs, and artifacts follow their conversation. Run the command again before the sign-in rollout if you add more conversations in the local app. Sign-in and per-account access checks arrive in the next slice.
+
+Use these commands to manage another account. The reset and disable commands revoke that account's sessions. Disabling an account keeps its saved work.
+
+```sh
+uv run --locked --env-file ../../.env python -m clear_sky.accounts create guest
+uv run --locked --env-file ../../.env python -m clear_sky.accounts reset-password guest
+uv run --locked --env-file ../../.env python -m clear_sky.accounts disable guest
+```
+
 ## Use OpenAI
 
 In `.env`, uncomment `OPENAI_API_KEY` and set it to your key. Set `CLEAR_SKY_PROVIDER=openai`. Restart the API with the startup command above and refresh the web app.
