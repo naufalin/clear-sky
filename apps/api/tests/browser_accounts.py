@@ -7,7 +7,7 @@ from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 
 from clear_sky.accounts import PASSWORD_HASHER
 from clear_sky.config import database_url
-from clear_sky.models import Account, AccountSession, LoginAttempt
+from clear_sky.models import Account, AccountSession, DailyProviderUsage, LoginAttempt
 
 PASSWORD = "browser-test-password-only"
 
@@ -20,9 +20,16 @@ async def seed() -> None:
     sessions = async_sessionmaker(engine)
     try:
         async with sessions.begin() as session:
-            for username in ("playwright-owner", "playwright-guest"):
+            for username, limit in (
+                ("playwright-owner", None),
+                ("playwright-guest", None),
+                ("playwright-quota", 3),
+                ("playwright-tools-quota", 1),
+            ):
                 statement = insert(Account).values(
-                    username=username, password_hash=PASSWORD_HASHER.hash(PASSWORD)
+                    username=username,
+                    password_hash=PASSWORD_HASHER.hash(PASSWORD),
+                    daily_request_limit=limit,
                 )
                 account_id = await session.scalar(
                     statement.on_conflict_do_update(
@@ -30,11 +37,15 @@ async def seed() -> None:
                         set_={
                             "password_hash": statement.excluded.password_hash,
                             "disabled_at": None,
+                            "daily_request_limit": limit,
                         },
                     ).returning(Account.id)
                 )
                 await session.execute(
                     delete(AccountSession).where(AccountSession.account_id == account_id)
+                )
+                await session.execute(
+                    delete(DailyProviderUsage).where(DailyProviderUsage.account_id == account_id)
                 )
             await session.execute(delete(LoginAttempt))
     finally:

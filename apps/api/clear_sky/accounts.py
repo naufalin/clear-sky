@@ -14,10 +14,12 @@ from sqlalchemy import delete, func, select, update
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
 
-from clear_sky.config import database_url
+from clear_sky.config import daily_request_limit, database_url, request_limit
 from clear_sky.models import Account, AccountSession, Conversation
+from clear_sky.request_quota import account_usage
 
-AccountCommand = Literal["create", "reset-password", "disable", "claim-history"]
+AccountCommand = Literal["create", "reset-password", "disable", "claim-history", "limit"]
+LimitValue = int | Literal["default"] | None
 USERNAME = re.compile(r"[a-z0-9][a-z0-9_.-]{2,63}", re.IGNORECASE | re.ASCII)
 PASSWORD_HASHER = PasswordHasher.from_parameters(RFC_9106_LOW_MEMORY)
 
@@ -48,7 +50,12 @@ def prompt_password_hash() -> str:
 
 
 async def administer(
-    session: AsyncSession, command: AccountCommand, username: str, password_hash: str | None
+    session: AsyncSession,
+    command: AccountCommand,
+    username: str,
+    password_hash: str | None,
+    *,
+    limit_value: LimitValue = None,
 ) -> str:
     if command == "create":
         assert password_hash is not None
@@ -67,6 +74,12 @@ async def administer(
     )
     if account is None:
         raise AccountError("Account not found.")
+    if command == "limit":
+        if limit_value is not None:
+            account.daily_request_limit = None if limit_value == "default" else limit_value
+        usage = await account_usage(session, account, daily_request_limit())
+        source = "default" if account.daily_request_limit is None else "account override"
+        return f"{username}: {usage.used} of {usage.limit} provider requests used today UTC ({source})."
     if command == "claim-history":
         if account.disabled_at is not None:
             raise AccountError("Choose an active account to claim history.")
@@ -92,14 +105,31 @@ async def administer(
     return message
 
 
-async def run(command: AccountCommand, username: str, password_hash: str | None) -> str:
+async def run(
+    command: AccountCommand,
+    username: str,
+    password_hash: str | None,
+    *,
+    limit_value: LimitValue = None,
+) -> str:
     engine = create_async_engine(database_url(), hide_parameters=True)
     try:
         sessions = async_sessionmaker(engine)
         async with sessions.begin() as session:
-            return await administer(session, command, username, password_hash)
+            return await administer(
+                session, command, username, password_hash, limit_value=limit_value
+            )
     finally:
         await engine.dispose()
+
+
+def parse_limit(value: str) -> LimitValue:
+    if value == "default":
+        return "default"
+    try:
+        return request_limit(value)
+    except ValueError as error:
+        raise argparse.ArgumentTypeError(str(error)) from error
 
 
 def main(argv: Sequence[str] | None = None) -> int:
@@ -110,15 +140,21 @@ def main(argv: Sequence[str] | None = None) -> int:
         ("reset-password", "Set a new password and revoke all sessions for the account"),
         ("disable", "Disable an account and revoke all of its sessions"),
         ("claim-history", "Assign unowned conversations and comparison lanes to an account"),
+        ("limit", "Show, set, or reset an account's daily provider request limit"),
     ):
         command_parser = commands.add_parser(command, help=help_text)
         command_parser.add_argument("username", help="Account username")
+        if command == "limit":
+            command_parser.add_argument(
+                "value", nargs="?", type=parse_limit, help="Daily count or 'default'"
+            )
     args = parser.parse_args(argv)
     command = cast(AccountCommand, args.command)
     try:
         username = normalize_username(args.username)
         password_hash = prompt_password_hash() if command in ("create", "reset-password") else None
-        print(asyncio.run(run(command, username, password_hash)))
+        limit_value = args.value if command == "limit" else None
+        print(asyncio.run(run(command, username, password_hash, limit_value=limit_value)))
     except AccountError as error:
         print(error, file=sys.stderr)
         return 1

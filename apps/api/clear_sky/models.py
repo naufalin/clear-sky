@@ -1,4 +1,4 @@
-from datetime import datetime
+from datetime import date, datetime
 from typing import Literal
 from uuid import UUID, uuid4
 
@@ -8,6 +8,7 @@ from sqlalchemy import (
     CheckConstraint,
     DateTime,
     ForeignKey,
+    ForeignKeyConstraint,
     Identity,
     LargeBinary,
     String,
@@ -33,6 +34,7 @@ class Account(Base):
     __tablename__ = "accounts"
     __table_args__ = (
         CheckConstraint("username ~ '^[a-z0-9][a-z0-9_.-]{2,63}$'", name="ck_account_username"),
+        CheckConstraint("daily_request_limit >= 0", name="ck_account_daily_request_limit"),
         UniqueConstraint("username", name="uq_account_username"),
     )
 
@@ -41,6 +43,7 @@ class Account(Base):
     password_hash: Mapped[str] = mapped_column(Text)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
     disabled_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    daily_request_limit: Mapped[int | None]
 
 
 class AccountSession(Base):
@@ -64,6 +67,32 @@ class LoginAttempt(Base):
     key: Mapped[str] = mapped_column(String(64), primary_key=True)
     attempts: Mapped[int]
     expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), index=True)
+
+
+class DailyProviderUsage(Base):
+    __tablename__ = "daily_provider_usage"
+    __table_args__ = (CheckConstraint("requests >= 0", name="ck_daily_provider_usage_requests"),)
+
+    account_id: Mapped[UUID] = mapped_column(
+        ForeignKey("accounts.id", ondelete="CASCADE"), primary_key=True
+    )
+    day: Mapped[date] = mapped_column(primary_key=True)
+    requests: Mapped[int]
+
+
+class ProviderRequestReservation(Base):
+    __tablename__ = "provider_request_reservations"
+    __table_args__ = (
+        ForeignKeyConstraint(
+            ("account_id", "day"),
+            ("daily_provider_usage.account_id", "daily_provider_usage.day"),
+            ondelete="CASCADE",
+        ),
+    )
+
+    run_id: Mapped[UUID] = mapped_column(ForeignKey("model_runs.id"), primary_key=True)
+    account_id: Mapped[UUID]
+    day: Mapped[date]
 
 
 class Conversation(Base):

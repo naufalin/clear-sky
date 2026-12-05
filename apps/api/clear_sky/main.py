@@ -1,7 +1,9 @@
 import asyncio
+import math
 import os
 from collections.abc import AsyncIterator
 from contextlib import AsyncExitStack, aclosing, asynccontextmanager
+from datetime import UTC, datetime
 from functools import partial
 from typing import Annotated
 from urllib.parse import urlsplit
@@ -10,20 +12,21 @@ from uuid import UUID
 import httpx2
 from fastapi import APIRouter, Depends, FastAPI, Query, Request, Response
 from fastapi.middleware.trustedhost import TrustedHostMiddleware
-from fastapi.responses import HTMLResponse, PlainTextResponse
+from fastapi.responses import HTMLResponse, JSONResponse, PlainTextResponse
 from fastapi.sse import EventSourceResponse
 from openai import AsyncOpenAI
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 
 from clear_sky.auth import Authentication, Login, PrivateApiCache, SignedIn, current_account
 from clear_sky.comparisons import Comparisons, ComparisonTurn
-from clear_sky.config import database_url, preview_library_hosts, public_origin
+from clear_sky.config import daily_request_limit, database_url, preview_library_hosts, public_origin
 from clear_sky.conversations import ActiveTurn, Conversations
 from clear_sky.generation import GenerationProvider, ProviderId
 from clear_sky.model_discovery import CatalogSource, discover_openai, discover_openrouter
 from clear_sky.openai_provider import OpenAIProvider
 from clear_sky.openrouter_provider import OPENROUTER_BASE_URL, OpenRouterProvider
 from clear_sky.providers import configured_provider
+from clear_sky.request_quota import DailyLimitReached, ProviderUsage, RequestQuota
 from clear_sky.schemas import (
     CatalogGroup,
     CatalogModel,
@@ -110,11 +113,13 @@ def create_app(
 
     engine = create_async_engine(database_url(), hide_parameters=True)
     sessions = async_sessionmaker(engine, expire_on_commit=False)
+    quota = RequestQuota(sessions, daily_request_limit())
     conversations = Conversations(
         sessions,
         active_provider,
         additional_providers=additional_providers,
         refresh_models=refresh_models,
+        quota=quota,
     )
     comparisons = Comparisons(conversations)
 
@@ -160,6 +165,13 @@ def create_app(
     app.state.auth = auth
     api = APIRouter(prefix="/api", dependencies=[Depends(current_account)])
 
+    @app.exception_handler(DailyLimitReached)
+    async def daily_limit_reached(_: Request, error: DailyLimitReached) -> JSONResponse:
+        seconds = max(1, math.ceil((error.resets_at - datetime.now(UTC)).total_seconds()))
+        return JSONResponse(
+            {"detail": str(error)}, status_code=429, headers={"Retry-After": str(seconds)}
+        )
+
     @app.post("/api/session")
     async def login(body: Login, request: Request, response: Response) -> SignedIn:
         return await auth.login(body, request, response)
@@ -171,6 +183,10 @@ def create_app(
     @app.delete("/api/session", status_code=204, response_class=Response)
     async def logout(request: Request, response: Response) -> None:
         await auth.logout(request, response)
+
+    @api.get("/usage")
+    async def read_usage(user: User) -> ProviderUsage:
+        return await quota.read(user.id)
 
     @api.get("/models")
     async def list_models(response: Response) -> ModelCatalog:

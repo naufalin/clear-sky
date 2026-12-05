@@ -18,6 +18,7 @@ export default defineConfig({
         DATABASE_URL: databaseUrl,
         TEST_DATABASE_URL: databaseUrl,
         CLEAR_SKY_PROVIDER: "deterministic",
+        CLEAR_SKY_DAILY_REQUEST_LIMIT: "100",
         OPENROUTER_API_KEY: "browser-test",
         CLEAR_SKY_PREVIEW_EXTRA_LIBRARY_HOSTS: "library-assets.example.test",
       },

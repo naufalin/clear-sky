@@ -3,6 +3,7 @@ import re
 from collections.abc import AsyncGenerator, Awaitable, Callable
 from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime
+from functools import partial
 from time import monotonic
 from typing import Literal
 from uuid import UUID
@@ -58,6 +59,7 @@ from clear_sky.models import (
     ModelRun,
 )
 from clear_sky.provider_http import provider_failure
+from clear_sky.request_quota import DailyLimitReached, RequestQuota
 from clear_sky.schemas import (
     ArtifactVersionView,
     ConversationSummary,
@@ -329,11 +331,13 @@ class Conversations:
         *,
         additional_providers: tuple[GenerationProvider, ...] = (),
         refresh_models: Callable[[GenerationProvider], Awaitable[None]] | None = None,
+        quota: RequestQuota | None = None,
     ) -> None:
         self.sessions = sessions
         self.provider = provider
         self.providers = {item.id: item for item in (provider, *additional_providers)}
         self.refresh_models = refresh_models
+        self.quota = quota
         self.active: dict[UUID, ActiveTurn] = {}
 
     def select_provider(self, provider_id: ProviderId | None) -> GenerationProvider:
@@ -353,6 +357,8 @@ class Conversations:
             )
             finished_at = datetime.now(UTC)
             for run in runs:
+                if self.quota is not None:
+                    await self.quota.release(session, run.id)
                 run.status = "interrupted"
                 run.finished_at = finished_at
                 run.steps = [
@@ -818,6 +824,11 @@ class Conversations:
         )
         session.add(run)
         await session.flush()
+        if self.quota is not None and owner_id is not None and provider.id != "deterministic":
+            await self.quota.reserve(session, owner_id, run.id)
+            request = replace(
+                request, before_provider_request=partial(self.quota.dispatch, owner_id, run.id)
+            )
         turn = ActiveTurn(
             started=RunStarted(
                 run_id=run.id,
@@ -895,6 +906,8 @@ class Conversations:
             run = await session.get(ModelRun, started.run_id, with_for_update=True)
             assert run is not None
             if run.status == "running":
+                if self.quota is not None and turn.request.before_provider_request is not None:
+                    await self.quota.release(session, run.id)
                 if outcome == "completed":
                     assert turn.result is not None
                     content = turn.result.text
@@ -1018,6 +1031,9 @@ class Conversations:
                     await provider_stream.aclose()
         except ResponseAuthorizationError as error:
             turn.authorization_error = error
+            turn.tool_error = str(error)
+            outcome = "failed"
+        except DailyLimitReached as error:
             turn.tool_error = str(error)
             outcome = "failed"
         except Exception as exc:  # noqa: BLE001

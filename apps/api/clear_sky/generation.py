@@ -141,6 +141,7 @@ class GenerationRequest:
     authorize_continuation: AuthorizeResponse | None = None
     record_step: Callable[[RunStep, CsvAnalysisDetails | None], Awaitable[None]] | None = None
     tools_enabled: bool | None = None
+    before_provider_request: Callable[[], Awaitable[None]] | None = None
 
     @property
     def requests_csv_artifact(self) -> bool:
@@ -157,6 +158,8 @@ class GenerationRequest:
         if record is not None:
             analysis = CsvAnalysisDetails(code=program.code) if program is not None else None
             await record(RunStep(kind=kind, status="running"), analysis)
+        if kind in ("model_request", "html_request") and self.before_provider_request is not None:
+            await self.before_provider_request()
         started_at = monotonic()
         yield result
         if record is not None:

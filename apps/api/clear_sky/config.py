@@ -3,11 +3,27 @@ import re
 from urllib.parse import urlsplit
 
 DEFAULT_PREVIEW_LIBRARY_HOSTS = ("cdn.jsdelivr.net", "cdnjs.cloudflare.com", "unpkg.com")
+MAX_DAILY_REQUEST_LIMIT = 2_147_483_647
 DNS_LABEL = re.compile(r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?", re.IGNORECASE | re.ASCII)
 
 
 def database_url() -> str:
     return os.environ.get("DATABASE_URL", "postgresql+psycopg://127.0.0.1/clear_sky")
+
+
+def request_limit(value: str) -> int:
+    message = "Use a whole number from 0 to 2147483647 for the daily request limit."
+    try:
+        limit = int(value)
+    except ValueError:
+        raise ValueError(message) from None
+    if not 0 <= limit <= MAX_DAILY_REQUEST_LIMIT:
+        raise ValueError(message)
+    return limit
+
+
+def daily_request_limit() -> int:
+    return request_limit(os.environ.get("CLEAR_SKY_DAILY_REQUEST_LIMIT", "100"))
 
 
 def public_origin() -> str | None:

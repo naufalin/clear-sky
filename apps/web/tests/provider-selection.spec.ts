@@ -74,8 +74,12 @@ test("runs separate providers in Compare even when their model IDs match", async
   await page.getByRole("button", { name: "Send to both" }).click();
   await expect(left.getByText("You said: Compare two providers", { exact: true })).toBeVisible();
   await expect(right.getByText("Router reply: Compare two providers", { exact: true })).toBeVisible();
+  await expect(left.getByText("Completed · deterministic", { exact: true })).toBeVisible();
+  await expect(right.getByText("Completed · deterministic", { exact: true })).toBeVisible();
+  await expect(page).toHaveURL(/\/compare\?comparison=[a-f0-9-]+$/);
   const id = new URL(page.url()).searchParams.get("comparison");
   const response = await page.request.get(`/api/comparisons/${id}`);
+  await expect(response).toBeOK();
   const saved = await response.json() as Comparison;
   expect(saved.lanes.map((lane) => lane.model_runs[0].provider)).toEqual(["deterministic", "openrouter"]);
 

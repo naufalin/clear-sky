@@ -74,6 +74,21 @@ uv run --locked --env-file ../../.env python -m clear_sky.accounts disable guest
 
 Use **Sign out** in the sidebar or in the Compare header. Each account can open its own conversations, comparisons, saved runs, CSVs, and artifacts. Sessions last seven days. Clear Sky limits repeated sign-in attempts by username and client address.
 
+### Set daily request limits
+
+Set `CLEAR_SKY_DAILY_REQUEST_LIMIT` in `.env` to change the default from 100 requests per account. Restart the API after changing the default. Use the account command from `apps/api` to inspect usage or give an account a different allowance. Account overrides take effect for new requests.
+
+```sh
+uv run --locked --env-file ../../.env python -m clear_sky.accounts limit owner
+uv run --locked --env-file ../../.env python -m clear_sky.accounts limit owner 300
+uv run --locked --env-file ../../.env python -m clear_sky.accounts limit guest 25
+uv run --locked --env-file ../../.env python -m clear_sky.accounts limit guest default
+```
+
+Each OpenAI or OpenRouter request uses one slot. A comparison uses one slot for each lane that calls a remote provider. Retries and extra HTML requests also use slots. The local deterministic provider and local Python steps use zero slots. The allowance resets at midnight UTC. Set an allowance of `0` to pause remote requests for an account.
+
+Clear Sky reserves the first request slot for each lane together. It releases a slot if the run stops before it uses that reservation. Provider attempts count once Clear Sky starts the call, including provider errors. If a CSV analysis succeeds and the limit stops the HTML request, retry the turn after the reset to reuse the saved data.
+
 For a hosted app, serve the web app and `/api` under one HTTPS origin. Set `CLEAR_SKY_PUBLIC_ORIGIN` to that exact origin, such as `https://clear-sky.example.com`. This sets the allowed host and enables secure session cookies. If you use a reverse proxy, configure Uvicorn to trust forwarded client addresses from that proxy only.
 
 ## Use OpenAI
@@ -273,6 +288,8 @@ Set `TEST_CSV_SANDBOX=1` when you run the Python and browser suites to include c
 ## Conversation API
 
 `POST /api/session` accepts a username and password and sets the session cookie. `GET /api/session` returns the signed-in account. `DELETE /api/session` revokes the session and clears the cookie. Send the matching `Origin` header on requests that change data.
+
+`GET /api/usage` returns the signed-in account's `used`, `limit`, and `resets_at` values. Usage includes active reservations. Requests that exceed the allowance before a run starts return HTTP `429` with a `Retry-After` header. If a later model step reaches the limit, the stream reports a failed run with the quota message.
 
 `GET /api/models` returns the default provider, its selectable models, and their reasoning options. The `groups` list describes the provider catalogs. Each group has a `provider_id`, a status, a `selectable` flag, a `tools_enabled` flag, and model entries. Check the model's `supports_tools` flag for artifact and CSV support.
 
