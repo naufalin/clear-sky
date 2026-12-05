@@ -74,13 +74,14 @@ export function reasoningFor(catalog: ModelCatalog | null, selection: ModelSelec
 }
 
 export type ReasoningEffort = "none" | "low" | "medium" | "high" | "xhigh" | "max";
-export type ToolAction = "create" | "revise" | "analyze_csv";
+export type ToolAction = "create" | "revise" | "analyze_csv" | "summarize_csv";
 
 export const effortLabels: Record<ReasoningEffort, string> = {
   none: "None", low: "Low", medium: "Medium", high: "High", xhigh: "Extra high", max: "Maximum",
 };
 export const toolProgress: Record<ToolAction, string> = {
   create: "Creating HTML artifact…", revise: "Revising HTML artifact…", analyze_csv: "Analyzing CSV…",
+  summarize_csv: "Summarizing CSV results…",
 };
 
 export interface CsvFile {
@@ -117,7 +118,7 @@ interface Cost {
 type RunOutcome = "completed" | "failed" | "cancelled" | "interrupted";
 
 export interface RunStep {
-  kind: "model_request" | "python_execution" | "html_request";
+  kind: "model_request" | "python_execution" | "html_request" | "summary_request";
   status: "running" | RunOutcome;
   duration_ms: number | null;
   usage: Usage | null;

@@ -13,6 +13,7 @@ const stepLabels: Record<RunStep["kind"], string> = {
   model_request: "Model request",
   python_execution: "Python execution",
   html_request: "HTML request",
+  summary_request: "CSV summary",
 };
 
 const unavailable = "Unavailable";

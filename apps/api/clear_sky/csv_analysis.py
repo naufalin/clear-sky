@@ -107,11 +107,6 @@ def validate_json_result(output: str) -> None:
     json.loads(output, parse_int=str, parse_float=str, parse_constant=reject_constant)
 
 
-def format_python_result(result: str) -> str:
-    indented = "\n".join(f"    {line}" for line in result.split("\n"))
-    return f"Python result\n\n{indented}"
-
-
 async def docker_command(
     *args: str,
     env: dict[str, str],

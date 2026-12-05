@@ -138,7 +138,7 @@ test("uses local CSV results for OpenRouter replies and retries only the failed 
     name: "sales.csv", mimeType: "text/csv", buffer: Buffer.from("region,amount\nEast,17\nWest,25\n"),
   });
   await sendChat(page, "Sum the amount column in the CSV");
-  await expect(page.getByText("Total: 42", { exact: true })).toBeVisible();
+  await expect(page.getByText("The amount column totals 42.", { exact: true })).toBeVisible();
   await sendChat(page, "Create an interactive HTML artifact from the CSV for the retry check");
   const retry = page.getByRole("button", { name: "Retry failed turn" });
   await expect(retry).toBeEnabled();
@@ -153,13 +153,40 @@ test("uses local CSV results for OpenRouter replies and retries only the failed 
   await expect(response).toBeOK();
   const saved = await response.json() as Conversation;
   expect(saved.model_runs.map((run) => run.steps?.map((step) => step.kind))).toEqual([
-    ["model_request", "python_execution"],
+    ["model_request", "python_execution", "summary_request"],
     ["model_request", "python_execution", "html_request"],
     ["html_request"],
   ]);
   expect(saved.model_runs[2].settings?.csv_result_run_id).toBe(saved.model_runs[1].id);
+  expect(Number(saved.model_runs[0].cost?.usd)).toBe(0.00004);
   expect(Number(saved.model_runs[1].cost?.usd)).toBe(0.00004);
   expect(Number(saved.model_runs[2].cost?.usd)).toBe(0.00002);
+});
+
+test("retries a failed CSV summary from the saved Python result", async ({ page }) => {
+  test.skip(process.env.TEST_CSV_SANDBOX !== "1", "Requires local Docker and the CSV sandbox image.");
+  await page.goto("/");
+  await selectModel(page, "Router tools");
+  await page.getByLabel("Attach CSV").setInputFiles({
+    name: "sales.csv", mimeType: "text/csv", buffer: Buffer.from("region,amount\nEast,17\nWest,25\n"),
+  });
+  await sendChat(page, "Sum the amount in this CSV for the summary retry check");
+  const retry = page.getByRole("button", { name: "Retry failed turn" });
+  await expect(retry).toBeEnabled();
+  await expect(page.getByRole("alert")).toContainText("HTTP 502");
+  await page.reload();
+  await selectModel(page, "Router tools alternate");
+  await retry.click();
+  await expect(page.getByRole("log").getByText("The amount column totals 42.", { exact: true })).toBeVisible();
+  const id = new URL(page.url()).searchParams.get("conversation");
+  const response = await page.request.get(`/api/conversations/${id}`);
+  await expect(response).toBeOK();
+  const saved = await response.json() as Conversation;
+  const [failed, finished] = saved.model_runs;
+  expect(failed.steps?.at(-1)).toMatchObject({ kind: "summary_request", status: "failed" });
+  expect(finished.steps).toMatchObject([{ kind: "summary_request", status: "completed" }]);
+  expect(finished.settings?.csv_result_run_id).toBe(failed.id);
+  expect(Number(finished.cost?.usd)).toBe(0.00002);
 });
 
 test("shares a CSV with a mixed-provider Compare when both models support tools", async ({ page }) => {
@@ -175,5 +202,5 @@ test("shares a CSV with a mixed-provider Compare when both models support tools"
   await page.getByRole("textbox", { name: "Message both agents" }).fill("Analyze this CSV");
   await page.getByRole("button", { name: "Send to both" }).click();
   await expect(page.getByRole("region", { name: "Agent A", exact: true }).getByText("CSV data rows: 2.")).toBeVisible();
-  await expect(page.getByRole("region", { name: "Agent B", exact: true }).getByText("Total: 42")).toBeVisible();
+  await expect(page.getByRole("region", { name: "Agent B", exact: true }).getByText("The amount column totals 42.")).toBeVisible();
 });

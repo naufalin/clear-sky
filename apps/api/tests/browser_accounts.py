@@ -25,6 +25,7 @@ async def seed() -> None:
                 ("playwright-guest", None),
                 ("playwright-quota", 3),
                 ("playwright-tools-quota", 1),
+                ("playwright-summary-quota", 1),
             ):
                 statement = insert(Account).values(
                     username=username,

@@ -26,6 +26,7 @@ from clear_sky.artifact_tool import HTML_TOOL_NAME, REVISE_TOOL_NAME
 from clear_sky.config import DEFAULT_PREVIEW_LIBRARY_HOSTS
 from clear_sky.csv_analysis import CSV_TOOL_NAME
 from clear_sky.generation import (
+    CsvContinuation,
     GenerationDelta,
     GenerationEvent,
     GenerationFinished,
@@ -99,7 +100,7 @@ class OpenRouterProvider:
     def request_input(self, request: GenerationRequest, *, enabled: bool) -> ChatOptions:
         items: list[ToolMessage] = (
             tool_messages(request)
-            if enabled
+            if enabled or request.csv_continuation is not None
             else [
                 {"role": message.role, "content": message.content} for message in request.messages
             ]
@@ -144,12 +145,18 @@ class OpenRouterProvider:
         def next_artifact(data_json: str) -> ChatOptions:
             # A fresh request works across routers without replaying provider-specific reasoning.
             return self.request_input(
-                replace(request, csv_artifact_result=data_json), enabled=enabled
+                replace(request, csv_continuation=CsvContinuation("artifact", data_json)),
+                enabled=enabled,
             )
 
         send = partial(self.stream_response, next_artifact=next_artifact)
         async with aclosing(
-            run_tools(request, self.request_input(request, enabled=enabled), send)
+            run_tools(
+                request,
+                self.request_input(request, enabled=enabled),
+                send,
+                summary_options=partial(self.request_input, enabled=False),
+            )
         ) as events:
             async for event in events:
                 yield event

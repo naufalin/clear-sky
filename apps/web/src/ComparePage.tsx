@@ -46,7 +46,7 @@ function applyReply(lane: LaneState, event: ReplyEvent): LaneState {
     case "delta":
       return { ...lane, reply: lane.reply + event.text };
     case "tool_started":
-      return { ...lane, tool: event.action };
+      return { ...lane, tool: event.action, reply: event.action === "summarize_csv" ? "" : lane.reply };
     default:
       return {
         ...lane, reply: "", tool: null, stopping: false,

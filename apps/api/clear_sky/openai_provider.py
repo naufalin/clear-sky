@@ -211,7 +211,7 @@ class OpenAIProvider:
         return counted.input_tokens
 
     async def stream(self, request: GenerationRequest) -> AsyncGenerator[GenerationEvent, None]:
-        async def authorize_artifact(options: ResponsesInput) -> None:
+        async def authorize_continuation(options: ResponsesInput) -> None:
             if (authorize := request.authorize_continuation) is not None:
                 await authorize(options["model"], lambda: self.count_response_input(options))
 
@@ -220,7 +220,8 @@ class OpenAIProvider:
                 request,
                 self.request_input(request),
                 self.stream_response,
-                authorize_artifact=authorize_artifact,
+                summary_options=self.request_input,
+                authorize_continuation=authorize_continuation,
             )
         ) as events:
             async for event in events:

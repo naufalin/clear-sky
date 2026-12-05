@@ -79,32 +79,37 @@ test("counts retries, blocks Compare, and updates the daily meter after a reply"
   }
 });
 
-test("stops the extra HTML call at the limit and saves the CSV result", async ({ baseURL }) => {
-  test.skip(process.env.TEST_CSV_SANDBOX !== "1", "Requires local Docker and the CSV sandbox image.");
-  const client = await signIn(baseURL!, "playwright-tools-quota");
-  try {
-    const reply = await client.post("/api/conversations/stream", {
-      data: {
-        provider: "openrouter", model: "vendor/router-tools",
-        content: "Create an interactive HTML artifact from the CSV",
-        csv_attachment: { filename: "sales.csv", content: "region,amount\nEast,17\nWest,25\n" },
-      },
-    });
-    await expect(reply).toBeOK();
-    const events = (await reply.text()).split("\n").filter((line) => line.startsWith("data: "))
-      .map((line) => JSON.parse(line.slice(6)));
-    expect(events.at(-1)).toMatchObject({
-      type: "failed",
-      run: { tool_error: expect.stringContaining("exceed your daily limit"), steps: [
-        { kind: "model_request", status: "completed" },
-        { kind: "python_execution", status: "completed" },
-        { kind: "html_request", status: "failed" },
-      ] },
-    });
-    const saved = await client.get(`/api/model-runs/${events.at(-1).run_id}`);
-    expect(await saved.json()).toMatchObject({ csv_analysis: { result_json: '{"total": 42}' } });
-    expect(await used(client)).toBe(1);
-  } finally {
-    await client.dispose();
-  }
-});
+for (const { kind, username, prompt } of [
+  { kind: "html_request", username: "playwright-tools-quota", prompt: "Create an interactive HTML artifact from the CSV" },
+  { kind: "summary_request", username: "playwright-summary-quota", prompt: "Sum the amount in the CSV" },
+]) {
+  test(`stops ${kind} at the limit and saves the CSV result`, async ({ baseURL }) => {
+    test.skip(process.env.TEST_CSV_SANDBOX !== "1", "Requires local Docker and the CSV sandbox image.");
+    const client = await signIn(baseURL!, username);
+    try {
+      const reply = await client.post("/api/conversations/stream", {
+        data: {
+          provider: "openrouter", model: "vendor/router-tools",
+          content: prompt,
+          csv_attachment: { filename: "sales.csv", content: "region,amount\nEast,17\nWest,25\n" },
+        },
+      });
+      await expect(reply).toBeOK();
+      const events = (await reply.text()).split("\n").filter((line) => line.startsWith("data: "))
+        .map((line) => JSON.parse(line.slice(6)));
+      expect(events.at(-1)).toMatchObject({
+        type: "failed",
+        run: { tool_error: expect.stringContaining("exceed your daily limit"), steps: [
+          { kind: "model_request", status: "completed" },
+          { kind: "python_execution", status: "completed" },
+          { kind, status: "failed" },
+        ] },
+      });
+      const saved = await client.get(`/api/model-runs/${events.at(-1).run_id}`);
+      expect(await saved.json()).toMatchObject({ csv_analysis: { result_json: '{"total": 42}' } });
+      expect(await used(client)).toBe(1);
+    } finally {
+      await client.dispose();
+    }
+  });
+}

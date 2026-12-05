@@ -28,6 +28,7 @@ from clear_sky.csv_analysis import (
     CsvProgram,
 )
 from clear_sky.generation import (
+    CsvContinuation,
     GenerationDelta,
     GenerationFinished,
     GenerationRequest,
@@ -169,7 +170,11 @@ class OpenAIProviderTests(unittest.IsolatedAsyncioTestCase):
                 AsyncOpenAI(api_key="test-key", http_client=http) as client,
             ):
                 provider = OpenAIProvider(client, (MODEL, "gpt-5.4-nano"))
-                inputs = replace(request, csv_artifact_result=data, record_step=record_step)
+                inputs = replace(
+                    request,
+                    csv_continuation=CsvContinuation("artifact", data),
+                    record_step=record_step,
+                )
                 events = [event async for event in provider.stream(inputs)]
             analyze.assert_not_awaited()
 
@@ -393,7 +398,7 @@ class OpenAIProviderTests(unittest.IsolatedAsyncioTestCase):
                     self.assertTrue(result.usage.partial)
                     self.assertTrue(result.cost.partial)
 
-    async def test_csv_analysis_displays_python_result_and_records_usage(self) -> None:
+    async def test_csv_analysis_streams_a_summary_and_records_both_requests(self) -> None:
         csv_file = CsvAttachment(filename="local.csv", content="region,amount\nLocalOnlyValue,34\n")
         output = '{"mean": 0.123456789012345678901, "large": 1e400}'
         code = f"print({output!r})"
@@ -407,8 +412,10 @@ class OpenAIProviderTests(unittest.IsolatedAsyncioTestCase):
         }
         payloads: list[dict[str, Any]] = []
         analyses: list[CsvAnalysisDetails] = []
+        steps: list[RunStep] = []
 
-        async def record_step(_: RunStep, analysis: CsvAnalysisDetails | None) -> None:
+        async def record_step(step: RunStep, analysis: CsvAnalysisDetails | None) -> None:
+            steps.append(step)
             if analysis is not None:
                 analyses.append(analysis)
 
@@ -418,20 +425,44 @@ class OpenAIProviderTests(unittest.IsolatedAsyncioTestCase):
             payload = json.loads(http_request.content)
             self.assertFalse(payload["store"])
             payloads.append(payload)
-            self.assertTrue(any(tool["name"] == CSV_TOOL_NAME for tool in payload["tools"]))
-            self.assertEqual(payload["tool_choice"], {"type": "function", "name": CSV_TOOL_NAME})
+            if len(payloads) == 1:
+                self.assertTrue(any(tool["name"] == CSV_TOOL_NAME for tool in payload["tools"]))
+                self.assertEqual(
+                    payload["tool_choice"], {"type": "function", "name": CSV_TOOL_NAME}
+                )
+                events = [
+                    {
+                        "type": "response.completed",
+                        "sequence_number": 0,
+                        "response": completion(output=[call]),
+                    }
+                ]
+            else:
+                self.assertEqual(payload["model"], MODEL)
+                self.assertEqual(payload["instructions"], request.system_prompt)
+                self.assertEqual(payload["tools"], [])
+                self.assertNotIn("tool_choice", payload)
+                self.assertIn("Lead with the findings", payload["input"][0]["content"])
+                self.assertEqual(
+                    payload["input"][-2]["content"], "Saved CSV result (JSON data):\n" + output
+                )
+                self.assertEqual(payload["input"][-1]["content"], "Second turn")
+                events = [
+                    {
+                        "type": "response.output_text.delta",
+                        "sequence_number": 0,
+                        "item_id": "msg_example",
+                        "output_index": 0,
+                        "content_index": 0,
+                        "delta": "Final reply",
+                        "logprobs": [],
+                    },
+                    {"type": "response.completed", "sequence_number": 1, "response": completion()},
+                ]
             return Response(
                 200,
                 headers={"Content-Type": "text/event-stream"},
-                stream=ResponsesWire(
-                    [
-                        {
-                            "type": "response.completed",
-                            "sequence_number": 0,
-                            "response": completion(output=[call]),
-                        }
-                    ]
-                ),
+                stream=ResponsesWire(events),
             )
 
         with patch(
@@ -451,16 +482,25 @@ class OpenAIProviderTests(unittest.IsolatedAsyncioTestCase):
                     )
                 ]
             analyze.assert_awaited_once_with(csv_file, CsvProgram(code=code))
-        self.assertEqual(len(payloads), 1)
-        self.assertEqual(events[0], GenerationToolStarted("analyze_csv"))
-        self.assertEqual(events[1], GenerationDelta(f"Python result\n\n    {output}"))
+        self.assertEqual(len(payloads), 2)
+        self.assertEqual(
+            [event.action for event in events if isinstance(event, GenerationToolStarted)],
+            ["analyze_csv", "summarize_csv"],
+        )
+        self.assertEqual(
+            [event.text for event in events if isinstance(event, GenerationDelta)], ["Final reply"]
+        )
         result = events[-1]
         assert isinstance(result, GenerationFinished)
-        self.assertEqual(result.text, f"Python result\n\n    {output}")
+        self.assertEqual(result.text, "Final reply")
+        self.assertEqual(
+            [step.kind for step in steps if step.status == "completed"],
+            ["model_request", "python_execution", "summary_request"],
+        )
         self.assertEqual(analyses[-1], CsvAnalysisDetails(code=code, result_json=output))
         assert result.usage is not None and result.cost is not None
-        self.assertEqual(result.usage.total_tokens, 120)
-        self.assertEqual(result.cost.usd, Decimal("0.00015825"))
+        self.assertEqual(result.usage.total_tokens, 240)
+        self.assertEqual(result.cost.usd, Decimal("0.00031650"))
 
     async def test_csv_analysis_requires_reported_tool_call(self) -> None:
         wire = ResponsesWire(

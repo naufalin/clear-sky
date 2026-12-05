@@ -38,9 +38,10 @@ from clear_sky.demo_artifacts import (
 Role = Literal["user", "assistant"]
 ProviderId = Literal["deterministic", "openai", "openrouter"]
 ReasoningEffort = Literal["none", "low", "medium", "high", "xhigh", "max"]
-ToolAction = Literal["create", "revise", "analyze_csv"]
-RunStepKind = Literal["model_request", "python_execution", "html_request"]
+ToolAction = Literal["create", "revise", "analyze_csv", "summarize_csv"]
+RunStepKind = Literal["model_request", "python_execution", "html_request", "summary_request"]
 RunStepStatus = Literal["running", "completed", "failed", "cancelled", "interrupted"]
+PROVIDER_REQUEST_STEPS = ("model_request", "html_request", "summary_request")
 GenerationSettings = dict[str, bool | int | str]
 AuthorizeResponse = Callable[[str, Callable[[], Awaitable[int]]], Awaitable[None]]
 CSV_ARTIFACT_REQUEST = re.compile(
@@ -127,6 +128,12 @@ class ResponseAuthorizationError(Exception):
 
 
 @dataclass(frozen=True)
+class CsvContinuation:
+    kind: Literal["artifact", "summary"]
+    data_json: str
+
+
+@dataclass(frozen=True)
 class GenerationRequest:
     model: str
     system_prompt: str | None
@@ -137,7 +144,7 @@ class GenerationRequest:
     reasoning_effort: ReasoningEffort | None = None
     csv_file: CsvAttachment | None = None
     require_csv: bool = False
-    csv_artifact_result: str | None = None
+    csv_continuation: CsvContinuation | None = None
     authorize_continuation: AuthorizeResponse | None = None
     record_step: Callable[[RunStep, CsvAnalysisDetails | None], Awaitable[None]] | None = None
     tools_enabled: bool | None = None
@@ -158,7 +165,7 @@ class GenerationRequest:
         if record is not None:
             analysis = CsvAnalysisDetails(code=program.code) if program is not None else None
             await record(RunStep(kind=kind, status="running"), analysis)
-        if kind in ("model_request", "html_request") and self.before_provider_request is not None:
+        if kind in PROVIDER_REQUEST_STEPS and self.before_provider_request is not None:
             await self.before_provider_request()
         started_at = monotonic()
         yield result
@@ -305,9 +312,10 @@ class DeterministicProvider:
         pass
 
     async def stream(self, request: GenerationRequest) -> AsyncGenerator[GenerationEvent, None]:
-        if request.csv_artifact_result is not None:
+        if request.csv_continuation is not None:
+            assert request.csv_continuation.kind == "artifact"
             async with aclosing(
-                self.stream_csv_artifact(request, request.csv_artifact_result)
+                self.stream_csv_artifact(request, request.csv_continuation.data_json)
             ) as events:
                 async for event in events:
                     yield event

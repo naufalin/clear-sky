@@ -256,6 +256,7 @@ function App({ username }: { username: string }) {
           }
           if (update.type === "tool_started") {
             setToolAction(update.action);
+            if (update.action === "summarize_csv") setReply("");
             continue;
           }
           setReply("");

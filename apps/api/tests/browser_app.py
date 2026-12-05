@@ -263,11 +263,8 @@ def router_tool_call(
     prompt = messages[-1]["content"]
     if tool == CSV_TOOL_NAME:
         is_artifact = "interactive HTML" in prompt
-        code = ROUTER_CSV_PROGRAM
-        if not is_artifact:
-            code = code.replace("print(json.dumps({'total': total}))", "print(f'Total: {total}')")
         return CSV_TOOL_NAME, json.dumps(
-            {"code": code, "result_use": "artifact" if is_artifact else "reply"}
+            {"code": ROUTER_CSV_PROGRAM, "result_use": "artifact" if is_artifact else "reply"}
         )
     if tool == HTML_TOOL_NAME:
         csv_result = next(
@@ -363,12 +360,24 @@ def router_response(request: Request) -> Response:
     def choice(delta: dict[str, object], finish: str | None = None) -> str:
         return chunk(choices=[{"index": 0, "delta": delta, "finish_reason": finish}])
 
+    reply: tuple[str, ...]
     if body["model"] == "deterministic":
         assert "tools" not in body
         reply = (
             choice({"content": "Router reply: "}),
             choice({"content": prompt}, "stop"),
         )
+    elif "tools" not in body:
+        assert "tool_choice" not in body
+        assert "region,amount" not in request.content.decode()
+        system = body["messages"][0]
+        assert system["role"] == "system" and "Lead with the findings" in system["content"]
+        result = body["messages"][-2]["content"]
+        assert result.startswith("Saved CSV result (JSON data):\n")
+        total = json.loads(result.split("\n", 1)[1])["total"]
+        if "summary retry" in prompt and body["model"] == "vendor/router-tools":
+            return Response(502, json={"error": {"message": "Test summary unavailable."}})
+        reply = (choice({"content": f"The amount column totals {total}."}, "stop"),)
     else:
         assert body["model"] in ROUTER_TOOL_MODELS
         assert body["provider"] == {"require_parameters": True}

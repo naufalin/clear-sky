@@ -88,9 +88,9 @@ uv run --locked --env-file ../../.env python -m clear_sky.accounts limit guest 2
 uv run --locked --env-file ../../.env python -m clear_sky.accounts limit guest default
 ```
 
-Each OpenAI or OpenRouter request uses one slot. A comparison uses one slot for each lane that calls a remote provider. Retries and extra HTML requests also use slots. The local deterministic provider and local Python steps use zero slots. The allowance resets at midnight UTC. Set an allowance of `0` to pause remote requests for an account.
+Each OpenAI or OpenRouter request uses one slot. Each Compare lane uses the slots for its own calls. Retries, CSV summaries, and extra HTML requests also use slots. The local deterministic provider and local Python steps use zero slots. The allowance resets at midnight UTC. Set an allowance of `0` to pause remote requests for an account.
 
-Clear Sky reserves the first request slot for each lane together. It releases a slot if the run stops before it uses that reservation. Provider attempts count once Clear Sky starts the call, including provider errors. If a CSV analysis succeeds and the limit stops the HTML request, retry the turn after the reset to reuse the saved data.
+Clear Sky reserves the first request slot for each lane together. It releases a slot if the run stops before it uses that reservation. Provider attempts count once Clear Sky starts the call, including provider errors. If the limit stops the CSV summary or HTML request, retry after the reset to reuse the saved data.
 
 For a hosted app, serve the web app and `/api` under one HTTPS origin. Set `CLEAR_SKY_PUBLIC_ORIGIN` to that exact origin, such as `https://clear-sky.example.com`. This sets the allowed host and enables secure session cookies. If you use a reverse proxy, configure Uvicorn to trust forwarded client addresses from that proxy only.
 
@@ -124,7 +124,7 @@ The API keeps each provider's list in memory for five minutes. Refresh the page 
 
 OpenRouter streams text replies and reports token use and cost when available. Models marked **Tools** can create or revise HTML artifacts and analyze CSV files. Search for `openrouter tools` to find them. Clear Sky uses models that advertise function calling and named tool selection. [OpenRouter tool calling](https://openrouter.ai/docs/guides/features/tool-calling)
 
-OpenRouter receives the saved text messages and system prompt. It receives saved HTML when a run revises an artifact. CSV analysis runs in local Docker and keeps the raw file local. When you ask for an artifact based on a CSV, OpenRouter receives the computed JSON for the HTML step.
+OpenRouter receives the saved text messages and system prompt. It receives saved HTML when a run revises an artifact. CSV analysis runs in local Docker and keeps the file local. OpenRouter receives the computed JSON for a CSV summary or HTML artifact.
 
 ## Compare two agents
 
@@ -150,7 +150,9 @@ Select **Attach CSV**, choose a UTF-8 file with a header, and send a question ab
 
 OpenAI and OpenRouter models with tool support can write Python to answer the question. For example, ask the agent to sum the `amount` column. The deterministic provider counts data rows.
 
-Clear Sky sends the file to a local container with network access disabled. The sandbox includes the Python standard library. It has a 12-second time limit and a 16 KiB limit for printed output. The chat shows the printed result. Later OpenAI requests include saved chat messages, which can contain those results. [Docker none network driver](https://docs.docker.com/engine/network/drivers/none/)
+Clear Sky sends the file to a local container with network access disabled. The sandbox includes the Python standard library. It has a 12-second time limit and a 16 KiB limit for printed output. [Docker none network driver](https://docs.docker.com/engine/network/drivers/none/)
+
+Python computes the data. A second request sends the computed JSON to the model so it can explain the findings in chat. A successful remote CSV answer uses two provider requests. Open the run details to see the Python code, computed JSON, token use, and cost. If the summary request fails, select **Retry failed turn** to reuse the saved result.
 
 ### Create an artifact from a CSV
 

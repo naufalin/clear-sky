@@ -29,7 +29,9 @@ from clear_sky.artifact_tool import (
 )
 from clear_sky.csv_analysis import CsvAnalysisDetails, CsvAttachment, validate_json_result
 from clear_sky.generation import (
+    PROVIDER_REQUEST_STEPS,
     AuthorizeResponse,
+    CsvContinuation,
     GenerationDelta,
     GenerationEvent,
     GenerationFinished,
@@ -91,11 +93,10 @@ class RevisionConflict(ValueError):
     pass
 
 
-def csv_artifact_retry_result(run: ModelRun) -> CsvAnalysisDetails | None:
+def csv_retry_result(run: ModelRun) -> tuple[CsvContinuation, CsvAnalysisDetails] | None:
     from_retry = isinstance((run.settings or {}).get("csv_result_run_id"), str)
-    if run.csv_analysis is None or not (
-        from_retry or any(step.get("kind") == "html_request" for step in run.steps)
-    ):
+    kinds = {step.get("kind") for step in run.steps if isinstance(step.get("kind"), str)}
+    if run.csv_analysis is None or not (from_retry or kinds & {"html_request", "summary_request"}):
         return None
     try:
         analysis = CsvAnalysisDetails.model_validate(run.csv_analysis)
@@ -104,7 +105,12 @@ def csv_artifact_retry_result(run: ModelRun) -> CsvAnalysisDetails | None:
         validate_json_result(analysis.result_json)
     except (ValueError, RecursionError):
         return None
-    return analysis
+    return (
+        CsvContinuation(
+            "summary" if "summary_request" in kinds else "artifact", analysis.result_json
+        ),
+        analysis,
+    )
 
 
 def artifact_versions_for(conversation_id: UUID) -> Select[ArtifactVersion]:
@@ -205,7 +211,7 @@ class ActiveTurn:
         return [step.model_dump(mode="json") for step in self.steps]
 
     def step_metrics(self) -> tuple[TokenUsage | None, RunCost | None]:
-        requests = [step for step in self.steps if step.kind in ("model_request", "html_request")]
+        requests = [step for step in self.steps if step.kind in PROVIDER_REQUEST_STEPS]
         if not requests:
             return None, None
         first, *remaining = requests
@@ -633,6 +639,7 @@ class Conversations:
         conversation: Conversation | None
         retry_message: Message | None = None
         saved_analysis = None
+        csv_continuation = None
         csv_result_run_id = None
         retry_requires_csv = False
         if conversation_id is None:
@@ -677,13 +684,15 @@ class Conversations:
                 retry_requires_csv = previous_settings.get("require_csv") is True or any(
                     step.get("kind") == "python_execution" for step in latest.steps
                 )
-                if body.revision_artifact_id is None:
-                    saved_analysis = csv_artifact_retry_result(latest)
-                    if saved_analysis is not None:
-                        previous_source = previous_settings.get("csv_result_run_id")
-                        csv_result_run_id = (
-                            previous_source if isinstance(previous_source, str) else str(latest.id)
-                        )
+                if (
+                    body.revision_artifact_id is None
+                    and (saved_result := csv_retry_result(latest)) is not None
+                ):
+                    csv_continuation, saved_analysis = saved_result
+                    previous_source = previous_settings.get("csv_result_run_id")
+                    csv_result_run_id = (
+                        previous_source if isinstance(previous_source, str) else str(latest.id)
+                    )
 
         history_query = (
             select(Message).where(Message.conversation_id == conversation_id).order_by(Message.id)
@@ -737,8 +746,13 @@ class Conversations:
                     target = answer
 
         tools_enabled = provider.supports_tools_for(model)
+        summary_retry = csv_continuation is not None and csv_continuation.kind == "summary"
+        if summary_retry and provider.id == "deterministic":
+            raise HTTPException(
+                status_code=422, detail="Select a remote model to summarize the CSV results."
+            )
         if not tools_enabled:
-            if require_csv or saved_analysis is not None:
+            if not summary_retry and (require_csv or saved_analysis is not None):
                 raise HTTPException(
                     status_code=422, detail="Select a model that supports CSV analysis."
                 )
@@ -794,7 +808,7 @@ class Conversations:
             reasoning_effort=body.reasoning_effort,
             csv_file=csv_input,
             require_csv=require_csv and csv_input is not None,
-            csv_artifact_result=saved_analysis.result_json if saved_analysis is not None else None,
+            csv_continuation=csv_continuation,
             authorize_continuation=authorize_continuation,
             tools_enabled=tools_enabled,
         )
@@ -886,7 +900,7 @@ class Conversations:
                 turn.pending_csv_analysis = None
             if step.status == "running":
                 turn.step_started_at = monotonic()
-                if len(turn.steps) == 1 and step.kind in ("model_request", "html_request"):
+                if len(turn.steps) == 1 and step.kind in PROVIDER_REQUEST_STEPS:
                     turn.started_at = turn.step_started_at
 
     async def cleanup(self, turn: ActiveTurn) -> None:
@@ -1042,7 +1056,11 @@ class Conversations:
             if isinstance(exc, OpenAIError):
                 turn.provider_error = provider_failure(exc)
             if tool_action is not None and turn.tool_error is None:
-                if tool_action == "analyze_csv":
+                if tool_action == "summarize_csv":
+                    turn.tool_error = (
+                        "Could not summarize the CSV results. Retry to use the saved analysis."
+                    )
+                elif tool_action == "analyze_csv":
                     turn.tool_error = "The provider did not complete the CSV reply."
                 else:
                     turn.tool_error = REVISION_ERROR if tool_action == "revise" else ARTIFACT_ERROR
