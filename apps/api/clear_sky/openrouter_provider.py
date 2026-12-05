@@ -40,7 +40,7 @@ from clear_sky.generation import (
     TokenUsage,
     ToolAction,
 )
-from clear_sky.provider_http import provider_stream
+from clear_sky.provider_http import PROVIDER_STREAM_ERROR, provider_stream
 
 OPENROUTER_BASE_URL = "https://openrouter.ai/api/v1"
 MAX_COMPLETION_TOKENS = 4096
@@ -234,6 +234,7 @@ class OpenRouterProvider:
                 tool_calls=calls,
                 tool_failed=tool_expected and not calls,
                 output_limit_reached=finish_reason == "length",
+                provider_error=PROVIDER_STREAM_ERROR if finish_reason == "error" else None,
             ),
             continuation=next_artifact,
             csv_started=any(call.name == CSV_TOOL_NAME for call in tool_calls.values()),

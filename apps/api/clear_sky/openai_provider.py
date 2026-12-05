@@ -1,5 +1,6 @@
 from collections.abc import AsyncGenerator
 from contextlib import aclosing
+from dataclasses import replace
 from functools import partial
 from typing import Literal, NotRequired, TypedDict, cast
 
@@ -38,7 +39,7 @@ from clear_sky.generation import (
     TokenUsage,
 )
 from clear_sky.pricing import estimate_openai_cost
-from clear_sky.provider_http import provider_stream
+from clear_sky.provider_http import PROVIDER_STREAM_ERROR, provider_stream
 
 MAX_OUTPUT_TOKENS = 4096
 DEFAULT_EFFORTS: dict[str, ReasoningEffort] = {"gpt-6-luna": "low"}
@@ -262,6 +263,8 @@ class OpenAIProvider:
                         completed=event.type == "response.completed",
                         artifact_started=artifact_started,
                     )
+                    if event.type == "response.failed":
+                        result = replace(result, provider_error=PROVIDER_STREAM_ERROR)
                     yield ToolResponse(
                         result,
                         partial(csv_artifact_continuation, options, event.response),
@@ -271,7 +274,11 @@ class OpenAIProvider:
                     return
                 elif event.type == "error":
                     yield ToolResponse(
-                        GenerationFinished(text=None, tool_failed=artifact_started),
+                        GenerationFinished(
+                            text=None,
+                            tool_failed=artifact_started,
+                            provider_error=PROVIDER_STREAM_ERROR,
+                        ),
                         csv_started=csv_started,
                     )
                     return

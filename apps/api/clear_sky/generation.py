@@ -212,6 +212,7 @@ class GenerationFinished:
     tool_failed: bool = False
     output_limit_reached: bool = False
     csv_error: str | None = None
+    provider_error: str | None = None
 
 
 GenerationEvent = (

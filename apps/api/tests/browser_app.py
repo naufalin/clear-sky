@@ -300,6 +300,9 @@ def router_tool_call(
     return HTML_TOOL_NAME, json.dumps({"title": "Router counter", "html": ROUTER_COUNTER})
 
 
+router_attempts: dict[str, int] = {}
+
+
 def router_response(request: Request) -> Response:
     assert request.url.host == "openrouter.ai"
     assert request.headers["Authorization"] == "Bearer browser-test"
@@ -332,6 +335,15 @@ def router_response(request: Request) -> Response:
     prompt = body["messages"][-1]["content"]
     if prompt == "Fail a provider run":
         return Response(502, json={"error": {"message": "Test route unavailable."}})
+    if prompt.startswith("Check single-lane retry "):
+        attempt = router_attempts.get(prompt, 0)
+        router_attempts[prompt] = attempt + 1
+        assert body["messages"][0] == {"role": "system", "content": "Use the original settings."}
+        if attempt < 2:
+            return Response(
+                (429, 404)[attempt],
+                json={"error": {"message": "Raw OpenRouter response fixture."}},
+            )
 
     def chunk(**fields: object) -> str:
         return (

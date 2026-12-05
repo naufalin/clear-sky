@@ -9,6 +9,7 @@ from uuid import UUID
 
 from anyio import CancelScope
 from fastapi import HTTPException
+from openai import OpenAIError
 from pydantic import JsonValue
 from sqlalchemy import Select, func, or_, select, update
 from sqlalchemy.exc import SQLAlchemyError
@@ -56,6 +57,7 @@ from clear_sky.models import (
     Message,
     ModelRun,
 )
+from clear_sky.provider_http import provider_failure
 from clear_sky.schemas import (
     ArtifactVersionView,
     ConversationSummary,
@@ -190,6 +192,7 @@ class ActiveTurn:
     result: GenerationFinished | None = None
     artifact: HtmlArtifactInput | None = None
     tool_error: str | None = None
+    provider_error: str | None = None
     authorization_error: ResponseAuthorizationError | None = None
     settled: bool = False
     steps: list[RunStep] = field(default_factory=list)
@@ -448,10 +451,38 @@ class Conversations:
             return ModelRunRecord.model_validate(run)
 
     async def retry(self, run_id: UUID, options: RetryRun) -> ActiveTurn:
-        async with self.sessions() as session:
+        async with self.sessions.begin() as session:
             run = await session.get(ModelRun, run_id)
             if run is None:
                 raise HTTPException(status_code=404, detail="Model run not found.")
+            if run.comparison_turn_id is not None:
+                if options.model_fields_set:
+                    raise HTTPException(
+                        status_code=422, detail="Retry a comparison lane with its saved settings."
+                    )
+                comparison = await session.scalar(
+                    select(Comparison)
+                    .where(
+                        or_(
+                            Comparison.left_id == run.conversation_id,
+                            Comparison.right_id == run.conversation_id,
+                        )
+                    )
+                    .with_for_update()
+                )
+                if comparison is None:
+                    raise HTTPException(status_code=404, detail="Comparison not found.")
+                running = await session.scalar(
+                    select(ModelRun.id)
+                    .where(
+                        ModelRun.conversation_id.in_((comparison.left_id, comparison.right_id)),
+                        ModelRun.status == "running",
+                    )
+                    .limit(1)
+                )
+                if running is not None:
+                    raise HTTPException(status_code=409, detail="Wait for both lanes to finish.")
+                comparison.updated_at = datetime.now(UTC)
             message = await session.get(Message, run.user_message_id)
             assert message is not None
             settings = run.settings or {}
@@ -497,7 +528,11 @@ class Conversations:
                 revision_artifact_id=target_id,
                 reasoning_effort=effort,
             )
-        return await self.begin(body, retry_run_id=run_id)
+            turn = await self.prepare_turn(
+                session, body, retry_run_id=run_id, comparison_turn_id=run.comparison_turn_id
+            )
+        self.register(turn)
+        return turn
 
     async def begin(
         self,
@@ -840,6 +875,7 @@ class Conversations:
                         )
                 run.status = outcome
                 run.tool_error = turn.tool_error if outcome == "failed" else None
+                run.provider_error = turn.provider_error if outcome == "failed" else None
                 run.resolved_model = turn.resolved_model
                 run.first_text_ms = turn.first_text_ms
                 run.total_latency_ms = turn.elapsed_ms()
@@ -905,6 +941,7 @@ class Conversations:
                         )
                     else:
                         turn.result = event
+                        turn.provider_error = event.provider_error
                         turn.resolved_model = event.resolved_model or turn.resolved_model
                         accept_tool_result(turn, event)
                         if turn.artifact is not None and tool_action is None:
@@ -915,8 +952,10 @@ class Conversations:
                             )
                             yield ToolStarted(run_id=started.run_id, action=tool_action)
                         assert turn.result is not None
-                        if turn.tool_error is None and (
-                            turn.result.text or turn.artifact is not None
+                        if (
+                            turn.tool_error is None
+                            and turn.provider_error is None
+                            and (turn.result.text or turn.artifact is not None)
                         ):
                             outcome = "completed"
                         else:
@@ -934,6 +973,8 @@ class Conversations:
         except Exception as exc:  # noqa: BLE001
             # Record failures from any provider. Log only the exception type.
             logger.warning("Model run %s provider error (%s)", started.run_id, type(exc).__name__)
+            if isinstance(exc, OpenAIError):
+                turn.provider_error = provider_failure(exc)
             if tool_action is not None and turn.tool_error is None:
                 if tool_action == "analyze_csv":
                     turn.tool_error = "The provider did not complete the CSV reply."

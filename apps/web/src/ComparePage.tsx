@@ -6,7 +6,7 @@ import {
   comparisonUrl, listComparisons, loadComparison, sideNames, sides, streamComparison,
   type AgentSettings, type Comparison, type ComparisonSummary, type Pair, type Side,
 } from "./comparison";
-import { loadModels, modelCanUseTools, modelSelectionFor, reasoningFor, selectableModelGroup, stopRun, type CsvAttachment, type ModelCatalog, type ReplyEvent } from "./conversation";
+import { loadModels, modelCanUseTools, modelSelectionFor, reasoningFor, retryReply, selectableModelGroup, stopRun, type CsvAttachment, type ModelCatalog, type ReplyEvent } from "./conversation";
 import { CsvAttachmentControl } from "./CsvAttachmentControl";
 import { WorkspaceIcon } from "./WorkspaceIcon";
 import "./compare.css";
@@ -37,7 +37,9 @@ function applyReply(lane: LaneState, event: ReplyEvent): LaneState {
   switch (event.type) {
     case "start":
       return {
-        ...lane, id: event.conversation_id, csv: event.csv_file, messages: [...lane.messages, event.message],
+        ...lane, id: event.conversation_id, csv: event.csv_file,
+        messages: lane.messages.some((message) => message.id === event.message.id)
+          ? lane.messages : [...lane.messages, event.message],
         runs: [...lane.runs, event.run], reply: "", tool: null, error: "",
       };
     case "delta":
@@ -63,6 +65,7 @@ export function ComparePage() {
   const [draft, setDraft] = useState("");
   const [loading, setLoading] = useState(true);
   const [sending, setSending] = useState(false);
+  const [retrying, setRetrying] = useState<Side | null>(null);
   const [error, setError] = useState("");
   const [historyError, setHistoryError] = useState("");
   const [pendingCsv, setPendingCsv] = useState<CsvAttachment | null>(null);
@@ -72,8 +75,8 @@ export function ComparePage() {
   const [artifact, setArtifact] = useState<ArtifactSelection | null>(null);
   const comparisonId = comparison?.id ?? null;
   const running = lanes.some(activeRun);
-  const recovering = running && !sending;
-  const busy = sending || running || readingCsv;
+  const recovering = running && !sending && retrying === null;
+  const busy = sending || retrying !== null || running || readingCsv;
   const modelGroups = agents?.map((agent) => selectableModelGroup(catalog, agent));
   const readyToRun = modelGroups?.every(Boolean) ?? false;
   const canUseTools = agents?.every((agent) => modelCanUseTools(catalog, agent)) ?? false;
@@ -192,6 +195,28 @@ export function ComparePage() {
     }
   }
 
+  async function retry(side: Side) {
+    const run = lanes[side].runs.at(-1);
+    if (!comparisonId || busy || run?.status !== "failed") return;
+    setRetrying(side);
+    updateLane(side, (lane) => ({ ...lane, error: "" }));
+    try {
+      for await (const event of retryReply(run.id)) {
+        updateLane(side, (lane) => applyReply(lane, event));
+        if (event.type !== "start" && event.type !== "delta" && event.type !== "tool_started") return;
+      }
+      throw new Error("The retry stream closed before the reply finished.");
+    } catch (cause) {
+      const saved = await loadComparison(comparisonId).catch(() => null);
+      updateLane(side, (lane) => ({
+        ...(saved ? laneFrom(saved.lanes[side]) : { ...lane, reply: "", tool: null }),
+        error: cause instanceof Error ? cause.message : "Could not retry this lane.",
+      }));
+    } finally {
+      setRetrying(null);
+    }
+  }
+
   const stopAvailable = sides.some((side) => activeRun(lanes[side]) && !lanes[side].stopping);
   const choices = comparison && !recent.some((item) => item.id === comparison.id) ? [comparison, ...recent] : recent;
 
@@ -230,6 +255,7 @@ export function ComparePage() {
           {sides.map((side) => (
             <CompareLane key={side} side={side} lane={lanes[side]} settings={agents?.[side]}
               canEdit={Boolean(agents) && !busy} selectedVersion={artifact?.side === side ? artifact.version.id : undefined}
+              canRetry={!busy} retrying={retrying === side} onRetry={() => void retry(side)}
               onSettings={() => setSettingsSide(side)} onStop={() => void stop(side)}
               onArtifact={(version) => setArtifact({ side, version })} />
           ))}
@@ -253,7 +279,7 @@ export function ComparePage() {
             <div className="compare-composer-controls">
               <CsvAttachmentControl attached={sharedCsv} pending={pendingCsv} disabled={loading || busy || (!canUseTools && !pendingCsv)}
                 loading={readingCsv} onChange={setPendingCsv} onLoading={setReadingCsv} onError={setError} />
-              {sending || running
+              {retrying === null && (sending || running)
                 ? <button type="button" className="compare-button" disabled={!stopAvailable}
                   onClick={() => { void Promise.all(sides.map(stop)); }}>Stop both</button>
                 : <button type="submit" className="compare-primary" aria-keyshortcuts="Meta+Enter"

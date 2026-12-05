@@ -63,6 +63,53 @@ test("reopens a comparison and sends the same follow-up with separate histories"
   }
 });
 
+test("shows saved provider errors and retries only the failed lane with its saved settings", async ({ page }) => {
+  await page.goto("/compare");
+  const left = page.getByRole("region", { name: "Agent A", exact: true });
+  const right = page.getByRole("region", { name: "Agent B", exact: true });
+  await setAgent(page, "Agent B", "Router chat", "Use the original settings.");
+  const prompt = `Check single-lane retry ${Date.now()}`;
+  await sendToBoth(page, prompt);
+  await expect(left.getByText(`You said: ${prompt}`, { exact: true })).toBeVisible();
+  await expect(right.getByText("The provider rate-limited this request (HTTP 429). Wait before retrying.")).toBeVisible();
+  const saved = await savedComparison(page);
+  const originalRun = saved.lanes[1].model_runs[0];
+
+  await page.reload();
+  await expect(right.getByText(/HTTP 429/)).toBeVisible();
+  await setAgent(page, "Agent B", "deterministic-alt", "Use these settings for future turns.");
+  const override = await page.request.post(`/api/model-runs/${originalRun.id}/retry`, {
+    data: { provider: "deterministic", model: "deterministic-alt" },
+  });
+  expect(override.status()).toBe(422);
+  const retry = right.getByRole("button", { name: "Retry Agent B" });
+  await retry.click();
+  await expect(right.getByText("The provider could not find this model or route (HTTP 404).")).toBeVisible();
+  await expect(right.getByText("Raw OpenRouter response fixture.")).toHaveCount(0);
+  await retry.click();
+  await expect(right.getByText(`Router reply: ${prompt}`, { exact: true })).toBeVisible();
+  await expect(retry).toHaveCount(0);
+
+  const after = await savedComparison(page);
+  expect(after.lanes[0]).toEqual(saved.lanes[0]);
+  expect(after.lanes[1].messages.filter((message) => message.role === "user")).toHaveLength(1);
+  const attempts = after.lanes[1].model_runs;
+  expect(attempts.map((run) => run.status)).toEqual(["failed", "failed", "completed"]);
+  for (const attempt of attempts) {
+    expect(attempt).toMatchObject({
+      provider: originalRun.provider,
+      model: originalRun.model,
+      system_prompt: originalRun.system_prompt,
+      settings: originalRun.settings,
+      comparison_turn_id: originalRun.comparison_turn_id,
+      user_message_id: originalRun.user_message_id,
+    });
+  }
+
+  const stale = await page.request.post(`/api/model-runs/${originalRun.id}/retry`, { data: {} });
+  expect(stale.status()).toBe(409);
+});
+
 test("keeps the other lane running and rejects a second send while the pair is busy", async ({ page }) => {
   await page.goto("/compare");
   const left = page.getByRole("region", { name: "Agent A", exact: true });

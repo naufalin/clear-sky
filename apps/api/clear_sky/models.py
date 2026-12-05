@@ -111,6 +111,7 @@ class ModelRun(Base):
     )
 
     tool_error: Mapped[str | None] = mapped_column(Text)
+    provider_error: Mapped[str | None] = mapped_column(Text)
 
 
 class Artifact(Base):

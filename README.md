@@ -89,6 +89,8 @@ Both lanes accept the same prompt and run in parallel. Each agent uses its own p
 
 Each lane shows its own reply, timing, and available cost. Use a lane’s **Stop** button to stop that reply, or select **Stop both**. Open an artifact card and use the agent buttons to switch between the artifacts from that turn.
 
+Compare shows the error under the failed lane. After both lanes finish, use **Retry Agent A** or **Retry Agent B** on that lane's latest failed turn. The retry uses the original provider, model, and settings. The other lane keeps its reply.
+
 Open **Saved comparisons** to resume both lanes and restore their last run settings. The regular conversation sidebar lists standalone chats.
 
 ## Analyze a CSV
@@ -245,7 +247,7 @@ Set `TEST_CSV_SANDBOX=1` when you run the Python and browser suites to include c
 
 `GET /api/models` returns the default provider, its selectable models, and their reasoning options. The `groups` list describes the provider catalogs. Each group has a `provider_id`, a status, a `selectable` flag, a `tools_enabled` flag, and model entries. Check the model's `supports_tools` flag for artifact and CSV support.
 
-Run records include the selected `provider` and the ordered `steps` list. Older runs have `provider: null`. A step has a `kind`, `status`, `duration_ms`, and available `usage` and `cost`. Runs saved before step recording have an empty list.
+Run records include the selected `provider` and the ordered `steps` list. Older runs have `provider: null`. A step has a `kind`, `status`, `duration_ms`, and available `usage` and `cost`. Runs saved before step recording have an empty list. Failed runs include `provider_error` when Clear Sky can identify a provider error.
 
 `GET /api/model-runs/{run_id}` includes `csv_analysis` with the saved `code` and `result_json` when available. `result_json` contains the serialized JSON from the Python step. The browser requests these details when you expand the Python section.
 
@@ -266,6 +268,8 @@ The server sends JSON in Server-Sent Events. Each event includes a model run ID.
 `GET /api/comparisons` lists saved pairs. `GET /api/comparisons/{comparison_id}` returns the pair and its two conversations.
 
 `POST /api/comparisons/stream` accepts an optional comparison ID, one prompt, and two agent configurations in lane order. Each agent can specify its own `provider` and `model`. Both agents need CSV support to accept a shared file. The API saves both runs in one transaction. It sends a comparison event, then wraps reply events with a lane index of `0` or `1`. The two runs share a `comparison_turn_id`.
+
+For a comparison run, send an empty JSON object to `POST /api/model-runs/{run_id}/retry`.
 
 `GET /api/conversations/{conversation_id}/artifact-versions/{version_id}/preview` returns the saved HTML for that conversation and version. Message attachments contain the version ID, artifact ID, version number, and title.
 

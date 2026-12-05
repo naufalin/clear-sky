@@ -34,20 +34,24 @@ export function activeRun(lane: LaneState): ModelRun | undefined {
 }
 
 export function CompareLane({
-  side, lane, settings, canEdit, selectedVersion, onSettings, onStop, onArtifact,
+  side, lane, settings, canEdit, canRetry, retrying, selectedVersion, onSettings, onStop, onRetry, onArtifact,
 }: {
   side: Side;
   lane: LaneState;
   settings: AgentSettings | undefined;
   canEdit: boolean;
+  canRetry: boolean;
+  retrying: boolean;
   selectedVersion?: string;
   onSettings: () => void;
   onStop: () => void;
+  onRetry: () => void;
   onArtifact: (artifact: ArtifactVersion) => void;
 }) {
   const scroll = useRef<HTMLDivElement>(null);
   const follow = useRef(true);
   const running = activeRun(lane);
+  const latestRun = lane.runs.at(-1);
   const label = sideNames[side];
   const runsByMessage = new Map<number, ModelRun[]>();
   for (const run of lane.runs) {
@@ -94,10 +98,17 @@ export function CompareLane({
               ))}
               {runsByMessage.get(message.id)?.map((run) => (
                 <div key={run.id} className="compare-run">
-                  {run.tool_error && <p className="tool-error" role="alert">{run.tool_error}</p>}
+                  {run.status === "failed" && <p className="tool-error" role="alert">
+                    {run.provider_error ?? run.tool_error ?? "The model did not complete the reply."}
+                  </p>}
                   {run.status !== "running" && <ModelRunMetrics run={run} />}
                   <ModelRunDetails run={run} conversationId={lane.id} artifacts={message.artifacts}
                     onOpenArtifact={onArtifact} />
+                  {run.status === "failed" && run.id === latestRun?.id && (
+                    <button type="button" className="compare-button" disabled={!canRetry}
+                      title={`Retry with ${run.model}`}
+                      onClick={onRetry}>Retry {label}</button>
+                  )}
                 </div>
               ))}
             </Fragment>
@@ -110,6 +121,8 @@ export function CompareLane({
         {running && <p className="compare-lane-status" role="status">
           {lane.stopping ? "Stopping reply…" : lane.tool ? toolProgress[lane.tool] : "Generating reply…"}
         </p>}
+        {retrying && !running && latestRun?.status === "failed" &&
+          <p className="compare-lane-status" role="status">Starting retry…</p>}
         {lane.error && <p className="tool-error" role="alert">{lane.error}</p>}
       </div>
     </section>

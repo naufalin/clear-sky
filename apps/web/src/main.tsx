@@ -395,7 +395,8 @@ function App() {
                   ))}
                   {runsByMessage.get(message.id)?.map((run) => (
                     <Fragment key={run.id}>
-                      {run.tool_error && <p className="tool-error" role="alert">{run.tool_error}</p>}
+                      {(run.provider_error || run.tool_error) &&
+                        <p className="tool-error" role="alert">{run.provider_error ?? run.tool_error}</p>}
                       <div className="run-feedback">
                         <ModelRunDetails
                           run={run}

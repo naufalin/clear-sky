@@ -34,6 +34,7 @@ from clear_sky.generation import (
     combined_cost,
     combined_usage,
 )
+from clear_sky.provider_http import provider_failure
 
 CSV_TOOL: FunctionToolParam = {
     "type": "function",
@@ -368,8 +369,9 @@ async def stream_csv_artifact[Options](
                         break
                     if isinstance(event, GenerationStarted):
                         yield event
-        except OpenAIError:
+        except OpenAIError as error:
             step.status = "failed"
+            final = replace(final, provider_error=provider_failure(error))
         if finished is not None:
             result = finished.result
             calls = result.tool_calls

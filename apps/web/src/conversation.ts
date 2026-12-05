@@ -139,6 +139,7 @@ export interface ModelRun {
   usage: Usage | null;
   cost: Cost | null;
   tool_error: string | null;
+  provider_error?: string | null;
   steps?: RunStep[];
 }
 
@@ -229,8 +230,8 @@ interface RetryOptions extends ModelSelection {
   reasoning_effort?: ReasoningEffort;
 }
 
-export function retryReply(id: string, options: RetryOptions): AsyncGenerator<ReplyEvent> {
-  return streamEvents<ReplyEvent>(`/api/model-runs/${encodeURIComponent(id)}/retry`, options);
+export function retryReply(id: string, options?: RetryOptions): AsyncGenerator<ReplyEvent> {
+  return streamEvents<ReplyEvent>(`/api/model-runs/${encodeURIComponent(id)}/retry`, options ?? {});
 }
 
 export async function* streamEvents<Event>(path: string, body: object): AsyncGenerator<Event> {

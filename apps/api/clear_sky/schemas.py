@@ -55,6 +55,7 @@ class ModelRunView(BaseModel):
     usage: TokenUsage | None
     cost: RunCost | None
     tool_error: str | None
+    provider_error: str | None = None
     steps: list[RunStep] = Field(default_factory=list)
 
 
