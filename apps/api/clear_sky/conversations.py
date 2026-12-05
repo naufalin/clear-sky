@@ -504,8 +504,11 @@ class Conversations:
         retry_run_id: UUID | None = None,
         comparison_turn_id: UUID | None = None,
     ) -> ActiveTurn:
-        model = self.provider.models[0] if body.model is None else body.model
-        if model not in self.provider.models:
+        models = self.provider.models
+        if not models:
+            raise HTTPException(status_code=503, detail="No runnable models are available.")
+        model = models[0] if body.model is None else body.model
+        if model not in models:
             raise HTTPException(status_code=422, detail="Select a configured model.")
         if (
             body.reasoning_effort is not None

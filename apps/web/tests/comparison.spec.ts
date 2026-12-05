@@ -1,10 +1,11 @@
 import { expect, test, type Page } from "@playwright/test";
+import { selectModel } from "./model-picker";
 import type { Comparison } from "../src/comparison";
 
 async function setAgent(page: Page, name: string, model: string, prompt = "") {
   await page.getByRole("button", { name: `${name} settings`, exact: true }).click();
   const settings = page.getByRole("dialog", { name: `${name} settings` });
-  await settings.getByRole("combobox", { name: "Model", exact: true }).selectOption(model);
+  await selectModel(page, model, settings);
   await settings.getByRole("textbox", { name: "System prompt" }).fill(prompt);
   await settings.getByRole("button", { name: "Save settings" }).click();
 }

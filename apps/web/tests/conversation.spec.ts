@@ -1,4 +1,5 @@
 import { expect, test } from "@playwright/test";
+import { modelPicker, selectModel } from "./model-picker";
 
 test("shows reply text before the model run ends", async ({ page }) => {
   await page.goto("/");
@@ -67,7 +68,7 @@ test("reopens a saved conversation and uses its messages in a follow-up", async 
 
 test("saves the selected model, system prompt, and run details", async ({ page }) => {
   await page.goto("/");
-  await page.getByRole("combobox", { name: "Model" }).selectOption("deterministic-alt");
+  await selectModel(page, "deterministic-alt");
   await page.getByText("System prompt", { exact: true }).click();
   await page.getByRole("textbox", { name: "System prompt" }).fill("Give a short answer.");
 
@@ -78,7 +79,7 @@ test("saves the selected model, system prompt, and run details", async ({ page }
   await expect(message).toBeEnabled();
   await page.reload();
 
-  await expect(page.getByRole("combobox", { name: "Model" })).toHaveValue("deterministic-alt");
+  await expect(modelPicker(page)).toHaveText("deterministic-alt");
   await page.getByText("System prompt", { exact: true }).click();
   await expect(page.getByRole("textbox", { name: "System prompt" })).toHaveValue("Give a short answer.");
   await page.getByText("Completed · deterministic-alt", { exact: true }).click();
@@ -108,7 +109,6 @@ test("saves the selected model, system prompt, and run details", async ({ page }
 test("stops a provider stream and keeps the previous reply", async ({ page }) => {
   await page.goto("/");
   const message = page.getByRole("textbox", { name: "Message" });
-  const model = page.getByRole("combobox", { name: "Model" });
   const send = page.getByRole("button", { name: "Send" });
 
   await message.fill("Keep this reply");
@@ -116,7 +116,7 @@ test("stops a provider stream and keeps the previous reply", async ({ page }) =>
   await expect(page.getByText("You said: Keep this reply", { exact: true })).toBeVisible();
   await expect(message).toBeEnabled();
 
-  await model.selectOption("test-stall");
+  await selectModel(page, "test-stall");
   await message.fill("Stop the next reply");
   await send.click();
   await expect(page.getByText("Waiting for Stop", { exact: true })).toBeVisible();
@@ -127,7 +127,7 @@ test("stops a provider stream and keeps the previous reply", async ({ page }) =>
 
   await page.reload();
   await expect(page.getByText("Cancelled · test-stall", { exact: true })).toBeVisible();
-  await model.selectOption("test-closure");
+  await selectModel(page, "test-closure");
   await message.fill("Check provider cleanup");
   await send.click();
   await expect(page.getByText("Provider stream closed.", { exact: true })).toBeVisible();
@@ -136,15 +136,14 @@ test("stops a provider stream and keeps the previous reply", async ({ page }) =>
 test("keeps failed and interrupted runs visible after reload", async ({ page }) => {
   await page.goto("/");
   const message = page.getByRole("textbox", { name: "Message" });
-  const model = page.getByRole("combobox", { name: "Model" });
   const send = page.getByRole("button", { name: "Send" });
 
-  await model.selectOption("test-failure");
+  await selectModel(page, "test-failure");
   await message.fill("Test provider failure");
   await send.click();
   await expect(page.getByText("Failed · test-failure", { exact: true })).toBeVisible();
 
-  await model.selectOption("test-interruption");
+  await selectModel(page, "test-interruption");
   await message.fill("Test provider stream ending early");
   await send.click();
   await expect(page.getByText("Interrupted · test-interruption", { exact: true })).toBeVisible();
@@ -158,7 +157,7 @@ test("keeps failed and interrupted runs visible after reload", async ({ page }) 
 
 test("displays reported tokens and estimated cost with its source", async ({ page }) => {
   await page.goto("/");
-  await page.getByRole("combobox", { name: "Model" }).selectOption("test-priced");
+  await selectModel(page, "test-priced");
   await page.getByRole("textbox", { name: "Message" }).fill("Check usage");
   await page.getByRole("button", { name: "Send" }).click();
   await page.getByText("Completed · test-priced", { exact: true }).click();
@@ -177,7 +176,7 @@ test("displays reported tokens and estimated cost with its source", async ({ pag
 
 test("refreshes a reopened run after the original tab disconnects", async ({ page, context }) => {
   await page.goto("/");
-  await page.getByRole("combobox", { name: "Model" }).selectOption("test-stall");
+  await selectModel(page, "test-stall");
   await page.getByRole("textbox", { name: "Message" }).fill("Close the browser connection");
   await page.getByRole("button", { name: "Send" }).click();
   await expect(page.getByText("Waiting for Stop", { exact: true })).toBeVisible();
@@ -188,7 +187,7 @@ test("refreshes a reopened run after the original tab disconnects", async ({ pag
   await page.close();
 
   await expect(reopened.getByText("Interrupted · test-stall", { exact: true })).toBeVisible();
-  await reopened.getByRole("combobox", { name: "Model" }).selectOption("test-closure");
+  await selectModel(reopened, "test-closure");
   await reopened.getByRole("textbox", { name: "Message" }).fill("Check disconnect cleanup");
   await reopened.getByRole("button", { name: "Send" }).click();
   await expect(reopened.getByText("Provider stream closed.", { exact: true })).toBeVisible();

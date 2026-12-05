@@ -1,4 +1,5 @@
 import { expect, test } from "@playwright/test";
+import { selectModel } from "./model-picker";
 import { readFileSync } from "node:fs";
 
 interface CsvEvalFixture {
@@ -131,9 +132,8 @@ test("analyzes an attached CSV again after reopening the conversation", async ({
 test("retries a failed HTML step with the saved CSV result", async ({ page }) => {
   test.skip(process.env.TEST_CSV_SANDBOX !== "1", "Requires local Docker and the CSV sandbox image.");
   await page.goto("/");
-  const model = page.getByRole("combobox", { name: "Model" });
   const retry = page.getByRole("button", { name: "Retry failed turn" });
-  await model.selectOption("test-csv-html-failure");
+  await selectModel(page, "test-csv-html-failure");
   await page.getByLabel("Attach CSV").setInputFiles({
     name: "sales.csv", mimeType: "text/csv", buffer: Buffer.from("region,amount\nEast,11\nWest,23\n"),
   });
@@ -144,7 +144,7 @@ test("retries a failed HTML step with the saved CSV result", async ({ page }) =>
 
   await retry.click();
   await expect(page.getByText("Failed · test-csv-html-failure", { exact: true })).toHaveCount(2);
-  await model.selectOption("deterministic");
+  await selectModel(page, "deterministic");
   await retry.click();
   const preview = page.getByRole("region", { name: "Artifact workspace" }).frameLocator("iframe");
   await preview.getByRole("button", { name: "Show row count" }).click();

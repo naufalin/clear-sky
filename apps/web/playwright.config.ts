@@ -15,6 +15,7 @@ export default defineConfig({
       env: {
         DATABASE_URL: databaseUrl,
         CLEAR_SKY_PROVIDER: "deterministic",
+        OPENROUTER_API_KEY: "",
         CLEAR_SKY_PREVIEW_EXTRA_LIBRARY_HOSTS: "library-assets.example.test",
       },
       port: 8011,

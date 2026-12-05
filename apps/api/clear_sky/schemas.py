@@ -96,10 +96,26 @@ class ReasoningOptions(BaseModel):
     default: ReasoningEffort | None
 
 
+class CatalogModel(BaseModel):
+    id: str
+    name: str
+    supports_tools: bool | None = None
+    supports_reasoning: bool | None = None
+    supports_responses: bool | None = None
+
+
+class CatalogGroup(BaseModel):
+    provider: str
+    selectable: bool
+    status: Literal["ready", "stale", "unavailable"]
+    models: tuple[CatalogModel, ...]
+
+
 class ModelCatalog(BaseModel):
     provider: str
     models: tuple[str, ...]
     reasoning: dict[str, ReasoningOptions] = Field(default_factory=dict)
+    groups: tuple[CatalogGroup, ...]
 
 
 class SendMessage(BaseModel):

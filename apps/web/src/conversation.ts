@@ -12,10 +12,26 @@ export interface Message {
   artifacts: ArtifactVersion[];
 }
 
+export interface CatalogModel {
+  id: string;
+  name: string;
+  supports_tools: boolean | null;
+  supports_reasoning: boolean | null;
+  supports_responses: boolean | null;
+}
+
+export interface CatalogGroup {
+  provider: string;
+  selectable: boolean;
+  status: "ready" | "stale" | "unavailable";
+  models: CatalogModel[];
+}
+
 export interface ModelCatalog {
   provider: string;
   models: string[];
   reasoning: Record<string, { efforts: ReasoningEffort[]; default: ReasoningEffort | null }>;
+  groups: CatalogGroup[];
 }
 
 export type ReasoningEffort = "none" | "low" | "medium" | "high" | "xhigh" | "max";

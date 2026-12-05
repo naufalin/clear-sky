@@ -67,7 +67,7 @@ export function CompareLane({
         <span className="compare-avatar" aria-hidden="true">{side === 0 ? "A" : "B"}</span>
         <div className="compare-agent-name">
           <h2>{label}</h2>
-          {settings && <p>{settings.model}
+          {settings && <p>{settings.model || "Choose a model"}
             {settings.reasoning_effort && ` · ${effortLabels[settings.reasoning_effort]} effort`}
           </p>}
         </div>

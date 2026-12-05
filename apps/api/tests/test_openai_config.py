@@ -12,4 +12,9 @@ class OpenAIModelsTests(unittest.TestCase):
 
     def test_respects_configured_model_order(self) -> None:
         with patch.dict(os.environ, {"OPENAI_MODELS": "gpt-5.4-mini,gpt-6-luna"}):
-            self.assertEqual(openai_models(), ("gpt-5.4-mini", "gpt-6-luna"))
+            self.assertEqual(openai_models(discover=True), ("gpt-5.4-mini", "gpt-6-luna"))
+
+    def test_discovers_with_blank_or_unset_override(self) -> None:
+        for env in ({}, {"OPENAI_MODELS": " "}):
+            with patch.dict(os.environ, env, clear=True):
+                self.assertEqual(openai_models(discover=True), ())

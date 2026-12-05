@@ -9,7 +9,7 @@ from clear_sky.openai_provider import OpenAIProvider
 
 
 def configured_provider(
-    library_hosts: tuple[str, ...], *, name: str | None = None
+    library_hosts: tuple[str, ...], *, name: str | None = None, discover_models: bool = False
 ) -> GenerationProvider:
     if name is None:
         name = os.environ.get("CLEAR_SKY_PROVIDER", "deterministic")
@@ -20,7 +20,7 @@ def configured_provider(
     key = os.environ.get("OPENAI_API_KEY")
     if not key:
         raise ValueError("Set OPENAI_API_KEY to use the OpenAI provider.")
-    models = openai_models()
+    models = openai_models(discover=discover_models)
     logging.getLogger("openai").setLevel(logging.WARNING)
     return OpenAIProvider(
         AsyncOpenAI(api_key=key, base_url="https://api.openai.com/v1", max_retries=0),

@@ -208,7 +208,7 @@
 
 .compare-dialog-header h2 { margin: 0; font-size: 1rem; }
 .compare-settings { display: grid; gap: 0.65rem; padding: 0.85rem; }
-.compare-settings label { display: grid; gap: 0.2rem; font-size: 0.83rem; font-weight: 650; }
+.compare-settings label, .compare-model-setting { display: grid; gap: 0.2rem; font-size: 0.83rem; font-weight: 650; }
 .compare-settings :is(select, textarea) { min-width: 0; color: var(--ink); }
 .compare-settings textarea { resize: vertical; }
 .compare-settings .compare-primary { justify-self: end; }

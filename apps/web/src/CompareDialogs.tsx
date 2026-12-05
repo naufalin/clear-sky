@@ -3,6 +3,7 @@ import { ArtifactWorkspace, type ArtifactView } from "./ArtifactWorkspace";
 import { type AgentSettings, type Pair, type Side, sideNames, sides } from "./comparison";
 import { effortLabels, type ArtifactVersion, type ModelCatalog } from "./conversation";
 import type { LaneState } from "./CompareLane";
+import { ModelPicker } from "./ModelPicker";
 import { WorkspaceIcon } from "./WorkspaceIcon";
 
 export function CompareSettings({
@@ -31,13 +32,12 @@ export function CompareSettings({
         onSave(draft);
         dialog.current?.close();
       }}>
-        <label>Model
-          <select value={draft.model} onChange={(event) => setDraft({
-            ...draft, model: event.target.value, reasoning_effort: undefined,
-          })}>
-            {catalog.models.map((model) => <option key={model}>{model}</option>)}
-          </select>
-        </label>
+        <div className="compare-model-setting">
+          <span>Model</span>
+          <ModelPicker catalog={catalog} value={draft.model} onChange={(model) => {
+            if (model !== draft.model) setDraft({ ...draft, model, reasoning_effort: undefined });
+          }} />
+        </div>
         {reasoning && <label>Reasoning effort
           <select value={draft.reasoning_effort ?? ""} onChange={(event) => setDraft({
             ...draft, reasoning_effort: reasoning.efforts.find((option) => option === event.target.value),

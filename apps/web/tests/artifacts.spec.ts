@@ -1,4 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
+import { selectModel } from "./model-picker";
 import { readFile } from "node:fs/promises";
 
 import type { ArtifactVersion } from "../src/conversation";
@@ -86,7 +87,7 @@ test("creates, filters, and reopens an interactive HTML artifact", async ({ page
 
 test("isolates scripts in the iframe and when the preview URL opens directly", async ({ page, context }) => {
   await page.goto("/");
-  await page.getByRole("combobox", { name: "Model" }).selectOption("test-isolation");
+  await selectModel(page, "test-isolation");
   await page.getByRole("textbox", { name: "Message" }).fill("Create an isolation example");
   await page.getByRole("button", { name: "Send" }).click();
   await page.getByRole("button", { name: "Open Isolation check preview" }).click();
@@ -119,7 +120,7 @@ test("isolates scripts in the iframe and when the preview URL opens directly", a
 
 test("keeps a tool failure visible without an attachment", async ({ page }) => {
   await page.goto("/");
-  await page.getByRole("combobox", { name: "Model" }).selectOption("test-artifact-failure");
+  await selectModel(page, "test-artifact-failure");
   await page.getByRole("textbox", { name: "Message" }).fill("Create a broken artifact");
   await page.getByRole("button", { name: "Send" }).click();
   const error = page.getByRole("alert").filter({ hasText: "Could not create the HTML artifact." });
@@ -175,7 +176,7 @@ test("loads libraries from default and configured hosts inside the sandbox", asy
   }
 
   await page.goto("/");
-  await page.getByRole("combobox", { name: "Model" }).selectOption("test-libraries");
+  await selectModel(page, "test-libraries");
   await page.getByRole("textbox", { name: "Message" }).fill("Create a date formatter using hosted libraries");
   await page.getByRole("button", { name: "Send" }).click();
   await page.getByRole("button", { name: "Open Hosted libraries preview" }).click();
@@ -276,7 +277,7 @@ test("keeps earlier versions on failure and rejects targets from another convers
   const original = await savedArtifacts(page);
   const sourceUrl = page.url();
 
-  await page.getByRole("combobox", { name: "Model" }).selectOption("test-revision-failure");
+  await selectModel(page, "test-revision-failure");
   await sendPrompt(page, "Add a date filter to the dashboard");
   const error = page.getByRole("alert").filter({ hasText: "Could not revise the HTML artifact." });
   await expect(error).toBeVisible();
@@ -293,7 +294,7 @@ test("keeps earlier versions on failure and rejects targets from another convers
     },
   });
   expect(rejected.status()).toBe(404);
-  await page.getByRole("combobox", { name: "Model" }).selectOption("test-foreign-revision");
+  await selectModel(page, "test-foreign-revision");
   await sendPrompt(page, original[0].artifact_id);
   await expect(error).toBeVisible();
   expect(await savedArtifacts(page)).toEqual([]);
@@ -310,7 +311,6 @@ test("gates mistaken creation calls on edit requests and remembers clarification
   await sendPrompt(page, "Create an interactive sales dashboard");
   await sendPrompt(page, "Create an interactive calculator");
   const original = await savedArtifacts(page);
-  const model = page.getByRole("combobox", { name: "Model" });
 
   await sendPrompt(page, "What does the Sales dashboard show?");
   const id = new URL(page.url()).searchParams.get("conversation");
@@ -319,12 +319,12 @@ test("gates mistaken creation calls on edit requests and remembers clarification
   const saved = await response.json();
   expect(saved.model_runs.at(-1).settings).not.toHaveProperty("revision_source_version_id");
 
-  await model.selectOption("test-ordinary-answer");
+  await selectModel(page, "test-ordinary-answer");
   await sendPrompt(page, "Sort the numbers 3, 1, and 2");
   await expect(page.getByText("1, 2, 3", { exact: true })).toBeVisible();
   expect(await savedArtifacts(page)).toEqual(original);
 
-  await model.selectOption("test-wrong-create");
+  await selectModel(page, "test-wrong-create");
   await sendPrompt(page, "Add a date filter to the dashboard");
   await expect(page.getByRole("alert").filter({ hasText: "Could not revise the HTML artifact." })).toBeVisible();
   expect(await savedArtifacts(page)).toEqual(original);
@@ -334,13 +334,13 @@ test("gates mistaken creation calls on edit requests and remembers clarification
   expect(await savedArtifacts(page)).toEqual(original);
   await page.reload();
 
-  await model.selectOption("deterministic");
+  await selectModel(page, "deterministic");
   await sendPrompt(page, "The dashboard");
   const revised = await savedArtifacts(page);
   expect(revised.slice(0, 2)).toEqual(original);
   expect(revised[2]).toMatchObject({ artifact_id: original[0].artifact_id, version: 2 });
 
-  await model.selectOption("test-wrong-create");
+  await selectModel(page, "test-wrong-create");
   await sendPrompt(page, "Create a new artifact inspired by the Sales dashboard");
   const created = await savedArtifacts(page);
   expect(created.slice(0, 3)).toEqual(revised);

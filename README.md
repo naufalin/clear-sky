@@ -53,7 +53,9 @@ Search saved titles and messages in the sidebar. The first message supplies the 
 
 In `.env`, uncomment `OPENAI_API_KEY` and set it to your key. Set `CLEAR_SKY_PROVIDER=openai`. Restart the API with the startup command above and refresh the web app.
 
-GPT-6 Luna is the default for new OpenAI conversations. The default model list is `gpt-6-luna,gpt-5.4-mini,gpt-5.4-nano`. If you set `OPENAI_MODELS`, put your default model first. Use at least two model IDs that support Responses API function calling and are available to your OpenAI project. Use `CLEAR_SKY_PROVIDER=deterministic` to switch to local replies.
+Leave `OPENAI_MODELS` unset or blank to discover models from your OpenAI project. Clear Sky shows models with known support for its Responses API tools. It selects GPT-6 Luna first when available. [OpenAI model list](https://developers.openai.com/api/reference/resources/models/methods/list)
+
+To override discovery, set `OPENAI_MODELS` to at least two model IDs. Put your default model first. Use models that your OpenAI project can call with Responses API function calling. Use `CLEAR_SKY_PROVIDER=deterministic` to switch to local replies.
 
 Choose a model and open **System prompt** to edit the instructions. Select **Reasoning effort** when the model offers it. Send a message, or select **Stop** while the reply streams. Open the run details to inspect the saved settings, timing, token use, and cost.
 
@@ -68,6 +70,12 @@ Time to first text measures the wait from the provider call to the first visible
 OpenAI receives the saved conversation messages and the system prompt for each live run. Clear Sky stores the accepted input and settings in PostgreSQL. Run logs include the run ID and outcome.
 
 Costs for supported OpenAI models use verified Standard rates. Estimates include uncached input, cached input, billed cache writes, and output. They use long-context rates when applicable. Each estimate shows the rate source and date. The app shows missing usage or cost as **Unavailable**. [OpenAI pricing](https://developers.openai.com/api/docs/pricing)
+
+## Browse OpenRouter models
+
+Set `OPENROUTER_API_KEY` in `.env` and restart the API. Open the **Model** picker in Chat or in each Compare lane's settings. Search by model name, ID, or provider. The **OpenRouter** group is available for browsing. The active provider handles runs. [OpenRouter account model list](https://openrouter.ai/docs/api/api-reference/models/list-models-filtered-by-user-provider-preferences-privacy-settings-and-guardrails)
+
+The API keeps each provider's list in memory for five minutes. Refresh the page to open the picker with the current list. If a refresh fails, the picker shows the last successful list when available.
 
 ## Compare two agents
 
@@ -231,7 +239,7 @@ Set `TEST_CSV_SANDBOX=1` when you run the Python and browser suites to include c
 
 ## Conversation API
 
-`GET /api/models` returns the active provider, its selectable models, and the reasoning options that Clear Sky supports.
+`GET /api/models` returns the active provider, its selectable models, and their reasoning options. The `groups` list describes the provider catalogs. Each group has a status, a `selectable` flag, and model entries with names, IDs, and available capability flags.
 
 Run records include the ordered `steps` list. A step has a `kind`, `status`, `duration_ms`, and available `usage` and `cost`. Runs saved before step recording have an empty list.
 
@@ -239,7 +247,7 @@ Run records include the ordered `steps` list. A step has a `kind`, `status`, `du
 
 `GET /api/conversations` lists saved conversations by latest activity. Use `q` to search titles and messages. Use `limit` and `offset` to page through results. `PATCH /api/conversations/{conversation_id}` saves a new `title`.
 
-`POST /api/conversations/stream` accepts `content`, an optional `conversation_id`, a model ID, and a system prompt. Set `reasoning_effort` to select an effort. Omit the conversation ID to start a conversation. Omit the model ID to use the first configured model. Set `revision_artifact_id` to select an artifact in that conversation.
+`POST /api/conversations/stream` accepts `content`, an optional `conversation_id`, a model ID, and a system prompt. Set `reasoning_effort` to select an effort. Omit the conversation ID to start a conversation. Omit the model ID to use the first selectable model. Set `revision_artifact_id` to select an artifact in that conversation.
 
 Set `csv_attachment` to an object with `filename` and `content` to attach a CSV to a conversation. The `start` event and the saved conversation return `csv_file` with its filename and size.
 

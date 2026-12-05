@@ -1,11 +1,11 @@
 import { expect, test } from "@playwright/test";
+import { selectModel } from "./model-picker";
 
 test("shows artifact progress and retries the same saved turn with a new effort", async ({ page }) => {
   await page.goto("/");
-  const model = page.getByRole("combobox", { name: "Model", exact: true });
   const effort = page.getByRole("combobox", { name: "Reasoning effort" });
   await expect(effort).toBeHidden();
-  await model.selectOption("test-agent-controls");
+  await selectModel(page, "test-agent-controls");
   await effort.selectOption("high");
   await page.getByText("System prompt", { exact: true }).click();
   await page.getByRole("textbox", { name: "System prompt" }).fill("Use direct labels.");
@@ -60,12 +60,12 @@ test("retries an explicit artifact edit with the original target", async ({ page
     await send.click();
     await expect(message).toBeEnabled();
   }
-  await page.getByRole("combobox", { name: "Model", exact: true }).selectOption("test-revision-failure");
+  await selectModel(page, "test-revision-failure");
   await page.getByRole("button", { name: "Revise Sales dashboard", exact: true }).click();
   await message.fill("Add a date filter");
   await send.click();
   await expect(page.getByText("Could not revise the HTML artifact.", { exact: true })).toBeVisible();
-  await page.getByRole("combobox", { name: "Model", exact: true }).selectOption("deterministic");
+  await selectModel(page, "deterministic");
   await page.getByRole("button", { name: "Retry failed turn" }).click();
   await expect(page.getByRole("region", { name: "Sales dashboard version 2" })).toBeVisible();
   await expect(page.getByRole("region", { name: "Calculator version 2" })).toHaveCount(0);

@@ -12,6 +12,7 @@ import { ArtifactPreview } from "./ArtifactPreview";
 import { ArtifactWorkspace, NARROW_ARTIFACT_LAYOUT, type ArtifactView } from "./ArtifactWorkspace";
 import { ConversationHistory } from "./ConversationHistory";
 import { CsvAttachmentControl } from "./CsvAttachmentControl";
+import { ModelPicker } from "./ModelPicker";
 import { ModelRunDetails } from "./ModelRunDetails";
 import { ReplyMarkdown } from "./ReplyMarkdown";
 import { WorkspaceIcon } from "./WorkspaceIcon";
@@ -144,7 +145,7 @@ function App() {
     ]).then(([available, conversation]) => {
       setCatalog(available);
       const lastRun = conversation?.model_runs.at(-1);
-      const availableModel = lastRun && available.models.includes(lastRun.model) ? lastRun.model : available.models[0];
+      const availableModel = lastRun && available.models.includes(lastRun.model) ? lastRun.model : (available.models[0] ?? "");
       setModel(availableModel);
       if (lastRun?.model === availableModel) {
         setEffort(available.reasoning?.[availableModel]?.efforts.find(
@@ -399,7 +400,7 @@ function App() {
                           onOpenArtifact={openArtifact}
                         />
                         {run.status === "failed" && run.id === latestRun?.id && (
-                          <button type="button" disabled={cannotSend} onClick={() => retry(run)}>Retry failed turn</button>
+                          <button type="button" disabled={cannotSend || !model} onClick={() => retry(run)}>Retry failed turn</button>
                         )}
                       </div>
                     </Fragment>
@@ -422,6 +423,7 @@ function App() {
               {waitingForRun && <p role="status">Waiting for the active model run…</p>}
               {sending && <p role="status">{progressText}</p>}
               {error && <p role="alert">{error}</p>}
+              {catalog && !model && <p role="status">No runnable models are available.</p>}
               {revision && (
                 <div className="revision-target">
                   <span>Revising {revision.title}</span>
@@ -456,17 +458,11 @@ function App() {
                 />
                 {catalog && (
                   <div className="run-settings">
-                    <div className="model-select">
-                      <label className="visually-hidden" htmlFor="model">Model</label>
-                      <select id="model" value={model} onChange={(event) => {
-                        setModel(event.target.value);
-                        setEffort("");
-                      }}
-                        disabled={cannotSend}
-                      >
-                        {catalog.models.map((option) => <option key={option}>{option}</option>)}
-                      </select>
-                    </div>
+                    <ModelPicker catalog={catalog} value={model} disabled={cannotSend} onChange={(selected) => {
+                      if (selected === model) return;
+                      setModel(selected);
+                      setEffort("");
+                    }} />
                     {reasoning && (
                       <div className="model-select">
                         <label className="visually-hidden" htmlFor="reasoning-effort">Reasoning effort</label>
@@ -502,7 +498,7 @@ function App() {
                 ) : (
                   <button type="submit" className="send-button" aria-label="Send" title="Send (⌘ Enter)"
                     aria-keyshortcuts="Meta+Enter"
-                    disabled={cannotSend || !draft.trim()}><WorkspaceIcon name="send" /></button>
+                    disabled={cannotSend || !model || !draft.trim()}><WorkspaceIcon name="send" /></button>
                 )}
               </div>
             </form>

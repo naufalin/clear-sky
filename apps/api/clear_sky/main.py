@@ -1,8 +1,12 @@
+import asyncio
+import os
 from collections.abc import AsyncIterator
-from contextlib import aclosing, asynccontextmanager
+from contextlib import AsyncExitStack, aclosing, asynccontextmanager
+from functools import partial
 from typing import Annotated
 from uuid import UUID
 
+import httpx2
 from fastapi import Depends, FastAPI, Query, Response
 from fastapi.middleware.trustedhost import TrustedHostMiddleware
 from fastapi.responses import HTMLResponse, PlainTextResponse
@@ -13,8 +17,12 @@ from clear_sky.comparisons import Comparisons, ComparisonTurn
 from clear_sky.config import database_url, preview_library_hosts
 from clear_sky.conversations import ActiveTurn, Conversations
 from clear_sky.generation import GenerationProvider
+from clear_sky.model_discovery import CatalogSource, discover_openai, discover_openrouter
+from clear_sky.openai_provider import OpenAIProvider
 from clear_sky.providers import configured_provider
 from clear_sky.schemas import (
+    CatalogGroup,
+    CatalogModel,
     ComparisonEvent,
     ComparisonSummary,
     ComparisonView,
@@ -54,7 +62,21 @@ def preview_policy(library_hosts: tuple[str, ...]) -> str:
 def create_app(provider: GenerationProvider | None = None) -> FastAPI:
     library_hosts = preview_library_hosts()
     policy = preview_policy(library_hosts)
-    active_provider = configured_provider(library_hosts) if provider is None else provider
+    active_provider = (
+        configured_provider(library_hosts, discover_models=True) if provider is None else provider
+    )
+    openai_catalog = (
+        CatalogSource("OpenAI", partial(discover_openai, active_provider.client))
+        if isinstance(active_provider, OpenAIProvider) and not active_provider.models
+        else None
+    )
+    openrouter_key = os.environ.get("OPENROUTER_API_KEY", "").strip()
+    openrouter_client = httpx2.AsyncClient() if openrouter_key else None
+    openrouter_catalog = (
+        CatalogSource("OpenRouter", partial(discover_openrouter, openrouter_client, openrouter_key))
+        if openrouter_client is not None
+        else None
+    )
     engine = create_async_engine(database_url(), hide_parameters=True)
     conversations = Conversations(
         async_sessionmaker(engine, expire_on_commit=False), active_provider
@@ -63,28 +85,60 @@ def create_app(provider: GenerationProvider | None = None) -> FastAPI:
 
     @asynccontextmanager
     async def lifespan(_: FastAPI) -> AsyncIterator[None]:
-        try:
+        async with AsyncExitStack() as stack:
+            stack.push_async_callback(engine.dispose)
+            stack.push_async_callback(active_provider.close)
+            if openrouter_client is not None:
+                stack.push_async_callback(openrouter_client.aclose)
             await conversations.interrupt_previous_runs()
             yield
-        finally:
-            try:
-                await active_provider.close()
-            finally:
-                await engine.dispose()
+
+    async def active_group() -> CatalogGroup:
+        if openai_catalog is not None:
+            group = await openai_catalog.read(selectable=True)
+            active_provider.models = tuple(model.id for model in group.models)
+            return group
+        return CatalogGroup(
+            provider=active_provider.name,
+            status="ready",
+            selectable=True,
+            models=tuple(
+                CatalogModel(
+                    id=model,
+                    name=model,
+                    supports_reasoning=bool(active_provider.reasoning_options(model)),
+                )
+                for model in active_provider.models
+            ),
+        )
+
+    async def ensure_run_models() -> None:
+        if openai_catalog is not None and not active_provider.models:
+            await active_group()
 
     app = FastAPI(title="Clear Sky", lifespan=lifespan)
     app.add_middleware(TrustedHostMiddleware, allowed_hosts=["127.0.0.1", "localhost"])
 
     @app.get("/api/models")
-    async def list_models() -> ModelCatalog:
+    async def list_models(response: Response) -> ModelCatalog:
+        response.headers["Cache-Control"] = "no-store"
+        groups: tuple[CatalogGroup, ...]
+        if openrouter_catalog is None:
+            groups = (await active_group(),)
+        else:
+            current, openrouter = await asyncio.gather(
+                active_group(), openrouter_catalog.read(selectable=False)
+            )
+            groups = (current, openrouter)
+        models = tuple(model.id for model in groups[0].models)
         reasoning = {}
-        for model in active_provider.models:
+        for model in models:
             if options := active_provider.reasoning_options(model):
                 configured = active_provider.settings_for(model).get("reasoning_effort")
                 default = next((option for option in options if option == configured), None)
                 reasoning[model] = ReasoningOptions(efforts=options, default=default)
         return ModelCatalog(
-            provider=active_provider.name, models=active_provider.models, reasoning=reasoning
+            provider=active_provider.name, models=models, reasoning=reasoning, groups=groups
         )
 
     @app.get("/api/conversations")
@@ -142,6 +196,7 @@ def create_app(provider: GenerationProvider | None = None) -> FastAPI:
         return Response(status_code=202)
 
     async def pending_turn(body: SendMessage) -> AsyncIterator[ActiveTurn]:
+        await ensure_run_models()
         turn = await conversations.begin(body)
         try:
             yield turn
@@ -149,6 +204,7 @@ def create_app(provider: GenerationProvider | None = None) -> FastAPI:
             await conversations.cleanup(turn)
 
     async def pending_retry(run_id: UUID, body: RetryRun) -> AsyncIterator[ActiveTurn]:
+        await ensure_run_models()
         turn = await conversations.retry(run_id, body)
         try:
             yield turn
@@ -183,6 +239,7 @@ def create_app(provider: GenerationProvider | None = None) -> FastAPI:
         return await comparisons.read(comparison_id)
 
     async def pending_comparison(body: SendComparison) -> AsyncIterator[ComparisonTurn]:
+        await ensure_run_models()
         turn = await comparisons.begin(body)
         try:
             yield turn
