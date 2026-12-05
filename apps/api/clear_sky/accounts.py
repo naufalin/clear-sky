@@ -42,8 +42,8 @@ def prompt_password_hash() -> str:
         confirmation = getpass("Confirm password: ")
     if password != confirmation:
         raise AccountError("The passwords do not match.")
-    if not 15 <= len(password) <= 256:
-        raise AccountError("Use a password with 15 to 256 characters.")
+    if not 6 <= len(password) <= 256:
+        raise AccountError("Use a password with 6 to 256 characters.")
     return PASSWORD_HASHER.hash(password)
 
 

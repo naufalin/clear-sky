@@ -25,9 +25,10 @@ NEXT_PASSWORD = "test password for the reset"
 
 
 class AccountCliTests(unittest.TestCase):
-    def test_password_is_prompted_and_hashed_before_creating_account(self) -> None:
+    def test_accepts_and_hashes_a_six_character_alphanumeric_password(self) -> None:
+        password = "abc123"
         with (
-            patch("clear_sky.accounts.getpass", side_effect=[PASSWORD, PASSWORD]) as prompt,
+            patch("clear_sky.accounts.getpass", side_effect=[password, password]) as prompt,
             patch(
                 "clear_sky.accounts.run", new=AsyncMock(return_value="Created account owner.")
             ) as run,
@@ -41,7 +42,7 @@ class AccountCliTests(unittest.TestCase):
         command, username, password_hash = call.args
         self.assertEqual((command, username), ("create", "owner"))
         self.assertTrue(password_hash.startswith("$argon2id$"))
-        self.assertTrue(PASSWORD_HASHER.verify(password_hash, PASSWORD))
+        self.assertTrue(PASSWORD_HASHER.verify(password_hash, password))
 
     def test_rejects_invalid_credentials(self) -> None:
         with self.assertRaises(AccountError):

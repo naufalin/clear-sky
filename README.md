@@ -60,7 +60,7 @@ uv run --locked --env-file ../../.env python -m clear_sky.accounts create owner
 uv run --locked --env-file ../../.env python -m clear_sky.accounts claim-history owner
 ```
 
-Choose your own username in place of `owner`. Use 3 to 64 letters, digits, dots, underscores, or hyphens. Start with a letter or digit. The command uses lowercase usernames. It prompts for a password of 15 to 256 characters. Enter it when prompted.
+Choose your own username in place of `owner`. Use 3 to 64 letters, digits, dots, underscores, or hyphens. Start with a letter or digit. The command uses lowercase usernames. Enter a password of 6 to 256 characters when prompted.
 
 `claim-history` assigns unowned conversations to the selected account, including both lanes of saved comparisons. Messages, runs, CSVs, and artifacts follow their conversation. Run it for your account to see the work saved before sign-in.
 
