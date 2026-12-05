@@ -83,7 +83,7 @@ class ModelDiscoveryTests(unittest.IsolatedAsyncioTestCase):
                         {
                             "id": "vendor/z",
                             "name": "Zeta",
-                            "supported_parameters": ["tools", "reasoning"],
+                            "supported_parameters": ["tools", "tool_choice", "reasoning"],
                             "endpoints": ["/api/v1/chat/completions", "/api/v1/responses"],
                         },
                         {"id": "vendor/a", "name": "Alpha"},

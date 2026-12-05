@@ -73,11 +73,13 @@ Costs for supported OpenAI models use verified Standard rates. Estimates include
 
 ## Use OpenRouter
 
-Set `OPENROUTER_API_KEY` in `.env`. Run the migration and restart the API with the startup commands above. Open the **Model** picker in Chat or in each Compare lane's settings. Search by model name, ID, or provider. Clear Sky uses the provider shown for the model you select. `CLEAR_SKY_PROVIDER` sets the default for new conversations. [OpenRouter account model list](https://openrouter.ai/docs/api/api-reference/models/list-models-filtered-by-user-provider-preferences-privacy-settings-and-guardrails)
+Set `OPENROUTER_API_KEY` in `.env` and restart the API. Open the **Model** picker in Chat or in each Compare lane's settings. Search by model name, ID, or provider. Clear Sky uses the provider shown for the model you select. `CLEAR_SKY_PROVIDER` sets the default for new conversations. [OpenRouter account model list](https://openrouter.ai/docs/api/api-reference/models/list-models-filtered-by-user-provider-preferences-privacy-settings-and-guardrails)
 
 The API keeps each provider's list in memory for five minutes. Refresh the page to open the picker with the current list. If a refresh fails, the picker shows the last successful list when available.
 
-OpenRouter streams text replies and reports token use and cost when available. It receives the saved text messages and the system prompt for the run. Choose OpenAI or the local provider for HTML artifacts and CSV analysis. [OpenRouter Chat Completions](https://openrouter.ai/docs/api/api-reference/chat/create-a-chat-completion)
+OpenRouter streams text replies and reports token use and cost when available. Models marked **Tools** can create or revise HTML artifacts and analyze CSV files. Search for `openrouter tools` to find them. Clear Sky uses models that advertise function calling and named tool selection. [OpenRouter tool calling](https://openrouter.ai/docs/guides/features/tool-calling)
+
+OpenRouter receives the saved text messages and system prompt. It receives saved HTML when a run revises an artifact. CSV analysis runs in local Docker and keeps the raw file local. When you ask for an artifact based on a CSV, OpenRouter receives the computed JSON for the HTML step.
 
 ## Compare two agents
 
@@ -99,7 +101,7 @@ docker pull python@sha256:c5ba3deef00c7758561a0f03c26f44f10589263d40e732b8748e0d
 
 Select **Attach CSV**, choose a UTF-8 file with a header, and send a question about its data. Each conversation accepts one CSV up to 256 KiB. Follow-up messages can use the saved file. Start a new conversation to use a different file.
 
-In OpenAI mode, the agent can write Python to answer the question. For example, ask it to sum the `amount` column. The deterministic provider counts data rows.
+OpenAI and OpenRouter models with tool support can write Python to answer the question. For example, ask the agent to sum the `amount` column. The deterministic provider counts data rows.
 
 Clear Sky sends the file to a local container with network access disabled. The sandbox includes the Python standard library. It has a 12-second time limit and a 16 KiB limit for printed output. The chat shows the printed result. Later OpenAI requests include saved chat messages, which can contain those results. [Docker none network driver](https://docs.docker.com/engine/network/drivers/none/)
 
@@ -241,7 +243,7 @@ Set `TEST_CSV_SANDBOX=1` when you run the Python and browser suites to include c
 
 ## Conversation API
 
-`GET /api/models` returns the default provider, its selectable models, and their reasoning options. The `groups` list describes the provider catalogs. Each group has a `provider_id`, a status, a `selectable` flag, a `tools_enabled` flag, and model entries.
+`GET /api/models` returns the default provider, its selectable models, and their reasoning options. The `groups` list describes the provider catalogs. Each group has a `provider_id`, a status, a `selectable` flag, a `tools_enabled` flag, and model entries. Check the model's `supports_tools` flag for artifact and CSV support.
 
 Run records include the selected `provider` and the ordered `steps` list. Older runs have `provider: null`. A step has a `kind`, `status`, `duration_ms`, and available `usage` and `cost`. Runs saved before step recording have an empty list.
 

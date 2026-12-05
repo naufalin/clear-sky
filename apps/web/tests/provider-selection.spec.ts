@@ -99,3 +99,76 @@ test("runs separate providers in Compare even when their model IDs match", async
   await page.getByRole("button", { name: "Send to both" }).click();
   await expect(right.getByText("Router reply: Follow up on both routes", { exact: true })).toBeVisible();
 });
+
+test("creates and revises an interactive artifact through OpenRouter", async ({ page }) => {
+  await page.goto("/");
+  await selectModel(page, "Router tools");
+  await expect(page.getByLabel("Attach CSV")).toBeEnabled();
+  await sendChat(page, "Create an interactive counter artifact");
+
+  const workspace = page.getByRole("region", { name: "Artifact workspace" });
+  const preview = workspace.frameLocator("iframe");
+  await expect(preview.getByRole("heading", { name: "Router counter" })).toBeVisible();
+  await preview.getByRole("button", { name: "Count" }).click();
+  await expect(preview.getByText("1", { exact: true })).toBeVisible();
+
+  await workspace.getByRole("button", { name: "Revise latest" }).click();
+  await sendChat(page, "Rename the counter");
+  await expect(preview.getByRole("heading", { name: "Renamed counter" })).toBeVisible();
+  const id = new URL(page.url()).searchParams.get("conversation");
+  const response = await page.request.get(`/api/conversations/${id}`);
+  await expect(response).toBeOK();
+  const saved = await response.json() as Conversation;
+  const [original, revised] = saved.messages.flatMap((message) => message.artifacts);
+  expect(revised.artifact_id).toBe(original.artifact_id);
+  expect(revised.version).toBe(2);
+  expect(saved.model_runs.map((run) => run.provider)).toEqual(["openrouter", "openrouter"]);
+});
+
+test("uses local CSV results for OpenRouter replies and retries only the failed HTML step", async ({ page }) => {
+  test.skip(process.env.TEST_CSV_SANDBOX !== "1", "Requires local Docker and the CSV sandbox image.");
+  await page.goto("/");
+  await selectModel(page, "Router tools");
+  await page.getByLabel("Attach CSV").setInputFiles({
+    name: "sales.csv", mimeType: "text/csv", buffer: Buffer.from("region,amount\nEast,17\nWest,25\n"),
+  });
+  await sendChat(page, "Sum the amount column in the CSV");
+  await expect(page.getByText("Total: 42", { exact: true })).toBeVisible();
+  await sendChat(page, "Create an interactive HTML artifact from the CSV for the retry check");
+  const retry = page.getByRole("button", { name: "Retry failed turn" });
+  await expect(retry).toBeEnabled();
+  await selectModel(page, "Router tools alternate");
+  await retry.click();
+
+  const preview = page.getByRole("region", { name: "Artifact workspace" }).frameLocator("iframe");
+  await expect(preview.getByRole("heading", { name: "Router CSV total" })).toBeVisible();
+  await expect(preview.getByText("42", { exact: true })).toBeVisible();
+  const id = new URL(page.url()).searchParams.get("conversation");
+  const response = await page.request.get(`/api/conversations/${id}`);
+  await expect(response).toBeOK();
+  const saved = await response.json() as Conversation;
+  expect(saved.model_runs.map((run) => run.steps?.map((step) => step.kind))).toEqual([
+    ["model_request", "python_execution"],
+    ["model_request", "python_execution", "html_request"],
+    ["html_request"],
+  ]);
+  expect(saved.model_runs[2].settings?.csv_result_run_id).toBe(saved.model_runs[1].id);
+  expect(Number(saved.model_runs[1].cost?.usd)).toBe(0.00004);
+  expect(Number(saved.model_runs[2].cost?.usd)).toBe(0.00002);
+});
+
+test("shares a CSV with a mixed-provider Compare when both models support tools", async ({ page }) => {
+  test.skip(process.env.TEST_CSV_SANDBOX !== "1", "Requires local Docker and the CSV sandbox image.");
+  await page.goto("/compare");
+  await page.getByRole("button", { name: "Agent B settings" }).click();
+  const settings = page.getByRole("dialog", { name: "Agent B settings" });
+  await selectModel(page, "Router tools", settings);
+  await settings.getByRole("button", { name: "Save settings" }).click();
+  await page.getByLabel("Attach CSV").setInputFiles({
+    name: "sales.csv", mimeType: "text/csv", buffer: Buffer.from("region,amount\nEast,17\nWest,25\n"),
+  });
+  await page.getByRole("textbox", { name: "Message both agents" }).fill("Analyze this CSV");
+  await page.getByRole("button", { name: "Send to both" }).click();
+  await expect(page.getByRole("region", { name: "Agent A", exact: true }).getByText("CSV data rows: 2.")).toBeVisible();
+  await expect(page.getByRole("region", { name: "Agent B", exact: true }).getByText("Total: 42")).toBeVisible();
+});

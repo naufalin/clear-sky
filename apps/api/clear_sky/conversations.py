@@ -652,14 +652,15 @@ class Conversations:
                     revision_requested = True
                     target = answer
 
-        if not provider.supports_tools:
+        tools_enabled = provider.supports_tools_for(model)
+        if not tools_enabled:
             if require_csv or saved_analysis is not None:
                 raise HTTPException(
-                    status_code=422, detail="Select a provider that supports CSV analysis."
+                    status_code=422, detail="Select a model that supports CSV analysis."
                 )
             if revision_requested:
                 raise HTTPException(
-                    status_code=422, detail="Select a provider that supports artifact revisions."
+                    status_code=422, detail="Select a model that supports artifact revisions."
                 )
 
         source = None
@@ -689,7 +690,7 @@ class Conversations:
             )
             session.add(saved_csv)
         csv_input = None
-        if provider.supports_tools and saved_csv is not None and not revision_requested:
+        if tools_enabled and saved_csv is not None and not revision_requested:
             settings["csv_filename"] = saved_csv.filename
             if require_csv:
                 settings["require_csv"] = True
@@ -711,6 +712,7 @@ class Conversations:
             require_csv=require_csv and csv_input is not None,
             csv_artifact_result=saved_analysis.result_json if saved_analysis is not None else None,
             authorize_continuation=authorize_continuation,
+            tools_enabled=tools_enabled,
         )
         if authorize is not None:
             await authorize(request)

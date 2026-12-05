@@ -86,10 +86,17 @@ def create_app(
                 base_url=OPENROUTER_BASE_URL,
                 max_retries=0,
                 http_client=openrouter_http,
-            )
+            ),
+            library_hosts=library_hosts,
         )
+
+        def configure_router_models(models: tuple[CatalogModel, ...]) -> None:
+            openrouter.tool_models = frozenset(model.id for model in models if model.supports_tools)
+
         sources[openrouter.id] = CatalogSource(
-            openrouter, partial(discover_openrouter, openrouter_http, openrouter_key)
+            openrouter,
+            partial(discover_openrouter, openrouter_http, openrouter_key),
+            on_refresh=configure_router_models,
         )
         additional_providers = (openrouter,)
 
@@ -118,20 +125,22 @@ def create_app(
     async def catalog_group(provider: GenerationProvider) -> CatalogGroup:
         if (source := sources.get(provider.id)) is not None:
             return await source.read()
+        models = tuple(
+            CatalogModel(
+                id=model,
+                name=model,
+                supports_tools=provider.supports_tools_for(model),
+                supports_reasoning=bool(provider.reasoning_options(model)),
+            )
+            for model in provider.models
+        )
         return CatalogGroup(
             provider_id=provider.id,
             provider=provider.name,
             status="ready",
             selectable=True,
-            tools_enabled=provider.supports_tools,
-            models=tuple(
-                CatalogModel(
-                    id=model,
-                    name=model,
-                    supports_reasoning=bool(provider.reasoning_options(model)),
-                )
-                for model in provider.models
-            ),
+            tools_enabled=any(model.supports_tools is True for model in models),
+            models=models,
         )
 
     app = FastAPI(title="Clear Sky", lifespan=lifespan)

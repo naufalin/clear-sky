@@ -22,10 +22,15 @@ logger = logging.getLogger(__name__)
 
 class CatalogSource:
     def __init__(
-        self, provider: GenerationProvider, fetch: Callable[[], Awaitable[tuple[CatalogModel, ...]]]
+        self,
+        provider: GenerationProvider,
+        fetch: Callable[[], Awaitable[tuple[CatalogModel, ...]]],
+        *,
+        on_refresh: Callable[[tuple[CatalogModel, ...]], None] | None = None,
     ) -> None:
         self.provider = provider
         self.fetch = fetch
+        self.on_refresh = on_refresh
         self.models: tuple[CatalogModel, ...] = ()
         self.status: Literal["ready", "stale", "unavailable"] = "unavailable"
         self.expires = 0.0
@@ -46,13 +51,17 @@ class CatalogSource:
                     self.expires = loop.time() + RETRY_TTL
                 else:
                     self.provider.models = tuple(model.id for model in self.models)
+                    if self.on_refresh is not None:
+                        self.on_refresh(self.models)
                     self.status = "ready"
                     self.expires = loop.time() + CATALOG_TTL
             return CatalogGroup(
                 provider_id=self.provider.id,
                 provider=self.provider.name,
                 selectable=bool(self.models),
-                tools_enabled=self.provider.supports_tools,
+                tools_enabled=any(
+                    self.provider.supports_tools_for(model.id) for model in self.models
+                ),
                 status=self.status,
                 models=self.models,
             )
@@ -122,7 +131,9 @@ async def discover_openrouter(client: httpx2.AsyncClient, key: str) -> tuple[Cat
         models[model.id] = CatalogModel(
             id=model.id,
             name=model.name,
-            supports_tools="tools" in parameters if parameters is not None else None,
+            supports_tools=(
+                {"tools", "tool_choice"}.issubset(parameters) if parameters is not None else None
+            ),
             supports_reasoning=(
                 any(parameter in parameters for parameter in ("reasoning", "include_reasoning"))
                 if parameters is not None

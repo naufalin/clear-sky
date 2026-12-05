@@ -6,7 +6,7 @@ import {
   comparisonUrl, listComparisons, loadComparison, sideNames, sides, streamComparison,
   type AgentSettings, type Comparison, type ComparisonSummary, type Pair, type Side,
 } from "./comparison";
-import { loadModels, modelSelectionFor, reasoningFor, selectableModelGroup, stopRun, type CsvAttachment, type ModelCatalog, type ReplyEvent } from "./conversation";
+import { loadModels, modelCanUseTools, modelSelectionFor, reasoningFor, selectableModelGroup, stopRun, type CsvAttachment, type ModelCatalog, type ReplyEvent } from "./conversation";
 import { CsvAttachmentControl } from "./CsvAttachmentControl";
 import { WorkspaceIcon } from "./WorkspaceIcon";
 import "./compare.css";
@@ -76,7 +76,7 @@ export function ComparePage() {
   const busy = sending || running || readingCsv;
   const modelGroups = agents?.map((agent) => selectableModelGroup(catalog, agent));
   const readyToRun = modelGroups?.every(Boolean) ?? false;
-  const canUseTools = modelGroups?.every((group) => group?.tools_enabled) ?? false;
+  const canUseTools = agents?.every((agent) => modelCanUseTools(catalog, agent)) ?? false;
   const sharedCsv = lanes[0].csv ?? lanes[1].csv;
 
   function updateLane(side: Side, update: (lane: LaneState) => LaneState) {

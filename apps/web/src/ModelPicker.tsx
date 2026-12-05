@@ -23,7 +23,8 @@ export function ModelPicker({
   const groups = open ? catalog.groups.map((group) => ({
     ...group,
     matches: group.models.filter((model) => {
-      const haystack = `${group.provider} ${model.name} ${model.id}`.toLowerCase();
+      const capability = group.tools_enabled && model.supports_tools ? "tools" : "text only";
+      const haystack = `${group.provider} ${model.name} ${model.id} ${capability}`.toLowerCase();
       return terms.every((term) => haystack.includes(term));
     }),
   })) : [];
@@ -72,12 +73,17 @@ export function ModelPicker({
                 {group.status === "ready" && !group.models.length && <p>No compatible models found.</p>}
                 {group.matches.map((model) => (
                   <button key={model.id} type="button" className="model-option" aria-label={model.name}
+                    aria-description={group.provider_id === "openrouter" ? (model.supports_tools ? "Tools" : "Text only") : undefined}
                     aria-current={group.provider_id === value.provider && value.model === model.id ? "true" : undefined}
                     disabled={!group.selectable} onClick={() => {
                       onChange({ provider: group.provider_id, model: model.id });
                       dialog.current?.close();
                     }}>
-                    <span>{model.name}</span>
+                    <span className="model-option-label">
+                      <span>{model.name}</span>
+                      {group.provider_id === "openrouter" && group.tools_enabled &&
+                        <small>{model.supports_tools ? "Tools" : "Text only"}</small>}
+                    </span>
                     {model.id !== model.name && <small>{model.id}</small>}
                   </button>
                 ))}

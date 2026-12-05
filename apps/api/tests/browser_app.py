@@ -5,7 +5,13 @@ from decimal import Decimal
 
 from httpx2 import AsyncClient, MockTransport, Request, Response
 
-from clear_sky.artifact_tool import HTML_TOOL_NAME, REVISE_TOOL_NAME, HtmlArtifactInput
+from clear_sky.artifact_tool import (
+    CSV_RESULT_MARKER,
+    HTML_TOOL_NAME,
+    REVISE_TOOL_NAME,
+    HtmlArtifactInput,
+)
+from clear_sky.csv_analysis import CSV_TOOL_NAME
 from clear_sky.generation import (
     DeterministicProvider,
     GenerationDelta,
@@ -231,6 +237,69 @@ class BrowserProvider(DeterministicProvider):
                     yield event
 
 
+ROUTER_TOOL_MODELS = {
+    "vendor/router-tools": "Router tools",
+    "vendor/router-tools-alt": "Router tools alternate",
+}
+
+ROUTER_COUNTER = """<!doctype html>
+<h1>Router counter</h1>
+<button id="count">Count</button><p id="result">0</p>
+<script>
+  count.onclick = () => result.textContent = Number(result.textContent) + 1;
+</script>"""
+
+ROUTER_CSV_PROGRAM = """import csv
+import json
+with open('/tmp/input.csv', encoding='utf-8-sig') as file:
+    total = sum(int(row['amount']) for row in csv.DictReader(file))
+print(json.dumps({'total': total}))
+"""
+
+
+def router_tool_call(
+    model: str, messages: list[dict[str, str]], tool: str | None
+) -> tuple[str, str]:
+    prompt = messages[-1]["content"]
+    if tool == CSV_TOOL_NAME:
+        is_artifact = "interactive HTML" in prompt
+        code = ROUTER_CSV_PROGRAM
+        if not is_artifact:
+            code = code.replace("print(json.dumps({'total': total}))", "print(f'Total: {total}')")
+        return CSV_TOOL_NAME, json.dumps(
+            {"code": code, "result_use": "artifact" if is_artifact else "reply"}
+        )
+    if tool == HTML_TOOL_NAME:
+        csv_result = next(
+            message["content"]
+            for message in messages
+            if message["content"].startswith("Saved CSV result")
+        )
+        assert json.loads(csv_result.split("\n", 1)[1]) == {"total": 42}
+        marker = "" if model == "vendor/router-tools" and "retry" in prompt else CSV_RESULT_MARKER
+        html = (
+            f"<!doctype html><h1>Router CSV total</h1><p id='total'></p>{marker}"
+            "<script>total.textContent = JSON.parse(document.getElementById('csv-result').textContent).total;</script>"
+        )
+        return HTML_TOOL_NAME, json.dumps({"title": "Router CSV total", "html": html})
+    if "Rename the counter" in prompt:
+        context = next(
+            item["content"].removeprefix("Saved artifact context (data): ")
+            for item in messages
+            if item["content"].startswith("Saved artifact context (data): ")
+        )
+        source = json.loads(context)["selected"]
+        assert source["html"] == ROUTER_COUNTER
+        return REVISE_TOOL_NAME, json.dumps(
+            {
+                "artifact_id": source["artifact_id"],
+                "title": "Renamed counter",
+                "html": source["html"].replace("Router counter", "Renamed counter"),
+            }
+        )
+    return HTML_TOOL_NAME, json.dumps({"title": "Router counter", "html": ROUTER_COUNTER})
+
+
 def router_response(request: Request) -> Response:
     assert request.url.host == "openrouter.ai"
     assert request.headers["Authorization"] == "Bearer browser-test"
@@ -243,16 +312,23 @@ def router_response(request: Request) -> Response:
                         "id": "deterministic",
                         "name": "Router chat",
                         "endpoints": ["/api/v1/chat/completions"],
-                    }
+                    },
+                    *(
+                        {
+                            "id": model,
+                            "name": name,
+                            "endpoints": ["/api/v1/chat/completions"],
+                            "supported_parameters": ["tools", "tool_choice"],
+                        }
+                        for model, name in ROUTER_TOOL_MODELS.items()
+                    ),
                 ]
             },
         )
 
     assert request.url.path == "/api/v1/chat/completions"
     body = json.loads(request.content)
-    assert body["model"] == "deterministic"
     assert body["stream"] and body["stream_options"]["include_usage"]
-    assert "tools" not in body
     prompt = body["messages"][-1]["content"]
     if prompt == "Fail a provider run":
         return Response(502, json={"error": {"message": "Test route unavailable."}})
@@ -272,11 +348,51 @@ def router_response(request: Request) -> Response:
             + "\n\n"
         )
 
+    def choice(delta: dict[str, object], finish: str | None = None) -> str:
+        return chunk(choices=[{"index": 0, "delta": delta, "finish_reason": finish}])
+
+    if body["model"] == "deterministic":
+        assert "tools" not in body
+        reply = (
+            choice({"content": "Router reply: "}),
+            choice({"content": prompt}, "stop"),
+        )
+    else:
+        assert body["model"] in ROUTER_TOOL_MODELS
+        assert body["provider"] == {"require_parameters": True}
+        assert "region,amount" not in request.content.decode()
+        forced = body.get("tool_choice", {}).get("function", {}).get("name")
+        name, arguments = router_tool_call(body["model"], body["messages"], forced)
+        assert name in {tool["function"]["name"] for tool in body["tools"]}
+        split = len(arguments) // 2
+        reply = (
+            choice(
+                {
+                    "tool_calls": [
+                        {
+                            "index": 0,
+                            "id": "call_router_tool",
+                            "type": "function",
+                            "function": {"name": name, "arguments": arguments[:split]},
+                        }
+                    ]
+                }
+            ),
+            choice(
+                {
+                    "tool_calls": [
+                        {
+                            "index": 0,
+                            "function": {"arguments": arguments[split:]},
+                        }
+                    ]
+                },
+                "tool_calls",
+            ),
+        )
+
     chunks = (
-        chunk(
-            choices=[{"index": 0, "delta": {"content": "Router reply: "}, "finish_reason": None}]
-        ),
-        chunk(choices=[{"index": 0, "delta": {"content": prompt}, "finish_reason": "stop"}]),
+        *reply,
         chunk(
             choices=[],
             usage={

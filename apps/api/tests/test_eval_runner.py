@@ -310,7 +310,7 @@ class EvalRunnerTests(unittest.IsolatedAsyncioTestCase):
                     - (Decimal(0) if allow_continuation else Decimal("0.000001"))
                 )
                 with patch(
-                    "clear_sky.openai_provider.analyze_csv",
+                    "clear_sky.agent_tools.analyze_csv",
                     new=AsyncMock(return_value='{"row_count":3}'),
                 ):
                     async with (

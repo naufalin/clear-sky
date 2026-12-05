@@ -60,6 +60,13 @@ export function selectableModelGroup(catalog: ModelCatalog | null, selection: Mo
     && group.models.some((model) => model.id === selection.model));
 }
 
+export function modelCanUseTools(catalog: ModelCatalog | null, selection: ModelSelection | null) {
+  const group = selectableModelGroup(catalog, selection);
+  return group?.tools_enabled === true && group.models.some(
+    (model) => model.id === selection?.model && model.supports_tools === true,
+  );
+}
+
 export function reasoningFor(catalog: ModelCatalog | null, selection: ModelSelection | null) {
   return catalog && selection && catalog.provider_id === selection.provider
     ? catalog.reasoning[selection.model] : undefined;

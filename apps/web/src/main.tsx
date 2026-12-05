@@ -2,7 +2,7 @@ import { Fragment, useEffect, useRef, useState, type FormEvent } from "react";
 import { createRoot } from "react-dom/client";
 
 import {
-  effortLabels, loadConversation, loadModels, modelSelectionFor, providerLabels, reasoningFor,
+  effortLabels, loadConversation, loadModels, modelCanUseTools, modelSelectionFor, providerLabels, reasoningFor,
   retryReply, selectableModelGroup, stopRun, streamReply, toolProgress,
   type ArtifactVersion, type CsvAttachment, type CsvFile, type Message, type ModelCatalog, type ModelRun,
   type ModelSelection, type ReasoningEffort, type ReplyEvent, type ToolAction,
@@ -77,7 +77,7 @@ function App() {
   const historyOverlay = narrowSidebar && historyOpen;
   const reasoning = reasoningFor(catalog, selection);
   const modelGroup = selectableModelGroup(catalog, selection);
-  const canUseTools = modelGroup?.tools_enabled ?? false;
+  const canUseTools = modelCanUseTools(catalog, selection);
   const needsToolProvider = !canUseTools && Boolean(pendingCsv || revision);
 
   function openArtifact(artifact: ArtifactVersion) {

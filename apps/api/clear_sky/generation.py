@@ -140,6 +140,7 @@ class GenerationRequest:
     csv_artifact_result: str | None = None
     authorize_continuation: AuthorizeResponse | None = None
     record_step: Callable[[RunStep, CsvAnalysisDetails | None], Awaitable[None]] | None = None
+    tools_enabled: bool | None = None
 
     @property
     def requests_csv_artifact(self) -> bool:
@@ -226,7 +227,8 @@ class GenerationProvider(Protocol):
     id: ProviderId
     name: str
     models: tuple[str, ...]
-    supports_tools: bool
+
+    def supports_tools_for(self, model: str) -> bool: ...
 
     def reasoning_options(self, model: str) -> tuple[ReasoningEffort, ...]: ...
 
@@ -284,8 +286,10 @@ def demo_artifact_call(request: GenerationRequest) -> GenerationToolCall | None:
 class DeterministicProvider:
     id: ProviderId = "deterministic"
     name = "Deterministic provider"
-    supports_tools = True
     models: tuple[str, ...] = ("deterministic", "deterministic-alt")
+
+    def supports_tools_for(self, model: str) -> bool:
+        return True
 
     def reasoning_options(self, model: str) -> tuple[ReasoningEffort, ...]:
         return ()

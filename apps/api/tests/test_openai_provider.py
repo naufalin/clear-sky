@@ -12,6 +12,7 @@ from anyio import CancelScope, create_task_group
 from httpx2 import AsyncByteStream, AsyncClient, MockTransport, Request, Response
 from openai import AsyncOpenAI
 
+from clear_sky.agent_tools import html_tool
 from clear_sky.artifact_tool import (
     CSV_RESULT_MARKER,
     HTML_TOOL_NAME,
@@ -37,7 +38,7 @@ from clear_sky.generation import (
     RunStep,
     TokenUsage,
 )
-from clear_sky.openai_provider import MAX_OUTPUT_TOKENS, OpenAIProvider, html_tool
+from clear_sky.openai_provider import MAX_OUTPUT_TOKENS, OpenAIProvider
 from clear_sky.pricing import (
     STANDARD_RATES_DATE,
     STANDARD_RATES_SOURCE,
@@ -162,7 +163,7 @@ class OpenAIProviderTests(unittest.IsolatedAsyncioTestCase):
             )
             return Response(200, headers={"Content-Type": "text/event-stream"}, stream=wire)
 
-        with patch("clear_sky.openai_provider.analyze_csv", new=AsyncMock()) as analyze:
+        with patch("clear_sky.agent_tools.analyze_csv", new=AsyncMock()) as analyze:
             async with (
                 AsyncClient(transport=MockTransport(respond)) as http,
                 AsyncOpenAI(api_key="test-key", http_client=http) as client,
@@ -266,7 +267,7 @@ class OpenAIProviderTests(unittest.IsolatedAsyncioTestCase):
             return Response(200, headers={"Content-Type": "text/event-stream"}, stream=wire)
 
         with patch(
-            "clear_sky.openai_provider.analyze_csv", new=AsyncMock(return_value=json.dumps(data))
+            "clear_sky.agent_tools.analyze_csv", new=AsyncMock(return_value=json.dumps(data))
         ) as analyze:
             async with (
                 AsyncClient(transport=MockTransport(respond)) as http,
@@ -365,7 +366,7 @@ class OpenAIProviderTests(unittest.IsolatedAsyncioTestCase):
 
                 error = CsvAnalysisError("CSV analysis timed out.") if sandbox_fails else None
                 with patch(
-                    "clear_sky.openai_provider.analyze_csv",
+                    "clear_sky.agent_tools.analyze_csv",
                     new=AsyncMock(return_value='{"West":34}', side_effect=error),
                 ):
                     async with (
@@ -434,7 +435,7 @@ class OpenAIProviderTests(unittest.IsolatedAsyncioTestCase):
             )
 
         with patch(
-            "clear_sky.openai_provider.analyze_csv", new=AsyncMock(return_value=output)
+            "clear_sky.agent_tools.analyze_csv", new=AsyncMock(return_value=output)
         ) as analyze:
             async with (
                 AsyncClient(transport=MockTransport(respond)) as http,
