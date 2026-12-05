@@ -3,21 +3,26 @@ import type { ModelCatalog } from "../src/conversation";
 import { modelPicker } from "./model-picker";
 
 const catalog: ModelCatalog = {
+  provider_id: "openai",
   provider: "OpenAI",
   models: ["gpt-6-luna", "gpt-5.4-mini"],
   reasoning: {},
   groups: [
     {
+      provider_id: "openai",
       provider: "OpenAI",
       selectable: true,
+      tools_enabled: true,
       status: "ready",
       models: ["gpt-6-luna", "gpt-5.4-mini"].map((id) => ({
         id, name: id, supports_tools: true, supports_reasoning: true, supports_responses: true,
       })),
     },
     {
+      provider_id: "openrouter",
       provider: "OpenRouter",
-      selectable: false,
+      selectable: true,
+      tools_enabled: false,
       status: "ready",
       models: [
         { id: "vendor/example", name: "Example Agent", supports_tools: true, supports_reasoning: true, supports_responses: true },
@@ -41,8 +46,8 @@ test("searches catalogs in Chat and selects a runnable model", async ({ page }) 
   await expect(search).toBeFocused();
   await expect(picker.getByRole("region", { name: "OpenAI" })).toBeVisible();
   await search.fill("openrouter vendor/example");
-  await expect(router.getByText("Browse only")).toBeVisible();
-  await expect(router.getByRole("button", { name: "Example Agent" })).toBeDisabled();
+  await expect(router.getByText("Text only")).toBeVisible();
+  await expect(router.getByRole("button", { name: "Example Agent" })).toBeEnabled();
   await expect(picker.getByRole("button", { name: "gpt-6-luna" })).toBeHidden();
   await search.fill("nonexistent");
   await expect(picker.getByRole("status")).toHaveText("No models match your search.");

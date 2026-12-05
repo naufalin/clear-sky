@@ -1,11 +1,9 @@
 import json
-from collections.abc import AsyncGenerator, AsyncIterator
+from collections.abc import AsyncGenerator
 from contextlib import aclosing
 from dataclasses import dataclass, replace
 from typing import Literal, NotRequired, TypedDict, cast
 
-from anyio import CancelScope
-from httpx2 import AsyncByteStream
 from openai import AsyncOpenAI, OpenAIError
 from openai.types.responses import (
     FunctionToolParam,
@@ -42,12 +40,14 @@ from clear_sky.generation import (
     GenerationStarted,
     GenerationToolCall,
     GenerationToolStarted,
+    ProviderId,
     ReasoningEffort,
     TokenUsage,
     combined_cost,
     combined_usage,
 )
 from clear_sky.pricing import estimate_openai_cost
+from clear_sky.provider_http import provider_stream
 
 MAX_OUTPUT_TOKENS = 4096
 DEFAULT_EFFORTS: dict[str, ReasoningEffort] = {"gpt-6-luna": "low"}
@@ -209,19 +209,6 @@ def response_input(request: GenerationRequest) -> ResponseInputParam:
     return inputs
 
 
-class ShieldedResponseBody(AsyncByteStream):
-    def __init__(self, body: AsyncByteStream) -> None:
-        self.body = body
-
-    def __aiter__(self) -> AsyncIterator[bytes]:
-        return self.body.__aiter__()
-
-    async def aclose(self) -> None:
-        # HTTPX marks the response closed before it awaits transport cleanup.
-        with CancelScope(shield=True):
-            await self.body.aclose()
-
-
 def response_text(response: Response) -> str:
     return "".join(
         part.text if part.type == "output_text" else part.refusal
@@ -321,7 +308,9 @@ def csv_artifact_continuation(
 
 
 class OpenAIProvider:
+    id: ProviderId = "openai"
     name = "OpenAI"
+    supports_tools = True
 
     def __init__(
         self,
@@ -563,10 +552,7 @@ class OpenAIProvider:
             service_tier="default",
             stream=True,
         )
-        try:
-            body = stream.response.stream
-            if isinstance(body, AsyncByteStream):
-                stream.response.stream = ShieldedResponseBody(body)
+        async with provider_stream(stream):
             artifact_started = False
             csv_started = False
             async for event in stream:
@@ -603,6 +589,3 @@ class OpenAIProvider:
                         csv_started=csv_started,
                     )
                     return
-        finally:
-            with CancelScope(shield=True):
-                await stream.close()

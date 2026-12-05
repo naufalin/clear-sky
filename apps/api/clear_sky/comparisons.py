@@ -100,6 +100,7 @@ class Comparisons:
                             conversation_id=conversation_id,
                             content=body.content,
                             model=agent.model,
+                            provider=agent.provider,
                             system_prompt=agent.system_prompt,
                             reasoning_effort=agent.reasoning_effort,
                             csv_attachment=body.csv_attachment,

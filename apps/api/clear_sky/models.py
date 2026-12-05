@@ -18,7 +18,7 @@ from sqlalchemy import (
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 
-from clear_sky.generation import Role
+from clear_sky.generation import ProviderId, Role
 
 RunStatus = Literal["running", "completed", "failed", "cancelled", "interrupted"]
 MAX_CONVERSATION_TITLE_LENGTH = 100
@@ -79,6 +79,9 @@ class ModelRun(Base):
             "status IN ('running', 'completed', 'failed', 'cancelled', 'interrupted')",
             name="ck_model_run_status",
         ),
+        CheckConstraint(
+            "provider IN ('deterministic', 'openai', 'openrouter')", name="ck_model_run_provider"
+        ),
     )
 
     id: Mapped[UUID] = mapped_column(primary_key=True, default=uuid4)
@@ -86,6 +89,7 @@ class ModelRun(Base):
     user_message_id: Mapped[int] = mapped_column(ForeignKey("messages.id"))
     assistant_message_id: Mapped[int | None] = mapped_column(ForeignKey("messages.id"))
     comparison_turn_id: Mapped[UUID | None]
+    provider: Mapped[ProviderId | None] = mapped_column(String(16))
     model: Mapped[str] = mapped_column(String(128))
     status: Mapped[RunStatus] = mapped_column(String(16))
     started_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())

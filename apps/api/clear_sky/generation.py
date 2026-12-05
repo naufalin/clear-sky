@@ -36,6 +36,7 @@ from clear_sky.demo_artifacts import (
 )
 
 Role = Literal["user", "assistant"]
+ProviderId = Literal["deterministic", "openai", "openrouter"]
 ReasoningEffort = Literal["none", "low", "medium", "high", "xhigh", "max"]
 ToolAction = Literal["create", "revise", "analyze_csv"]
 RunStepKind = Literal["model_request", "python_execution", "html_request"]
@@ -222,8 +223,10 @@ GenerationEvent = (
 
 
 class GenerationProvider(Protocol):
+    id: ProviderId
     name: str
     models: tuple[str, ...]
+    supports_tools: bool
 
     def reasoning_options(self, model: str) -> tuple[ReasoningEffort, ...]: ...
 
@@ -279,7 +282,9 @@ def demo_artifact_call(request: GenerationRequest) -> GenerationToolCall | None:
 
 
 class DeterministicProvider:
+    id: ProviderId = "deterministic"
     name = "Deterministic provider"
+    supports_tools = True
     models: tuple[str, ...] = ("deterministic", "deterministic-alt")
 
     def reasoning_options(self, model: str) -> tuple[ReasoningEffort, ...]:

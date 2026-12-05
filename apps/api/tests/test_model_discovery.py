@@ -6,6 +6,7 @@ from unittest.mock import AsyncMock, patch
 from httpx2 import ASGITransport, AsyncClient, MockTransport, Request, Response
 from openai import AsyncOpenAI
 
+from clear_sky.generation import DeterministicProvider
 from clear_sky.main import create_app
 from clear_sky.model_discovery import CatalogSource, discover_openrouter
 from clear_sky.openai_provider import OpenAIProvider
@@ -83,9 +84,23 @@ class ModelDiscoveryTests(unittest.IsolatedAsyncioTestCase):
                             "id": "vendor/z",
                             "name": "Zeta",
                             "supported_parameters": ["tools", "reasoning"],
-                            "endpoints": ["/api/v1/responses"],
+                            "endpoints": ["/api/v1/chat/completions", "/api/v1/responses"],
                         },
                         {"id": "vendor/a", "name": "Alpha"},
+                        {
+                            "id": "vendor/image",
+                            "name": "Image only",
+                            "endpoints": ["/api/v1/images/generations"],
+                        },
+                        {
+                            "id": "vendor/audio",
+                            "name": "Audio input only",
+                            "endpoints": ["/api/v1/chat/completions"],
+                            "architecture": {
+                                "input_modalities": ["audio"],
+                                "output_modalities": ["text"],
+                            },
+                        },
                     ]
                 },
             )
@@ -119,9 +134,10 @@ class ModelDiscoveryTests(unittest.IsolatedAsyncioTestCase):
             await released.wait()
             return (model,)
 
-        source = CatalogSource("OpenRouter", fetch)
-        first = asyncio.create_task(source.read(selectable=False))
-        second = asyncio.create_task(source.read(selectable=False))
+        provider = DeterministicProvider()
+        source = CatalogSource(provider, fetch)
+        first = asyncio.create_task(source.read())
+        second = asyncio.create_task(source.read())
         released.set()
         ready, cached = await asyncio.gather(first, second)
         self.assertEqual(ready, cached)
@@ -130,8 +146,9 @@ class ModelDiscoveryTests(unittest.IsolatedAsyncioTestCase):
 
         source.expires = 0
         with self.assertLogs("clear_sky.model_discovery", level="WARNING"):
-            stale = await source.read(selectable=False)
+            stale = await source.read()
         self.assertEqual(stale.status, "stale")
         self.assertEqual(stale.models, (model,))
-        self.assertEqual(await source.read(selectable=False), stale)
+        self.assertEqual(await source.read(), stale)
+        self.assertEqual(provider.models, ("vendor/model",))
         self.assertEqual(attempts, 2)

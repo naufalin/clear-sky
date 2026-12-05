@@ -2,9 +2,10 @@ import { Fragment, useEffect, useRef, useState, type FormEvent } from "react";
 import { createRoot } from "react-dom/client";
 
 import {
-  effortLabels, loadConversation, loadModels, retryReply, stopRun, streamReply, toolProgress,
+  effortLabels, loadConversation, loadModels, modelSelectionFor, providerLabels, reasoningFor,
+  retryReply, selectableModelGroup, stopRun, streamReply, toolProgress,
   type ArtifactVersion, type CsvAttachment, type CsvFile, type Message, type ModelCatalog, type ModelRun,
-  type ReasoningEffort, type ReplyEvent, type ToolAction,
+  type ModelSelection, type ReasoningEffort, type ReplyEvent, type ToolAction,
 } from "./conversation";
 import { AppearanceControl } from "./AppearanceControl";
 import { ComparePage } from "./ComparePage";
@@ -30,7 +31,7 @@ function App() {
   const [messages, setMessages] = useState<Message[]>([]);
   const [runs, setRuns] = useState<ModelRun[]>([]);
   const [catalog, setCatalog] = useState<ModelCatalog | null>(null);
-  const [model, setModel] = useState("");
+  const [selection, setSelection] = useState<ModelSelection | null>(null);
   const [effort, setEffort] = useState<ReasoningEffort | "">("");
   const [systemPrompt, setSystemPrompt] = useState("");
   const [draft, setDraft] = useState("");
@@ -74,7 +75,10 @@ function App() {
   const showArtifacts = artifactOpen && conversationId !== null && selectedArtifact !== undefined;
   const historyOpen = narrowSidebar ? mobileHistoryOpen : desktopHistoryOpen;
   const historyOverlay = narrowSidebar && historyOpen;
-  const reasoning = catalog?.reasoning?.[model];
+  const reasoning = reasoningFor(catalog, selection);
+  const modelGroup = selectableModelGroup(catalog, selection);
+  const canUseTools = modelGroup?.tools_enabled ?? false;
+  const needsToolProvider = !canUseTools && Boolean(pendingCsv || revision);
 
   function openArtifact(artifact: ArtifactVersion) {
     setHistoryMotion(false);
@@ -145,10 +149,10 @@ function App() {
     ]).then(([available, conversation]) => {
       setCatalog(available);
       const lastRun = conversation?.model_runs.at(-1);
-      const availableModel = lastRun && available.models.includes(lastRun.model) ? lastRun.model : (available.models[0] ?? "");
-      setModel(availableModel);
-      if (lastRun?.model === availableModel) {
-        setEffort(available.reasoning?.[availableModel]?.efforts.find(
+      const chosen = modelSelectionFor(available, lastRun);
+      setSelection(chosen);
+      if (lastRun?.model === chosen.model) {
+        setEffort(reasoningFor(available, chosen)?.efforts.find(
           (option) => option === lastRun.settings?.reasoning_effort,
         ) ?? "");
       }
@@ -200,12 +204,12 @@ function App() {
   function send(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const content = draft.trim();
-    if (!content || !model || cannotSend) return;
+    if (!content || !selection || !modelGroup || cannotSend || needsToolProvider) return;
     setDraft("");
     void runStream(streamReply({
       conversation_id: conversationId,
       content,
-      model,
+      ...selection,
       system_prompt: systemPrompt || null,
       revision_artifact_id: revision?.artifact_id,
       reasoning_effort: effort || undefined,
@@ -214,8 +218,8 @@ function App() {
   }
 
   function retry(run: ModelRun) {
-    if (!model || cannotSend) return;
-    void runStream(retryReply(run.id, { model, reasoning_effort: effort || undefined }));
+    if (!selection || !modelGroup || cannotSend) return;
+    void runStream(retryReply(run.id, { ...selection, reasoning_effort: effort || undefined }));
   }
 
   async function runStream(stream: AsyncGenerator<ReplyEvent>, newMessage?: string) {
@@ -336,7 +340,7 @@ function App() {
             )}
             <div className="workspace-title">
               <h1 title={conversationTitle || undefined}>{conversationTitle || "New conversation"}</h1>
-              {catalog && <span className="provider">{catalog.provider}</span>}
+              {selection && <span className="provider">{providerLabels[selection.provider]}</span>}
             </div>
             {selectedArtifact && (
               <button ref={artifactsButton} type="button" className="artifacts-toggle"
@@ -385,7 +389,7 @@ function App() {
                       artifact={artifact}
                       open={showArtifacts && artifact.id === selectedArtifact?.id && artifactView === "preview"}
                       onOpen={() => openArtifact(artifact)}
-                      disabled={cannotSend || pendingCsv !== null}
+                      disabled={cannotSend || pendingCsv !== null || !canUseTools}
                       onRevise={() => reviseArtifact(artifact)}
                     />
                   ))}
@@ -400,7 +404,7 @@ function App() {
                           onOpenArtifact={openArtifact}
                         />
                         {run.status === "failed" && run.id === latestRun?.id && (
-                          <button type="button" disabled={cannotSend || !model} onClick={() => retry(run)}>Retry failed turn</button>
+                          <button type="button" disabled={cannotSend || !modelGroup} onClick={() => retry(run)}>Retry failed turn</button>
                         )}
                       </div>
                     </Fragment>
@@ -423,7 +427,8 @@ function App() {
               {waitingForRun && <p role="status">Waiting for the active model run…</p>}
               {sending && <p role="status">{progressText}</p>}
               {error && <p role="alert">{error}</p>}
-              {catalog && !model && <p role="status">No runnable models are available.</p>}
+              {catalog && !modelGroup && <p role="status">Choose an available model to send a message.</p>}
+              {needsToolProvider && <p role="status">Choose a model that can use tools to send this request.</p>}
               {revision && (
                 <div className="revision-target">
                   <span>Revising {revision.title}</span>
@@ -450,17 +455,17 @@ function App() {
                 <CsvAttachmentControl
                   attached={csvFile}
                   pending={pendingCsv}
-                  disabled={cannotSend || revision !== null}
+                  disabled={cannotSend || revision !== null || (!canUseTools && !pendingCsv)}
                   loading={readingCsv}
                   onChange={setPendingCsv}
                   onLoading={setReadingCsv}
                   onError={setError}
                 />
-                {catalog && (
+                {catalog && selection && (
                   <div className="run-settings">
-                    <ModelPicker catalog={catalog} value={model} disabled={cannotSend} onChange={(selected) => {
-                      if (selected === model) return;
-                      setModel(selected);
+                    <ModelPicker catalog={catalog} value={selection} disabled={cannotSend} onChange={(selected) => {
+                      if (selected.model === selection.model && selected.provider === selection.provider) return;
+                      setSelection(selected);
                       setEffort("");
                     }} />
                     {reasoning && (
@@ -498,7 +503,7 @@ function App() {
                 ) : (
                   <button type="submit" className="send-button" aria-label="Send" title="Send (⌘ Enter)"
                     aria-keyshortcuts="Meta+Enter"
-                    disabled={cannotSend || !model || !draft.trim()}><WorkspaceIcon name="send" /></button>
+                    disabled={cannotSend || !modelGroup || needsToolProvider || !draft.trim()}><WorkspaceIcon name="send" /></button>
                 )}
               </div>
             </form>
@@ -514,7 +519,7 @@ function App() {
             onView={setArtifactView}
             onClose={closeArtifacts}
             onRevise={reviseArtifact}
-            disabled={cannotSend || pendingCsv !== null}
+            disabled={cannotSend || pendingCsv !== null || !canUseTools}
           />
         )}
       </div>

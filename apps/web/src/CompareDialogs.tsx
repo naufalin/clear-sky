@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { ArtifactWorkspace, type ArtifactView } from "./ArtifactWorkspace";
 import { type AgentSettings, type Pair, type Side, sideNames, sides } from "./comparison";
-import { effortLabels, type ArtifactVersion, type ModelCatalog } from "./conversation";
+import { effortLabels, reasoningFor, type ArtifactVersion, type ModelCatalog } from "./conversation";
 import type { LaneState } from "./CompareLane";
 import { ModelPicker } from "./ModelPicker";
 import { WorkspaceIcon } from "./WorkspaceIcon";
@@ -17,7 +17,7 @@ export function CompareSettings({
 }) {
   const dialog = useRef<HTMLDialogElement>(null);
   const [draft, setDraft] = useState(initial);
-  const reasoning = catalog.reasoning?.[draft.model];
+  const reasoning = reasoningFor(catalog, draft);
   useEffect(() => { dialog.current?.showModal(); }, []);
 
   return (
@@ -34,8 +34,10 @@ export function CompareSettings({
       }}>
         <div className="compare-model-setting">
           <span>Model</span>
-          <ModelPicker catalog={catalog} value={draft.model} onChange={(model) => {
-            if (model !== draft.model) setDraft({ ...draft, model, reasoning_effort: undefined });
+          <ModelPicker catalog={catalog} value={draft} onChange={(selection) => {
+            if (selection.model !== draft.model || selection.provider !== draft.provider) {
+              setDraft({ ...draft, ...selection, reasoning_effort: undefined });
+            }
           }} />
         </div>
         {reasoning && <label>Reasoning effort

@@ -37,6 +37,7 @@ from clear_sky.generation import (
     GenerationStarted,
     GenerationToolStarted,
     PromptMessage,
+    ProviderId,
     ResponseAuthorizationError,
     RunCost,
     RunStep,
@@ -179,6 +180,7 @@ async def save_artifact_version(
 class ActiveTurn:
     started: RunStarted
     request: GenerationRequest
+    provider: GenerationProvider
     stop_requested: bool = False
     accepting_stop: bool = True
     provider_scope: CancelScope | None = None
@@ -299,11 +301,25 @@ def accept_tool_result(turn: ActiveTurn, result: GenerationFinished) -> None:
 
 class Conversations:
     def __init__(
-        self, sessions: async_sessionmaker[AsyncSession], provider: GenerationProvider
+        self,
+        sessions: async_sessionmaker[AsyncSession],
+        provider: GenerationProvider,
+        *,
+        additional_providers: tuple[GenerationProvider, ...] = (),
+        refresh_models: Callable[[GenerationProvider], Awaitable[None]] | None = None,
     ) -> None:
         self.sessions = sessions
         self.provider = provider
+        self.providers = {item.id: item for item in (provider, *additional_providers)}
+        self.refresh_models = refresh_models
         self.active: dict[UUID, ActiveTurn] = {}
+
+    def select_provider(self, provider_id: ProviderId | None) -> GenerationProvider:
+        if provider_id is None:
+            return self.provider
+        if (provider := self.providers.get(provider_id)) is None:
+            raise HTTPException(status_code=422, detail="Select a configured provider.")
+        return provider
 
     async def interrupt_previous_runs(self) -> None:
         async with self.sessions.begin() as session:
@@ -454,13 +470,20 @@ class Conversations:
                         status_code=409, detail="The original artifact is unavailable."
                     )
 
-            model = run.model if options.model is None else options.model
+            saved_provider = run.provider or self.provider.id
+            provider = self.select_provider(options.provider or saved_provider)
+            same_provider = provider.id == saved_provider
+            model = run.model if options.model is None and same_provider else options.model
             effort = options.reasoning_effort
-            if options.model is None and "reasoning_effort" not in options.model_fields_set:
+            if (
+                options.model is None
+                and same_provider
+                and "reasoning_effort" not in options.model_fields_set
+            ):
                 effort = next(
                     (
                         choice
-                        for choice in self.provider.reasoning_options(model)
+                        for choice in provider.reasoning_options(run.model)
                         if choice == settings.get("reasoning_effort")
                     ),
                     None,
@@ -469,6 +492,7 @@ class Conversations:
                 conversation_id=run.conversation_id,
                 content=message.content,
                 model=model,
+                provider=provider.id,
                 system_prompt=run.system_prompt,
                 revision_artifact_id=target_id,
                 reasoning_effort=effort,
@@ -504,7 +528,12 @@ class Conversations:
         retry_run_id: UUID | None = None,
         comparison_turn_id: UUID | None = None,
     ) -> ActiveTurn:
-        models = self.provider.models
+        provider = self.select_provider(body.provider)
+        if self.refresh_models is not None and (
+            not provider.models or (body.model is not None and body.model not in provider.models)
+        ):
+            await self.refresh_models(provider)
+        models = provider.models
         if not models:
             raise HTTPException(status_code=503, detail="No runnable models are available.")
         model = models[0] if body.model is None else body.model
@@ -512,7 +541,7 @@ class Conversations:
             raise HTTPException(status_code=422, detail="Select a configured model.")
         if (
             body.reasoning_effort is not None
-            and body.reasoning_effort not in self.provider.reasoning_options(model)
+            and body.reasoning_effort not in provider.reasoning_options(model)
         ):
             raise HTTPException(
                 status_code=422, detail="Select a reasoning effort supported by this model."
@@ -623,8 +652,18 @@ class Conversations:
                     revision_requested = True
                     target = answer
 
+        if not provider.supports_tools:
+            if require_csv or saved_analysis is not None:
+                raise HTTPException(
+                    status_code=422, detail="Select a provider that supports CSV analysis."
+                )
+            if revision_requested:
+                raise HTTPException(
+                    status_code=422, detail="Select a provider that supports artifact revisions."
+                )
+
         source = None
-        settings = self.provider.settings_for(model, body.reasoning_effort)
+        settings = provider.settings_for(model, body.reasoning_effort)
         if csv_result_run_id is not None:
             settings["csv_result_run_id"] = csv_result_run_id
         if target is not None:
@@ -650,7 +689,7 @@ class Conversations:
             )
             session.add(saved_csv)
         csv_input = None
-        if saved_csv is not None and not revision_requested:
+        if provider.supports_tools and saved_csv is not None and not revision_requested:
             settings["csv_filename"] = saved_csv.filename
             if require_csv:
                 settings["require_csv"] = True
@@ -688,6 +727,7 @@ class Conversations:
             user_message_id=message.id,
             comparison_turn_id=comparison_turn_id,
             model=model,
+            provider=provider.id,
             system_prompt=body.system_prompt,
             input_messages=[item.model_dump() for item in request.messages],
             settings=settings,
@@ -707,6 +747,7 @@ class Conversations:
                 csv_file=CsvFileView.model_validate(saved_csv) if saved_csv is not None else None,
             ),
             request=request,
+            provider=provider,
         )
         return turn
 
@@ -841,7 +882,7 @@ class Conversations:
         async def record_step(step: RunStep, analysis: CsvAnalysisDetails | None) -> None:
             await self.record_step(turn, step, analysis)
 
-        provider_stream = self.provider.stream(replace(turn.request, record_step=record_step))
+        provider_stream = turn.provider.stream(replace(turn.request, record_step=record_step))
         try:
             try:
                 while (event := await turn.next_event(provider_stream)) is not None:

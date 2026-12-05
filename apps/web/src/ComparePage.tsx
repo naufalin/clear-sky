@@ -6,18 +6,18 @@ import {
   comparisonUrl, listComparisons, loadComparison, sideNames, sides, streamComparison,
   type AgentSettings, type Comparison, type ComparisonSummary, type Pair, type Side,
 } from "./comparison";
-import { loadModels, stopRun, type CsvAttachment, type ModelCatalog, type ReplyEvent } from "./conversation";
+import { loadModels, modelSelectionFor, reasoningFor, selectableModelGroup, stopRun, type CsvAttachment, type ModelCatalog, type ReplyEvent } from "./conversation";
 import { CsvAttachmentControl } from "./CsvAttachmentControl";
 import { WorkspaceIcon } from "./WorkspaceIcon";
 import "./compare.css";
 
 function settingsFor(catalog: ModelCatalog, comparison: Comparison | null, side: Side): AgentSettings {
   const last = comparison?.lanes[side].model_runs.at(-1);
-  const model = last && catalog.models.includes(last.model) ? last.model : (catalog.models[side] ?? catalog.models[0] ?? "");
+  const selection = modelSelectionFor(catalog, last, side);
   return {
-    model,
+    ...selection,
     system_prompt: last?.system_prompt ?? null,
-    reasoning_effort: catalog.reasoning?.[model]?.efforts.find((effort) => effort === last?.settings?.reasoning_effort),
+    reasoning_effort: reasoningFor(catalog, selection)?.efforts.find((effort) => effort === last?.settings?.reasoning_effort),
   };
 }
 
@@ -74,7 +74,9 @@ export function ComparePage() {
   const running = lanes.some(activeRun);
   const recovering = running && !sending;
   const busy = sending || running || readingCsv;
-  const readyToRun = agents?.every((agent) => agent.model) ?? false;
+  const modelGroups = agents?.map((agent) => selectableModelGroup(catalog, agent));
+  const readyToRun = modelGroups?.every(Boolean) ?? false;
+  const canUseTools = modelGroups?.every((group) => group?.tools_enabled) ?? false;
   const sharedCsv = lanes[0].csv ?? lanes[1].csv;
 
   function updateLane(side: Side, update: (lane: LaneState) => LaneState) {
@@ -132,7 +134,7 @@ export function ComparePage() {
   async function send(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const content = draft.trim();
-    if (loading || busy || !agents || !readyToRun || !content) return;
+    if (loading || busy || !agents || !readyToRun || (pendingCsv && !canUseTools) || !content) return;
     setSending(true);
     setDraft("");
     setError("");
@@ -217,7 +219,7 @@ export function ComparePage() {
       <main className="compare-workspace" data-mobile-lane={mobileLane}>
         <header className="compare-heading">
           <h1>{comparison?.title ?? "Compare agents"}</h1>
-          <p>{catalog?.provider ? `${catalog.provider} · ` : ""}One composer for both agents</p>
+          <p>One composer for both agents</p>
           {historyError && <p role="status">{historyError}</p>}
         </header>
         <div className="compare-mobile-lanes" role="group" aria-label="Visible agent">
@@ -236,7 +238,8 @@ export function ComparePage() {
           <form className="composer" onSubmit={(event) => void send(event)}>
             {loading && <p role="status">Opening Compare…</p>}
             {error && <p role="alert">{error}</p>}
-            {catalog && !readyToRun && <p role="status">No runnable models are available.</p>}
+            {catalog && !readyToRun && <p role="status">Choose an available model for each agent.</p>}
+            {pendingCsv && !canUseTools && <p role="status">Both agents need a model that can use tools to send a CSV.</p>}
             {sending && !running && <p role="status">Starting both agents…</p>}
             <label className="visually-hidden" htmlFor="compare-message">Message both agents</label>
             <textarea id="compare-message" rows={2} placeholder={comparison ? "Ask both agents a follow-up…" : "Send the same prompt to both agents…"}
@@ -248,13 +251,13 @@ export function ComparePage() {
                 if (!event.repeat) event.currentTarget.form?.requestSubmit();
               }} />
             <div className="compare-composer-controls">
-              <CsvAttachmentControl attached={sharedCsv} pending={pendingCsv} disabled={loading || busy || !agents}
+              <CsvAttachmentControl attached={sharedCsv} pending={pendingCsv} disabled={loading || busy || (!canUseTools && !pendingCsv)}
                 loading={readingCsv} onChange={setPendingCsv} onLoading={setReadingCsv} onError={setError} />
               {sending || running
                 ? <button type="button" className="compare-button" disabled={!stopAvailable}
                   onClick={() => { void Promise.all(sides.map(stop)); }}>Stop both</button>
                 : <button type="submit" className="compare-primary" aria-keyshortcuts="Meta+Enter"
-                  disabled={loading || busy || !readyToRun || !draft.trim()}>
+                  disabled={loading || busy || !readyToRun || Boolean(pendingCsv && !canUseTools) || !draft.trim()}>
                   Send to both <WorkspaceIcon name="send" />
                 </button>}
             </div>

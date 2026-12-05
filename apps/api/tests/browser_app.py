@@ -3,6 +3,8 @@ import json
 from collections.abc import AsyncGenerator
 from decimal import Decimal
 
+from httpx2 import AsyncClient, MockTransport, Request, Response
+
 from clear_sky.artifact_tool import HTML_TOOL_NAME, REVISE_TOOL_NAME, HtmlArtifactInput
 from clear_sky.generation import (
     DeterministicProvider,
@@ -229,4 +231,67 @@ class BrowserProvider(DeterministicProvider):
                     yield event
 
 
-app = create_app(BrowserProvider())
+def router_response(request: Request) -> Response:
+    assert request.url.host == "openrouter.ai"
+    assert request.headers["Authorization"] == "Bearer browser-test"
+    if request.url.path == "/api/v1/models/user":
+        return Response(
+            200,
+            json={
+                "data": [
+                    {
+                        "id": "deterministic",
+                        "name": "Router chat",
+                        "endpoints": ["/api/v1/chat/completions"],
+                    }
+                ]
+            },
+        )
+
+    assert request.url.path == "/api/v1/chat/completions"
+    body = json.loads(request.content)
+    assert body["model"] == "deterministic"
+    assert body["stream"] and body["stream_options"]["include_usage"]
+    assert "tools" not in body
+    prompt = body["messages"][-1]["content"]
+    if prompt == "Fail a provider run":
+        return Response(502, json={"error": {"message": "Test route unavailable."}})
+
+    def chunk(**fields: object) -> str:
+        return (
+            "data: "
+            + json.dumps(
+                {
+                    "id": "chatcmpl-fixture",
+                    "object": "chat.completion.chunk",
+                    "created": 0,
+                    "model": "vendor/router-snapshot",
+                    **fields,
+                }
+            )
+            + "\n\n"
+        )
+
+    chunks = (
+        chunk(
+            choices=[{"index": 0, "delta": {"content": "Router reply: "}, "finish_reason": None}]
+        ),
+        chunk(choices=[{"index": 0, "delta": {"content": prompt}, "finish_reason": "stop"}]),
+        chunk(
+            choices=[],
+            usage={
+                "prompt_tokens": 8,
+                "completion_tokens": 4,
+                "total_tokens": 12,
+                "prompt_tokens_details": {"cached_tokens": 3},
+                "cost": 0.00002,
+            },
+        ),
+        "data: [DONE]\n\n",
+    )
+    return Response(200, headers={"Content-Type": "text/event-stream"}, text="".join(chunks))
+
+
+app = create_app(
+    BrowserProvider(), openrouter_http=AsyncClient(transport=MockTransport(router_response))
+)

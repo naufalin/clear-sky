@@ -2,7 +2,7 @@ import { Fragment, useEffect, useRef } from "react";
 import { ArtifactPreview } from "./ArtifactPreview";
 import { type AgentSettings, type Side, sideNames } from "./comparison";
 import {
-  effortLabels, toolProgress, type ArtifactVersion, type Conversation, type CsvFile,
+  effortLabels, providerLabels, toolProgress, type ArtifactVersion, type Conversation, type CsvFile,
   type Message, type ModelRun, type ToolAction,
 } from "./conversation";
 import { ModelRunDetails, ModelRunMetrics } from "./ModelRunDetails";
@@ -68,6 +68,7 @@ export function CompareLane({
         <div className="compare-agent-name">
           <h2>{label}</h2>
           {settings && <p>{settings.model || "Choose a model"}
+            {settings.model && ` · ${providerLabels[settings.provider]}`}
             {settings.reasoning_effort && ` · ${effortLabels[settings.reasoning_effort]} effort`}
           </p>}
         </div>

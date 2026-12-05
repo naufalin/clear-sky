@@ -1,4 +1,4 @@
-import { streamEvents, type Conversation, type CsvAttachment, type ReplyEvent, type ReasoningEffort } from "./conversation";
+import { streamEvents, type Conversation, type CsvAttachment, type ModelSelection, type ReplyEvent, type ReasoningEffort } from "./conversation";
 
 export type Side = 0 | 1;
 export const sides: readonly Side[] = [0, 1];
@@ -15,8 +15,7 @@ export interface Comparison extends ComparisonSummary {
   lanes: Pair<Conversation>;
 }
 
-export interface AgentSettings {
-  model: string;
+export interface AgentSettings extends ModelSelection {
   system_prompt: string | null;
   reasoning_effort?: ReasoningEffort;
 }

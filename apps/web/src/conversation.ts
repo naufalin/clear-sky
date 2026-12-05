@@ -21,17 +21,48 @@ export interface CatalogModel {
 }
 
 export interface CatalogGroup {
+  provider_id: ProviderId;
   provider: string;
   selectable: boolean;
+  tools_enabled: boolean;
   status: "ready" | "stale" | "unavailable";
   models: CatalogModel[];
 }
 
 export interface ModelCatalog {
+  provider_id: ProviderId;
   provider: string;
   models: string[];
   reasoning: Record<string, { efforts: ReasoningEffort[]; default: ReasoningEffort | null }>;
   groups: CatalogGroup[];
+}
+
+export type ProviderId = "deterministic" | "openai" | "openrouter";
+
+export const providerLabels: Record<ProviderId, string> = {
+  deterministic: "Deterministic provider", openai: "OpenAI", openrouter: "OpenRouter",
+};
+
+export interface ModelSelection {
+  provider: ProviderId;
+  model: string;
+}
+
+export function modelSelectionFor(catalog: ModelCatalog, run?: ModelRun, slot = 0): ModelSelection {
+  if (run?.provider) return { provider: run.provider, model: run.model };
+  const model = run && catalog.models.includes(run.model)
+    ? run.model : (catalog.models[slot] ?? catalog.models[0] ?? "");
+  return { provider: catalog.provider_id, model };
+}
+
+export function selectableModelGroup(catalog: ModelCatalog | null, selection: ModelSelection | null) {
+  return catalog?.groups.find((group) => group.selectable && group.provider_id === selection?.provider
+    && group.models.some((model) => model.id === selection.model));
+}
+
+export function reasoningFor(catalog: ModelCatalog | null, selection: ModelSelection | null) {
+  return catalog && selection && catalog.provider_id === selection.provider
+    ? catalog.reasoning[selection.model] : undefined;
 }
 
 export type ReasoningEffort = "none" | "low" | "medium" | "high" | "xhigh" | "max";
@@ -88,6 +119,7 @@ export interface RunStep {
 export interface ModelRun {
   id: string;
   model: string;
+  provider: ProviderId | null;
   status: "running" | RunOutcome;
   user_message_id: number;
   assistant_message_id: number | null;
@@ -141,10 +173,9 @@ export async function renameConversation(id: string, title: string): Promise<voi
   if (!response.ok) throw new Error("Could not save the conversation title.");
 }
 
-interface SendMessage {
+interface SendMessage extends ModelSelection {
   conversation_id: string | null;
   content: string;
-  model: string;
   system_prompt: string | null;
   revision_artifact_id?: string;
   reasoning_effort?: ReasoningEffort;
@@ -187,8 +218,7 @@ export function streamReply(message: SendMessage): AsyncGenerator<ReplyEvent> {
   return streamEvents<ReplyEvent>("/api/conversations/stream", message);
 }
 
-interface RetryOptions {
-  model: string;
+interface RetryOptions extends ModelSelection {
   reasoning_effort?: ReasoningEffort;
 }
 

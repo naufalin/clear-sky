@@ -8,26 +8,30 @@ import httpx2
 from openai import AsyncOpenAI, OpenAIError
 from pydantic import BaseModel
 
+from clear_sky.generation import GenerationProvider
 from clear_sky.openai_provider import REASONING_OPTIONS
+from clear_sky.openrouter_provider import OPENROUTER_BASE_URL
 from clear_sky.schemas import CatalogGroup, CatalogModel
 
 CATALOG_TTL = 300
 RETRY_TTL = 30
 REQUEST_TIMEOUT = 4
-OPENROUTER_MODELS_URL = "https://openrouter.ai/api/v1/models/user"
+OPENROUTER_MODELS_URL = f"{OPENROUTER_BASE_URL}/models/user"
 logger = logging.getLogger(__name__)
 
 
 class CatalogSource:
-    def __init__(self, name: str, fetch: Callable[[], Awaitable[tuple[CatalogModel, ...]]]) -> None:
-        self.name = name
+    def __init__(
+        self, provider: GenerationProvider, fetch: Callable[[], Awaitable[tuple[CatalogModel, ...]]]
+    ) -> None:
+        self.provider = provider
         self.fetch = fetch
         self.models: tuple[CatalogModel, ...] = ()
         self.status: Literal["ready", "stale", "unavailable"] = "unavailable"
         self.expires = 0.0
         self.lock = asyncio.Lock()
 
-    async def read(self, *, selectable: bool) -> CatalogGroup:
+    async def read(self) -> CatalogGroup:
         loop = asyncio.get_running_loop()
         async with self.lock:
             if loop.time() >= self.expires:
@@ -36,15 +40,21 @@ class CatalogSource:
                         self.models = await self.fetch()
                 except (OpenAIError, httpx2.HTTPError, TimeoutError, ValueError) as error:
                     logger.warning(
-                        "%s model discovery failed (%s)", self.name, type(error).__name__
+                        "%s model discovery failed (%s)", self.provider.name, type(error).__name__
                     )
                     self.status = "stale" if self.status != "unavailable" else "unavailable"
                     self.expires = loop.time() + RETRY_TTL
                 else:
+                    self.provider.models = tuple(model.id for model in self.models)
                     self.status = "ready"
                     self.expires = loop.time() + CATALOG_TTL
             return CatalogGroup(
-                provider=self.name, selectable=selectable, status=self.status, models=self.models
+                provider_id=self.provider.id,
+                provider=self.provider.name,
+                selectable=bool(self.models),
+                tools_enabled=self.provider.supports_tools,
+                status=self.status,
+                models=self.models,
             )
 
 
@@ -70,11 +80,30 @@ async def discover_openai(client: AsyncOpenAI) -> tuple[CatalogModel, ...]:
     )
 
 
+class OpenRouterArchitecture(BaseModel):
+    input_modalities: list[str] | None = None
+    output_modalities: list[str] | None = None
+
+
 class OpenRouterModel(BaseModel):
     id: str
     name: str
     supported_parameters: list[str] | None = None
     endpoints: list[str] | None = None
+    architecture: OpenRouterArchitecture | None = None
+
+    def supports_text_chat(self) -> bool:
+        if self.endpoints is not None and "/api/v1/chat/completions" not in self.endpoints:
+            return False
+        if self.architecture is None:
+            return True
+        return all(
+            modalities is None or "text" in modalities
+            for modalities in (
+                self.architecture.input_modalities,
+                self.architecture.output_modalities,
+            )
+        )
 
 
 class OpenRouterModels(BaseModel):
@@ -87,6 +116,8 @@ async def discover_openrouter(client: httpx2.AsyncClient, key: str) -> tuple[Cat
     catalog = OpenRouterModels.model_validate_json(response.content)
     models: dict[str, CatalogModel] = {}
     for model in catalog.data:
+        if not 0 < len(model.id) <= 128 or not model.supports_text_chat():
+            continue
         parameters = model.supported_parameters
         models[model.id] = CatalogModel(
             id=model.id,

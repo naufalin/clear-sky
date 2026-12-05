@@ -8,6 +8,7 @@ from clear_sky.csv_analysis import CsvAnalysisDetails, CsvAttachment
 from clear_sky.generation import (
     GenerationSettings,
     PromptMessage,
+    ProviderId,
     ReasoningEffort,
     Role,
     RunCost,
@@ -41,6 +42,7 @@ class ModelRunView(BaseModel):
 
     id: UUID
     model: str
+    provider: ProviderId | None
     status: RunStatus
     user_message_id: int
     assistant_message_id: int | None
@@ -105,13 +107,16 @@ class CatalogModel(BaseModel):
 
 
 class CatalogGroup(BaseModel):
+    provider_id: ProviderId
     provider: str
     selectable: bool
+    tools_enabled: bool
     status: Literal["ready", "stale", "unavailable"]
     models: tuple[CatalogModel, ...]
 
 
 class ModelCatalog(BaseModel):
+    provider_id: ProviderId
     provider: str
     models: tuple[str, ...]
     reasoning: dict[str, ReasoningOptions] = Field(default_factory=dict)
@@ -122,6 +127,7 @@ class SendMessage(BaseModel):
     conversation_id: UUID | None = None
     content: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1)]
     model: str | None = None
+    provider: ProviderId | None = None
     system_prompt: str | None = None
     revision_artifact_id: UUID | None = None
     reasoning_effort: ReasoningEffort | None = None
@@ -130,6 +136,7 @@ class SendMessage(BaseModel):
 
 class RetryRun(BaseModel):
     model: str | None = None
+    provider: ProviderId | None = None
     reasoning_effort: ReasoningEffort | None = None
 
 
@@ -178,6 +185,7 @@ class ComparisonView(ComparisonSummary):
 
 class ComparisonAgent(BaseModel):
     model: str
+    provider: ProviderId | None = None
     system_prompt: str | None = None
     reasoning_effort: ReasoningEffort | None = None
 
