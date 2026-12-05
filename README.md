@@ -2,6 +2,8 @@
 
 Clear Sky is a local playground for conversations with an AI agent. It streams replies and saves conversations and model runs in PostgreSQL. The default provider gives deterministic replies and needs no API key.
 
+Start with [How the Clear Sky agent works](docs/agent-guide.md) for a code tour of chat, tools, CSV analysis, and artifacts.
+
 ## Start the app
 
 Install Python 3.12 or later, uv, Node.js 24, and PostgreSQL. Start PostgreSQL and create a database.
@@ -308,7 +310,7 @@ Run records include the selected `provider` and the ordered `steps` list. Older 
 
 Set `csv_attachment` to an object with `filename` and `content` to attach a CSV to a conversation. The `start` event and the saved conversation return `csv_file` with its filename and size.
 
-The server sends JSON in Server-Sent Events. Each event includes a model run ID. The `start` event includes the conversation ID, saved user message, and initial run details. The `delta` event contains new reply text. The `tool_started` event gives the tool action. A CSV artifact run that starts with analysis sends `analyze_csv` and then `create` under the same run ID. A retry that reuses saved JSON sends only `create`. Terminal events include saved run details and, on completion, the saved reply.
+The server sends JSON in Server-Sent Events. Each event includes a model run ID. The `start` event includes the conversation ID, saved user message, and initial run details. The `delta` event contains new reply text. The `tool_started` event gives the tool action. A remote CSV run sends `analyze_csv` and then `summarize_csv` for a chat reply or `create` for an artifact. A retry that reuses saved JSON starts at the second action. Terminal events include saved run details and, on completion, the saved reply.
 
 `POST /api/model-runs/{run_id}/retry` starts a new run for the latest failed turn. Send a JSON object with optional `provider`, `model`, and `reasoning_effort` fields. The API reuses the provider from the failed run when you omit it. The stream returns the existing user message. When the retry reuses a saved CSV result, its run settings include `csv_result_run_id` with the ID of the run that computed it.
 
