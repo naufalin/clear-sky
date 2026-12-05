@@ -243,7 +243,10 @@ class OpenAIProvider:
             async for event in stream:
                 if event.type == "response.created":
                     yield GenerationStarted(event.response.model)
-                elif event.type in ("response.output_text.delta", "response.refusal.delta"):
+                elif (
+                    event.type == "response.output_text.delta"
+                    or event.type == "response.refusal.delta"
+                ):
                     if "tool_choice" not in options:
                         yield GenerationDelta(event.delta)
                 elif event.type == "response.output_item.added":
@@ -258,7 +261,11 @@ class OpenAIProvider:
                         )
                     elif item.type == "function_call" and item.name == CSV_TOOL_NAME:
                         csv_started = True
-                elif event.type in ("response.completed", "response.failed", "response.incomplete"):
+                elif (
+                    event.type == "response.completed"
+                    or event.type == "response.failed"
+                    or event.type == "response.incomplete"
+                ):
                     result = result_from_response(
                         event.response,
                         completed=event.type == "response.completed",

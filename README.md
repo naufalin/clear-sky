@@ -267,7 +267,7 @@ From the repo root, run the Python lint, format, and type checks. Then run the t
 cd apps/api
 uv run --locked ruff check .
 uv run --locked ruff format --check .
-uv run --locked mypy clear_sky migrations tests
+uv run --locked ty check
 uv run --locked python -m unittest discover -s tests
 ```
 

@@ -19,14 +19,13 @@ dependencies = [
 
 [dependency-groups]
 dev = [
-    "mypy",
     "ruff>=0.17.6",
+    "ty>=1.2.0",
     "types-jsonschema>=4.26.0.20261006",
 ]
 
-[tool.mypy]
-python_version = "3.12"
-strict = true
+[tool.ty.environment]
+python-version = "3.12"
 
 [tool.ruff]
 target-version = "py312"

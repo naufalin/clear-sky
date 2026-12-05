@@ -82,7 +82,7 @@ class ArtifactRevisionCase(CaseInput):
 
 class CsvArtifactCase(CaseInput):
     scorer: Literal["csv_artifact"]
-    messages: tuple[UserTurn]
+    messages: Annotated[tuple[UserTurn, ...], Field(min_length=1, max_length=1)]
     csv_attachment: CsvAttachment
     expected: dict[str, JsonValue]
 
