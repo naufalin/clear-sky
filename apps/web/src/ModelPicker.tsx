@@ -1,6 +1,6 @@
 import { useId, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import type { ModelCatalog, ModelSelection } from "./conversation";
+import { providerLabels, type ModelCatalog, type ModelSelection } from "./conversation";
 import { WorkspaceIcon } from "./WorkspaceIcon";
 import "./model-picker.css";
 
@@ -14,6 +14,7 @@ export function ModelPicker({
 }) {
   const titleId = useId();
   const valueId = useId();
+  const providerId = useId();
   const dialog = useRef<HTMLDialogElement>(null);
   const trigger = useRef<HTMLButtonElement>(null);
   const search = useRef<HTMLInputElement>(null);
@@ -30,19 +31,23 @@ export function ModelPicker({
   })) : [];
   const selectedName = catalog.groups.find((group) => group.provider_id === value.provider)
     ?.models.find((model) => model.id === value.model)?.name;
+  const modelName = selectedName || value.model || "Choose a model";
+  const providerName = providerLabels[value.provider];
 
   return (
     <>
       <button ref={trigger} type="button" className="model-picker-trigger" aria-label="Model"
-        aria-describedby={valueId} aria-haspopup="dialog" disabled={disabled} onClick={() => {
+        aria-describedby={`${valueId} ${providerId}`} title={`${modelName} · ${providerName}`}
+        aria-haspopup="dialog" disabled={disabled} onClick={() => {
           setQuery("");
           setOpen(true);
           dialog.current?.showModal();
           search.current?.focus();
         }}>
-        <span id={valueId}>{selectedName || value.model || "Choose a model"}</span>
+        <span id={valueId}>{modelName}</span>
         <WorkspaceIcon name="chevron" />
       </button>
+      <span className="visually-hidden" id={providerId}>{providerName}</span>
       {createPortal(
         <dialog ref={dialog} className="model-picker" aria-labelledby={titleId}
           onClose={(event) => {

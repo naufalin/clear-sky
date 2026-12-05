@@ -38,6 +38,7 @@ npm run dev
 Create your first user with the commands in [Set up local accounts](#set-up-local-accounts). Open [Clear Sky](http://127.0.0.1:5173) and sign in. Send a message and wait for the reply. Open a saved chat from the conversation sidebar and send a follow-up.
 
 Chat and Compare fill the browser viewport. Replies and composers keep a narrower reading width on wide screens.
+The composer starts in the center of a new chat and moves below the replies after you send your first message.
 
 Press **⌘ Enter** in the message field to send. Press **Enter** to add a line.
 
@@ -45,7 +46,7 @@ Use the sidebar icon to hide or show conversation history. Clear Sky remembers y
 
 On a phone, the sidebar slides in when you tap its icon. With reduced motion, it fades in place.
 
-Use **Appearance** in the workspace header to select **System**, **Light**, or **Dark**. Clear Sky remembers your choice in this browser. Artifact previews keep the colors in the saved HTML.
+Use **Appearance** next to your username in Chat or in the Compare header. Select **System**, **Light**, or **Dark**. Clear Sky remembers your choice in this browser. Artifact previews keep the colors in the saved HTML.
 
 Search saved titles and messages in the sidebar. The first message supplies the title. Select **Rename** to change it. Replies support Markdown. Use **Copy code** to copy a code block.
 
@@ -75,6 +76,8 @@ uv run --locked --env-file ../../.env python -m clear_sky.accounts disable guest
 Use **Sign out** in the sidebar or in the Compare header. Each account can open its own conversations, comparisons, saved runs, CSVs, and artifacts. Sessions last seven days. Clear Sky limits repeated sign-in attempts by username and client address.
 
 ### Set daily request limits
+
+In Chat, **Daily requests** above your username shows usage, the limit, and the reset time in your local time zone.
 
 Set `CLEAR_SKY_DAILY_REQUEST_LIMIT` in `.env` to change the default from 100 requests per account. Restart the API after changing the default. Use the account command from `apps/api` to inspect usage or give an account a different allowance. Account overrides take effect for new requests.
 
@@ -125,7 +128,7 @@ OpenRouter receives the saved text messages and system prompt. It receives saved
 
 ## Compare two agents
 
-Open **Compare agents** in the workspace header. Set the model, system prompt, and reasoning effort for each lane. Use the shared composer to send a prompt to both agents. On a narrow screen, use **Agent A** and **Agent B** to switch lanes.
+Open **Compare agents** in the sidebar or beside the sidebar toggle. Set the model, system prompt, and reasoning effort for each lane. Use the shared composer to send a prompt to both agents. On a narrow screen, use **Agent A** and **Agent B** to switch lanes.
 
 Both lanes accept the same prompt and run in parallel. Each agent uses its own provider and conversation history. When both providers can analyze CSV files, attach one file to give it to both agents.
 

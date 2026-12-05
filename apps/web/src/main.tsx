@@ -2,12 +2,11 @@ import { Fragment, useEffect, useRef, useState, type FormEvent } from "react";
 import { createRoot } from "react-dom/client";
 
 import {
-  effortLabels, loadConversation, loadModels, modelCanUseTools, modelSelectionFor, providerLabels, reasoningFor,
+  effortLabels, loadConversation, loadModels, modelCanUseTools, modelSelectionFor, reasoningFor,
   retryReply, selectableModelGroup, stopRun, streamReply, toolProgress,
   type ArtifactVersion, type CsvAttachment, type CsvFile, type Message, type ModelCatalog, type ModelRun,
   type ModelSelection, type ReasoningEffort, type ReplyEvent, type ToolAction,
 } from "./conversation";
-import { AppearanceControl } from "./AppearanceControl";
 import { ComparePage } from "./ComparePage";
 import { ArtifactPreview } from "./ArtifactPreview";
 import { ArtifactWorkspace, NARROW_ARTIFACT_LAYOUT, type ArtifactView } from "./ArtifactWorkspace";
@@ -17,7 +16,7 @@ import { ModelPicker } from "./ModelPicker";
 import { ModelRunDetails } from "./ModelRunDetails";
 import { ReplyMarkdown } from "./ReplyMarkdown";
 import { WorkspaceIcon } from "./WorkspaceIcon";
-import { SessionGate, SignOutButton } from "./SessionGate";
+import { SessionGate } from "./SessionGate";
 import "./styles.css";
 
 const narrowSidebarLayout = "(max-width: 47.5rem)";
@@ -309,6 +308,8 @@ function App({ username }: { username: string }) {
   }
 
   const cannotSend = loading || unavailable || sending || waitingForRun || readingCsv;
+  const newChat = conversationId === null;
+  const showQuickNav = narrowSidebar || !historyOpen;
   const latestRun = runs.at(-1);
   const progressText = stopping ? "Stopping reply…" : toolAction ? toolProgress[toolAction] : "Generating reply…";
   const runsByMessage = new Map<number, ModelRun[]>();
@@ -326,11 +327,11 @@ function App({ username }: { username: string }) {
           data-motion={historyMotion} data-open={historyOverlay} inert={!historyOverlay} tabIndex={-1}
           onClick={(event) => changeHistory(false, event.detail > 0)} />}
         <ConversationHistory activeId={conversationId} open={historyOpen} motion={historyMotion} refresh={historyRefresh}
-          username={username}
+          username={username} waitingForRun={waitingForRun}
           closeButtonRef={hideHistoryButton} onClose={(pointer) => changeHistory(false, pointer)} onRename={setConversationTitle} />
-        <main className="workspace" inert={historyOverlay}>
-          <header className="workspace-header">
-            {!historyOpen && (
+        <main className="workspace" data-new-chat={newChat} inert={historyOverlay}>
+          {(showQuickNav || !newChat || selectedArtifact) && <header className="workspace-header">
+            {showQuickNav && (
               <div className="workspace-nav">
                 <button ref={showHistoryButton} type="button" className="icon-button" aria-label="Show sidebar"
                   title="Show sidebar" aria-expanded={false} aria-controls="conversation-history"
@@ -338,12 +339,14 @@ function App({ username }: { username: string }) {
                 <a className="icon-button" href="/" aria-label="New conversation" title="New conversation">
                   <WorkspaceIcon name="plus" />
                 </a>
+                <a className="icon-button" href="/compare" aria-label="Compare agents" title="Compare agents">
+                  <WorkspaceIcon name="compare" />
+                </a>
               </div>
             )}
-            <div className="workspace-title">
-              <h1 title={conversationTitle || undefined}>{conversationTitle || "New conversation"}</h1>
-              {selection && <span className="provider">{providerLabels[selection.provider]}</span>}
-            </div>
+            {!newChat && <h1 className="workspace-title" title={conversationTitle || undefined}>
+              {conversationTitle || "Conversation"}
+            </h1>}
             {selectedArtifact && (
               <button ref={artifactsButton} type="button" className="artifacts-toggle"
                 aria-label="Artifacts" title="Artifacts"
@@ -352,14 +355,7 @@ function App({ username }: { username: string }) {
                 <WorkspaceIcon name="chart" /><span className="artifacts-toggle-label">Artifacts</span>
               </button>
             )}
-            <div className="workspace-actions">
-              <a className="icon-button" href="/compare" aria-label="Compare agents" title="Compare agents">
-                <WorkspaceIcon name="compare" />
-              </a>
-              <AppearanceControl />
-              {!historyOpen && <SignOutButton />}
-            </div>
-          </header>
+          </header>}
           <div
             className="transcript"
             ref={transcript}
@@ -368,13 +364,6 @@ function App({ username }: { username: string }) {
               followLatest.current = scrollHeight - scrollTop - clientHeight < 48;
             }}
           >
-            {!loading && !unavailable && messages.length === 0 && (
-              <div className="empty">
-                <span className="speaker-mark assistant-mark"><WorkspaceIcon name="sparkle" /></span>
-                <h2>What are you working on?</h2>
-                <p>Send a message or attach a CSV to get started.</p>
-              </div>
-            )}
             <div className="messages" role="log" aria-label="Conversation">
               {messages.map((message) => (
                 <Fragment key={message.id}>
@@ -426,8 +415,9 @@ function App({ username }: { username: string }) {
             </div>
           </div>
           <div className="composer-wrap">
+            {newChat && <h1 className="composer-heading">What are you working on?</h1>}
             <form className="composer" onSubmit={send}>
-              {loading && <p role="status">Opening playground…</p>}
+              {loading && <p role="status">Loading models…</p>}
               {waitingForRun && <p role="status">Waiting for the active model run…</p>}
               {sending && <p role="status">{progressText}</p>}
               {error && <p role="alert">{error}</p>}
@@ -443,7 +433,7 @@ function App({ username }: { username: string }) {
               <textarea
                 id="message"
                 ref={composer}
-                rows={2}
+                rows={1}
                 value={draft}
                 placeholder={revision ? "Describe the changes…" : conversationId ? "Ask a follow-up…" : "Send a message…"}
                 onChange={(event) => setDraft(event.target.value)}
@@ -456,49 +446,51 @@ function App({ username }: { username: string }) {
                 disabled={cannotSend}
               />
               <div className="composer-toolbar">
-                <CsvAttachmentControl
-                  attached={csvFile}
-                  pending={pendingCsv}
-                  disabled={cannotSend || revision !== null || (!canUseTools && !pendingCsv)}
-                  loading={readingCsv}
-                  onChange={setPendingCsv}
-                  onLoading={setReadingCsv}
-                  onError={setError}
-                />
-                {catalog && selection && (
-                  <div className="run-settings">
-                    <ModelPicker catalog={catalog} value={selection} disabled={cannotSend} onChange={(selected) => {
-                      if (selected.model === selection.model && selected.provider === selection.provider) return;
-                      setSelection(selected);
-                      setEffort("");
-                    }} />
-                    {reasoning && (
-                      <div className="model-select">
-                        <label className="visually-hidden" htmlFor="reasoning-effort">Reasoning effort</label>
-                        <select id="reasoning-effort" value={effort} disabled={cannotSend} onChange={(event) => {
-                          setEffort(reasoning.efforts.find((option) => option === event.target.value) ?? "");
-                        }}>
-                          <option value="">
-                            {reasoning.default ? `Default (${effortLabels[reasoning.default]})` : "Model default"}
-                          </option>
-                          {reasoning.efforts.map((option) => (
-                            <option key={option} value={option}>{effortLabels[option]}</option>
-                          ))}
-                        </select>
-                      </div>
-                    )}
-                  </div>
-                )}
-                {catalog && (
-                  <details className="system-prompt">
-                    <summary>System prompt</summary>
-                    <div className="system-prompt-editor">
-                      <textarea aria-label="System prompt" rows={3} value={systemPrompt}
-                        placeholder="Instructions for this run"
-                        onChange={(event) => setSystemPrompt(event.target.value)} disabled={cannotSend} />
+                <div className="composer-options">
+                  <CsvAttachmentControl
+                    attached={csvFile}
+                    pending={pendingCsv}
+                    disabled={cannotSend || revision !== null || (!canUseTools && !pendingCsv)}
+                    loading={readingCsv}
+                    onChange={setPendingCsv}
+                    onLoading={setReadingCsv}
+                    onError={setError}
+                  />
+                  {catalog && selection && (
+                    <div className="run-settings">
+                      <ModelPicker catalog={catalog} value={selection} disabled={cannotSend} onChange={(selected) => {
+                        if (selected.model === selection.model && selected.provider === selection.provider) return;
+                        setSelection(selected);
+                        setEffort("");
+                      }} />
+                      {reasoning && (
+                        <div className="model-select">
+                          <label className="visually-hidden" htmlFor="reasoning-effort">Reasoning effort</label>
+                          <select id="reasoning-effort" value={effort} disabled={cannotSend} onChange={(event) => {
+                            setEffort(reasoning.efforts.find((option) => option === event.target.value) ?? "");
+                          }}>
+                            <option value="">
+                              {reasoning.default ? `Default (${effortLabels[reasoning.default]})` : "Model default"}
+                            </option>
+                            {reasoning.efforts.map((option) => (
+                              <option key={option} value={option}>{effortLabels[option]}</option>
+                            ))}
+                          </select>
+                        </div>
+                      )}
                     </div>
-                  </details>
-                )}
+                  )}
+                  {catalog && (
+                    <details className="system-prompt">
+                      <summary>System prompt <WorkspaceIcon name="chevron" /></summary>
+                      <div className="system-prompt-editor">
+                        <textarea aria-label="System prompt" rows={3} value={systemPrompt}
+                          placeholder="Instructions for this run"
+                          onChange={(event) => setSystemPrompt(event.target.value)} disabled={cannotSend} />
+                      </div>
+                    </details>
+                  )}
+                </div>
                 {sending ? (
                   <button type="button" className="send-button" aria-label="Stop" title="Stop"
                     onClick={() => void stop()} disabled={!activeRunId || stopping}>

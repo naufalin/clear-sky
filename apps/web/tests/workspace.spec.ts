@@ -30,6 +30,29 @@ test("fills the viewport and keeps composers readable on wide screens", async ({
   }
 });
 
+test("centers the new-chat composer and docks it after the first reply", async ({ page }) => {
+  const composer = page.locator(".composer");
+  const workspace = page.getByRole("main");
+
+  for (const viewport of [{ width: 1440, height: 900 }, { width: 390, height: 844 }]) {
+    await page.setViewportSize(viewport);
+    await page.goto("/");
+    const heading = page.getByRole("heading", { name: "What are you working on?" });
+    await expect(heading).toBeVisible();
+    await expect(page.getByRole("textbox", { name: "Message" })).toBeEnabled();
+    const panel = (await workspace.boundingBox())!;
+    const box = (await composer.boundingBox())!;
+    expect(box.x + box.width / 2).toBeCloseTo(panel.x + panel.width / 2, 0);
+    expect(Math.abs(box.y + box.height / 2 - (panel.y + panel.height / 2))).toBeLessThan(90);
+    await expect(workspace.getByRole("combobox", { name: "Appearance" })).toHaveCount(0);
+  }
+
+  await send(page, "Check the docked composer");
+  await expect(page.getByRole("log").getByText("You said: Check the docked composer")).toBeVisible();
+  const box = (await composer.boundingBox())!;
+  expect(844 - box.y - box.height).toBeLessThan(32);
+});
+
 test("finds, renames, and resumes a saved conversation from the workspace", async ({ page }) => {
   const reference = `workspace-${crypto.randomUUID().slice(0, 8)}%`;
   const title = `Dashboard ${reference}`;
@@ -41,7 +64,7 @@ test("finds, renames, and resumes a saved conversation from the workspace", asyn
   await page.goto("/");
   const history = page.getByRole("complementary", { name: "Conversation history" });
   await history.getByRole("searchbox").fill(`no-match-${reference}`);
-  await expect(history.getByRole("status")).toHaveText("No matching conversations.");
+  await expect(history.getByText("No matching conversations.", { exact: true })).toBeVisible();
   await history.getByRole("searchbox").fill(reference);
   const saved = history.getByRole("link", { name: "Create an interactive sales dashboard" });
   await expect(saved).toBeVisible();

@@ -1,12 +1,14 @@
 import { useEffect, useState, type FormEvent, type Ref } from "react";
+import { AppearanceControl } from "./AppearanceControl";
 import { conversationUrl, listConversations, renameConversation, type ConversationSummary } from "./conversation";
+import { DailyRequestUsage } from "./DailyRequestUsage";
 import { WorkspaceIcon } from "./WorkspaceIcon";
 import { SignOutButton } from "./SessionGate";
 
 const pageSize = 20;
 const dateLabel = new Intl.DateTimeFormat(undefined, { month: "short", day: "numeric", year: "numeric" });
 
-export function ConversationHistory({ activeId, open, motion, refresh, closeButtonRef, onClose, onRename, username }: {
+export function ConversationHistory({ activeId, open, motion, refresh, closeButtonRef, onClose, onRename, username, waitingForRun }: {
   activeId: string | null;
   open: boolean;
   motion: boolean;
@@ -15,6 +17,7 @@ export function ConversationHistory({ activeId, open, motion, refresh, closeButt
   onClose: (pointer: boolean) => void;
   onRename: (title: string) => void;
   username: string;
+  waitingForRun: boolean;
 }) {
   const [query, setQuery] = useState("");
   const [page, setPage] = useState(0);
@@ -74,6 +77,7 @@ export function ConversationHistory({ activeId, open, motion, refresh, closeButt
       </header>
       <div className="history-controls">
         <a className="new-conversation" href="/"><WorkspaceIcon name="plus" />New conversation</a>
+        <a className="history-compare" href="/compare"><WorkspaceIcon name="compare" />Compare agents</a>
         <div className="history-search">
           <WorkspaceIcon name="search" />
           <input
@@ -149,9 +153,14 @@ export function ConversationHistory({ activeId, open, motion, refresh, closeButt
           </div>
         )}
       </div>
-      <footer className="history-account">
-        <span title={username}>{username}</span>
-        <SignOutButton />
+      <footer className="history-footer">
+        <DailyRequestUsage refresh={refresh} waitingForRun={waitingForRun} />
+        <div className="history-account">
+          <span className="history-avatar" aria-hidden="true">{username.charAt(0).toUpperCase()}</span>
+          <span className="history-username" title={username}>{username}</span>
+          <AppearanceControl />
+          <SignOutButton />
+        </div>
       </footer>
     </aside>
   );

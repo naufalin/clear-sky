@@ -72,12 +72,11 @@ button:not(:disabled), select:not(:disabled) { cursor: pointer; }
 
 .workspace-header {
   display: flex;
+  flex: none;
   align-items: center;
-  gap: 0.65rem;
-  min-height: 4.8rem;
-  padding: 0.8rem var(--gutter);
-  border-bottom: 1px solid var(--line);
-  background: var(--surface);
+  gap: 0.5rem;
+  min-height: 3.75rem;
+  padding: 0.5rem var(--gutter);
 }
 
 .workspace-nav, .artifacts-toggle {
@@ -87,37 +86,13 @@ button:not(:disabled), select:not(:disabled) { cursor: pointer; }
   flex: none;
 }
 
-.workspace-actions {
-  display: flex;
-  flex: none;
-  gap: 0.3rem;
-}
-
 .workspace-title {
   flex: 1;
   min-width: 0;
-  line-height: 1.25;
-}
-
-.workspace-title h1 {
-  display: -webkit-box;
-  -webkit-box-orient: vertical;
-  -webkit-line-clamp: 2;
   overflow: hidden;
   margin: 0;
-  font-size: clamp(1rem, 2vw, 1.55rem);
-  font-weight: 700;
-  letter-spacing: -0.045em;
-  overflow-wrap: anywhere;
-}
-
-.provider {
-  display: inline-block;
-  max-width: 100%;
-  margin-top: 0.2rem;
-  overflow: hidden;
-  color: var(--muted);
-  font-size: 0.76rem;
+  font-size: 0.94rem;
+  font-weight: 650;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
@@ -148,6 +123,18 @@ button:not(:disabled), select:not(:disabled) { cursor: pointer; }
 .artifacts-toggle[aria-expanded="true"] { background: var(--selected); }
 .icon-button svg, .artifacts-toggle svg, .new-conversation svg { flex: none; }
 
+.workspace-header :is(.icon-button, .artifacts-toggle), .history-footer .icon-button {
+  border-color: transparent;
+  background: transparent;
+  color: var(--muted);
+}
+
+.workspace-header :is(.icon-button, .artifacts-toggle):hover,
+.workspace-header .artifacts-toggle[aria-expanded="true"], .history-footer .icon-button:hover {
+  background: var(--selected);
+  color: var(--ink);
+}
+
 @media (prefers-reduced-motion: no-preference) {
   :is(.workspace-nav button, .history-header button, .artifacts-toggle, .artifact-workspace-header button) {
     transition: transform 120ms var(--ease-out);
@@ -174,7 +161,7 @@ button:not(:disabled), select:not(:disabled) { cursor: pointer; }
 
 .history {
   display: flex;
-  flex: 0 0 clamp(11.75rem, 16vw, 14.5rem);
+  flex: 0 0 clamp(12.75rem, 18vw, 15.5rem);
   flex-direction: column;
   min-width: 0;
   background: var(--sidebar);
@@ -188,7 +175,7 @@ button:not(:disabled), select:not(:disabled) { cursor: pointer; }
   display: flex;
   align-items: center;
   gap: 0.5rem;
-  min-height: 4.8rem;
+  min-height: 3.75rem;
   padding: 0.7rem 0.85rem;
 }
 
@@ -223,10 +210,10 @@ button:not(:disabled), select:not(:disabled) { cursor: pointer; }
 
 .history-header .icon-button:hover { background: var(--selected); }
 
-.new-conversation {
+.new-conversation, .history-compare {
   display: flex;
   align-items: center;
-  gap: 0.45rem;
+  gap: 0.55rem;
   min-height: 2.45rem;
   padding: 0.4rem 0.55rem;
   border: 1px solid var(--line);
@@ -234,11 +221,17 @@ button:not(:disabled), select:not(:disabled) { cursor: pointer; }
   background: var(--surface);
   color: inherit;
   font-size: 0.83rem;
-  font-weight: 670;
+  font-weight: 650;
   text-decoration: none;
 }
 
-.new-conversation:hover { background: var(--selected); }
+.history-compare {
+  border-color: transparent;
+  background: transparent;
+  color: var(--muted);
+}
+
+:is(.new-conversation, .history-compare):hover { background: var(--selected); color: var(--ink); }
 
 .history-controls,
 .history-scroll {
@@ -247,8 +240,8 @@ button:not(:disabled), select:not(:disabled) { cursor: pointer; }
 
 .history-controls {
   display: grid;
-  gap: 0.8rem;
-  padding-bottom: 0.7rem;
+  gap: 0.25rem;
+  padding-bottom: 0.55rem;
 }
 
 .history-search {
@@ -288,7 +281,7 @@ button:not(:disabled), select:not(:disabled) { cursor: pointer; }
 .history-scroll {
   flex: 1;
   overflow: auto;
-  padding-top: 0;
+  padding-block: 0 0.6rem;
 }
 
 .history-list {
@@ -434,7 +427,7 @@ button:not(:disabled), select:not(:disabled) { cursor: pointer; }
     transition-delay: 0s;
   }
 
-  .workspace-header, .history-header { min-height: 4.2rem; }
+  .workspace-header, .history-header { min-height: 3.75rem; }
   .workspace-header .icon-button, .history-header .icon-button { width: 2.75rem; min-height: 2.75rem; }
 }
 
@@ -451,19 +444,6 @@ button:not(:disabled), select:not(:disabled) { cursor: pointer; }
 }
 
 @media (max-width: 26rem) {
-  .workspace-header {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr) auto auto;
-    row-gap: 0.45rem;
-  }
-
-  .workspace-nav { grid-area: 1 / 1; justify-self: start; }
-  .artifacts-toggle { grid-area: 1 / 2; }
-  .workspace-actions { grid-area: 1 / 3; }
-  .workspace-title { grid-area: 2 / 1 / 3 / -1; }
-}
-
-@media (max-width: 23rem) {
   .workspace-header .artifacts-toggle {
     width: 2.75rem;
     min-height: 2.75rem;
@@ -481,6 +461,8 @@ button:not(:disabled), select:not(:disabled) { cursor: pointer; }
   flex-direction: column;
 }
 
+.workspace[data-new-chat="true"] { overflow: auto; }
+
 .transcript {
   flex: 1;
   min-height: 0;
@@ -488,23 +470,7 @@ button:not(:disabled), select:not(:disabled) { cursor: pointer; }
   overscroll-behavior: contain;
 }
 
-.empty {
-  min-height: 100%;
-  display: grid;
-  place-content: center;
-  justify-items: center;
-  padding: 1.25rem;
-  text-align: center;
-}
-
-.empty h2 {
-  margin: 0.6rem 0 0.25rem;
-  font-size: clamp(1.35rem, 3.5vw, 1.9rem);
-  letter-spacing: -0.04em;
-}
-
-.empty p { margin: 0; color: var(--muted); }
-.empty .assistant-mark { width: 2.65rem; height: 2.65rem; }
+.workspace[data-new-chat="true"] .transcript { flex: 0; }
 
 .messages, .composer-wrap {
   width: min(100%, var(--reading-width));
@@ -637,6 +603,21 @@ button:not(:disabled), select:not(:disabled) { cursor: pointer; }
 
 .composer-wrap { padding-block: 0.45rem clamp(0.75rem, 1.5vw, 1.35rem); }
 
+.workspace[data-new-chat="true"] .composer-wrap {
+  flex: none;
+  margin-block: auto;
+  padding-block: 1.5rem;
+}
+
+.composer-heading {
+  margin: 0 0 1.25rem;
+  font-size: 2rem;
+  font-weight: 650;
+  line-height: 1.18;
+  letter-spacing: -0.035em;
+  text-wrap: balance;
+}
+
 .composer {
   position: relative;
   padding: 0.55rem;
@@ -647,6 +628,12 @@ button:not(:disabled), select:not(:disabled) { cursor: pointer; }
 }
 
 .composer:focus-within { border-color: var(--accent); }
+
+.workspace .composer {
+  padding: 0.75rem;
+  border-radius: 1rem;
+  box-shadow: none;
+}
 
 .composer > textarea {
   display: block;
@@ -662,12 +649,77 @@ button:not(:disabled), select:not(:disabled) { cursor: pointer; }
 
 .composer textarea::placeholder { color: var(--muted); }
 
+.workspace .composer > textarea {
+  min-height: 2.75rem;
+  padding: 0.35rem 0.4rem;
+}
+
+@supports (field-sizing: content) {
+  .workspace .composer > textarea {
+    field-sizing: content;
+    resize: none;
+  }
+}
+
+.workspace[data-new-chat="true"] .composer > textarea { min-height: 3.25rem; }
+
 .composer-toolbar, .run-settings, .csv-attachment {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   gap: 0.35rem;
   min-width: 0;
+}
+
+.workspace .composer-toolbar {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: end;
+  gap: 0.5rem;
+  padding-top: 0.55rem;
+  border-top: 1px solid var(--line);
+}
+
+.composer-options {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.25rem;
+  min-width: 0;
+}
+
+.composer-options :is(.run-settings, .csv-attachment) { max-width: 100%; }
+.workspace .composer-options :is(.model-picker-trigger, .model-select select, .system-prompt > summary, .csv-picker, .csv-remove) {
+  border-color: transparent;
+  background: transparent;
+  color: var(--muted);
+  font-weight: 600;
+}
+
+.workspace .composer-options :is(.model-picker-trigger, .model-select select, .system-prompt > summary, .csv-picker, .csv-remove):hover {
+  background: var(--soft);
+  color: var(--ink);
+}
+
+.workspace .composer-options .model-select select option { background: var(--surface); color: var(--ink); }
+
+.workspace .system-prompt > summary {
+  display: flex;
+  align-items: center;
+  gap: 0.25rem;
+}
+
+.workspace .system-prompt > summary svg { width: 0.9rem; height: 0.9rem; }
+.workspace .system-prompt[open] > summary svg { rotate: 180deg; }
+
+@media (max-width: 47.5rem) {
+  .composer-heading { font-size: 1.65rem; }
+  .workspace .composer > textarea { font-size: 1rem; }
+}
+
+@media (max-width: 47.5rem), (max-height: 30rem) {
+  .workspace .system-prompt[open] { flex-basis: 100%; }
+  .workspace .system-prompt-editor { position: static; width: 100%; margin-top: 0.25rem; }
 }
 
 .csv-picker, .csv-remove, .csv-filename,

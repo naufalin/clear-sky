@@ -1,5 +1,6 @@
 import { expect, request, test, type APIRequestContext } from "@playwright/test";
 import { browserPassword } from "./browser-auth";
+import { selectModel } from "./model-picker";
 
 async function signIn(baseURL: string, username: string) {
   const client = await request.newContext({
@@ -20,7 +21,7 @@ async function used(client: APIRequestContext): Promise<number> {
 
 const remote = { provider: "openrouter", model: "deterministic" };
 
-test("counts retries and rejects both Compare lanes when only one request remains", async ({ baseURL }) => {
+test("counts retries, blocks Compare, and updates the daily meter after a reply", async ({ baseURL, browser }) => {
   const client = await signIn(baseURL!, "playwright-quota");
   try {
     expect(await used(client)).toBe(0);
@@ -48,11 +49,20 @@ test("counts retries and rejects both Compare lanes when only one request remain
     expect(await used(client)).toBe(2);
     expect(await (await client.get("/api/comparisons")).json()).toEqual([]);
 
-    const last = await client.post("/api/conversations/stream", {
-      data: { ...remote, content: "Use the last slot" },
-    });
-    await expect(last).toBeOK();
-    expect(await last.text()).toContain("Router reply: Use the last slot");
+    const page = await browser.newPage({ baseURL, storageState: await client.storageState() });
+    try {
+      await page.goto("/");
+      const meter = page.getByRole("region", { name: "Daily request usage" });
+      await expect(meter.getByRole("status")).toHaveText("2 / 3");
+      await expect(meter.locator("time")).toBeVisible();
+      await selectModel(page, "Router chat");
+      await page.getByRole("textbox", { name: "Message" }).fill("Use the last slot");
+      await page.getByRole("button", { name: "Send", exact: true }).click();
+      await expect(page.getByRole("log").getByText("Router reply: Use the last slot")).toBeVisible();
+      await expect(meter.getByRole("status")).toHaveText("3 / 3");
+    } finally {
+      await page.close();
+    }
     const blocked = await client.post("/api/conversations/stream", {
       data: { ...remote, content: "Too many requests" },
     });

@@ -74,14 +74,80 @@
   color: var(--danger);
 }
 
+.history-footer {
+  flex: none;
+  padding: 0.8rem 0.8rem max(0.5rem, env(safe-area-inset-bottom));
+  border-top: 1px solid var(--line);
+}
+
+.daily-usage { padding-inline: 0.25rem; }
+
+.daily-usage-heading {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 0.1rem 0.4rem;
+  font-size: 0.78rem;
+  color: var(--muted);
+}
+
+.daily-usage-heading strong { color: var(--ink); font-variant-numeric: tabular-nums; }
+.daily-usage[data-exhausted="true"] strong { color: var(--danger); }
+
+.daily-usage progress {
+  --usage-fill: var(--accent);
+  display: block;
+  appearance: none;
+  width: 100%;
+  height: 0.25rem;
+  margin-block: 0.4rem 0.35rem;
+  border: 0;
+  border-radius: 0.25rem;
+  background: var(--selected);
+  overflow: hidden;
+}
+
+.daily-usage[data-exhausted="true"] progress { --usage-fill: var(--danger); }
+.daily-usage progress::-webkit-progress-bar { background: var(--selected); }
+.daily-usage progress::-webkit-progress-value { background: var(--usage-fill); }
+.daily-usage progress::-moz-progress-bar { background: var(--usage-fill); }
+
+.daily-usage small { display: block; font-size: 0.73rem; color: var(--muted); }
+
 .history-account {
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  gap: 0.5rem;
-  padding: 0.45rem 0.8rem;
-  border-top: 1px solid var(--line);
+  gap: 0.25rem;
+  margin-top: 0.75rem;
 }
-.history-account > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+.history-avatar {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 1.8rem;
+  height: 1.8rem;
+  border-radius: 50%;
+  background: var(--selected);
+  color: var(--accent);
+  font-size: 0.82rem;
+  font-weight: 700;
+}
+
+.history-username {
+  flex: 1;
+  min-width: 0;
+  margin-inline-start: 0.25rem;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 0.86rem;
+  font-weight: 650;
+}
+
 .history-account .sign-out { flex: none; }
 .history-account .sign-out-error { inset-block-end: 100%; }
+
+@media (max-width: 47.5rem) {
+  .history-account .icon-button { width: 2.75rem; min-height: 2.75rem; }
+}
