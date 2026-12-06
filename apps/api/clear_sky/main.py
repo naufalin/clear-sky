@@ -99,6 +99,9 @@ def create_app(
 
         def configure_router_models(models: tuple[CatalogModel, ...]) -> None:
             openrouter.tool_models = frozenset(model.id for model in models if model.supports_tools)
+            openrouter.reasoning_models = frozenset(
+                model.id for model in models if model.supports_reasoning
+            )
 
         sources[openrouter.id] = CatalogSource(
             openrouter,

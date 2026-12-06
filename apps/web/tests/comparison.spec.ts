@@ -155,20 +155,35 @@ test("keeps the other lane running and rejects a second send while the pair is b
   await expect(right.getByText("Completed · deterministic", { exact: true })).toBeVisible();
 });
 
-test("restores a saved reasoning summary in the lane that produced it", async ({ page }) => {
+test("restores an OpenRouter summary only in the lane that produced it", async ({ page }) => {
   await page.goto("/compare");
-  await setAgent(page, "Agent A", "test-reasoning-summary");
-  await setAgent(page, "Agent B", "deterministic");
+  await setAgent(page, "Agent A", "Router reasoning");
+  await setAgent(page, "Agent B", "Router chat");
+  const response = page.waitForResponse((reply) => reply.url().endsWith("/api/comparisons/stream"));
   await sendToBoth(page, "Compare the two cases");
   const left = page.getByRole("region", { name: "Agent A", exact: true });
   const right = page.getByRole("region", { name: "Agent B", exact: true });
   await expect(left.getByText("The cases give the same result.")).toBeVisible();
-  await expect(right.getByText("You said: Compare the two cases")).toBeVisible();
+  await expect(right.getByText("Router reply: Compare the two cases")).toBeVisible();
+  const wire = await (await response).text();
+  const laneEvents = wire.split("\n").filter((line) => line.startsWith("data: "))
+    .map((line) => JSON.parse(line.slice(6))).filter((event) => event.type === "lane");
+  const summaries = laneEvents.filter(({ event }) => event.type === "reasoning_summary");
+  expect(summaries.map(({ lane, event }) => [lane, event.text])).toEqual([
+    [0, "Compare both cases"], [0, "Compare both cases before answering."],
+  ]);
+  const answer = laneEvents.findIndex(({ lane, event }) => lane === 0 && event.type === "delta");
+  expect(answer).toBeGreaterThan(laneEvents.indexOf(summaries.at(-1)));
+  expect(wire).not.toMatch(/Private reasoning fixture|Encrypted fixture|Legacy reasoning fixture|Private trace without a summary/);
   await page.reload();
   await left.getByRole("button", { name: /Activity Completed/ }).click();
   await right.getByRole("button", { name: /Activity Completed/ }).click();
   await expect(left.getByText("Compare both cases before answering.")).toBeVisible();
   await expect(right.getByText("Reasoning summary", { exact: true })).toHaveCount(0);
+
+  const saved = await savedComparison(page);
+  expect(saved.lanes[0].model_runs[0].steps?.[0].reasoning_summary).toBe("Compare both cases before answering.");
+  expect(saved.lanes[1].model_runs[0].steps?.[0].reasoning_summary).toBeNull();
 });
 
 test("settles both saved runs when the comparison tab disconnects", async ({ page, context }) => {

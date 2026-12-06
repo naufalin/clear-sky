@@ -1,7 +1,7 @@
 import asyncio
 import json
 import re
-from collections.abc import AsyncGenerator, Awaitable, Callable
+from collections.abc import AsyncGenerator, Awaitable, Callable, Iterable
 from contextlib import aclosing, asynccontextmanager
 from dataclasses import dataclass
 from datetime import date
@@ -42,6 +42,7 @@ ToolAction = Literal["create", "revise", "analyze_csv", "summarize_csv"]
 RunStepKind = Literal["model_request", "python_execution", "html_request", "summary_request"]
 RunStepStatus = Literal["running", "completed", "failed", "cancelled", "interrupted"]
 PROVIDER_REQUEST_STEPS = ("model_request", "html_request", "summary_request")
+MAX_REASONING_SUMMARY_CHARS = 2048
 GenerationSettings = dict[str, bool | int | str]
 AuthorizeResponse = Callable[[str, Callable[[], Awaitable[int]]], Awaitable[None]]
 CSV_ARTIFACT_REQUEST = re.compile(
@@ -201,6 +202,13 @@ class GenerationDelta:
 @dataclass(frozen=True)
 class GenerationReasoningSummary:
     text: str
+
+
+def format_reasoning_summary(parts: Iterable[str]) -> str:
+    text = "\n\n".join(part for part in parts if part.strip()).strip()
+    if len(text) <= MAX_REASONING_SUMMARY_CHARS:
+        return text
+    return text[: MAX_REASONING_SUMMARY_CHARS - 1].rstrip() + "…"
 
 
 @dataclass(frozen=True)

@@ -26,10 +26,12 @@ from clear_sky.artifact_tool import HTML_TOOL_NAME, REVISE_TOOL_NAME
 from clear_sky.config import DEFAULT_PREVIEW_LIBRARY_HOSTS
 from clear_sky.csv_analysis import CSV_TOOL_NAME
 from clear_sky.generation import (
+    MAX_REASONING_SUMMARY_CHARS,
     CsvContinuation,
     GenerationDelta,
     GenerationEvent,
     GenerationFinished,
+    GenerationReasoningSummary,
     GenerationRequest,
     GenerationSettings,
     GenerationStarted,
@@ -40,6 +42,7 @@ from clear_sky.generation import (
     RunCost,
     TokenUsage,
     ToolAction,
+    format_reasoning_summary,
 )
 from clear_sky.provider_http import PROVIDER_STREAM_ERROR, provider_stream
 
@@ -72,6 +75,31 @@ class ToolCallBuffer:
     arguments: list[str] = field(default_factory=list)
 
 
+def append_summary_details(parts: dict[int | str | None, str], details: object) -> bool:
+    if not isinstance(details, list):
+        return False
+    changed = False
+    for detail in details:
+        if not isinstance(detail, dict) or detail.get("type") != "reasoning.summary":
+            continue
+        text = detail.get("summary")
+        if not isinstance(text, str) or not text:
+            continue
+        index = detail.get("index")
+        item_id = detail.get("id")
+        key: int | str | None = None
+        if type(index) is int:
+            key = index
+        elif isinstance(item_id, str):
+            key = item_id
+        previous = parts.get(key, "")
+        combined = previous + text[: MAX_REASONING_SUMMARY_CHARS + 1 - len(previous)]
+        if combined != previous:
+            parts[key] = combined
+            changed = True
+    return changed
+
+
 class OpenRouterProvider:
     id: ProviderId = "openrouter"
     name = "OpenRouter"
@@ -82,6 +110,7 @@ class OpenRouterProvider:
         self.client = client
         self.models: tuple[str, ...] = ()
         self.tool_models: frozenset[str] = frozenset()
+        self.reasoning_models: frozenset[str] = frozenset()
         self.artifact_tool = html_tool(library_hosts)
         self.revision_tool = html_tool(library_hosts, revision=True)
 
@@ -149,7 +178,11 @@ class OpenRouterProvider:
                 enabled=enabled,
             )
 
-        send = partial(self.stream_response, next_artifact=next_artifact)
+        send = partial(
+            self.stream_response,
+            next_artifact=next_artifact,
+            include_reasoning_summary=request.include_reasoning_summary,
+        )
         async with aclosing(
             run_tools(
                 request,
@@ -162,7 +195,11 @@ class OpenRouterProvider:
                 yield event
 
     async def stream_response(
-        self, options: ChatOptions, *, next_artifact: Callable[[str], ChatOptions]
+        self,
+        options: ChatOptions,
+        *,
+        next_artifact: Callable[[str], ChatOptions],
+        include_reasoning_summary: bool,
     ) -> AsyncGenerator[ToolEvent[ChatOptions], None]:
         text: list[str] = []
         tool_calls: dict[int, ToolCallBuffer] = {}
@@ -176,12 +213,19 @@ class OpenRouterProvider:
         finish_reason: str | None = None
         usage = None
         cost = None
+        extra_body: dict[str, object] = {}
+        if offered:
+            extra_body["provider"] = {"require_parameters": True}
+        if include_reasoning_summary and options["model"] in self.reasoning_models:
+            extra_body["reasoning"] = {"summary": "concise"}
+        summary_parts: dict[int | str | None, str] = {}
+        published_summary = ""
         stream = await self.client.chat.completions.create(
             **options,
             max_completion_tokens=MAX_COMPLETION_TOKENS,
             stream=True,
             stream_options={"include_usage": True},
-            extra_body={"provider": {"require_parameters": True}} if offered else None,
+            extra_body=extra_body or None,
         )
         async with provider_stream(stream):
             async for chunk in stream:
@@ -202,6 +246,13 @@ class OpenRouterProvider:
                         finish_reason = choice.finish_reason
                     if choice.delta is None:
                         continue
+                    if include_reasoning_summary and append_summary_details(
+                        summary_parts, (choice.delta.model_extra or {}).get("reasoning_details")
+                    ):
+                        summary = format_reasoning_summary(summary_parts.values())
+                        if summary != published_summary:
+                            published_summary = summary
+                            yield GenerationReasoningSummary(summary)
                     if "tool_choice" not in options and (
                         delta := choice.delta.content or choice.delta.refusal
                     ):

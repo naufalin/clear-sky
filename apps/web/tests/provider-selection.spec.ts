@@ -158,6 +158,9 @@ test("uses local CSV results for OpenRouter replies and retries only the failed 
     ["html_request"],
   ]);
   expect(saved.model_runs[2].settings?.csv_result_run_id).toBe(saved.model_runs[1].id);
+  expect(saved.model_runs[0].steps?.map((step) => step.reasoning_summary)).toEqual([
+    "Plan the CSV calculation.", null, "Check the computed total.",
+  ]);
   expect(Number(saved.model_runs[0].cost?.usd)).toBe(0.00004);
   expect(Number(saved.model_runs[1].cost?.usd)).toBe(0.00004);
   expect(Number(saved.model_runs[2].cost?.usd)).toBe(0.00002);

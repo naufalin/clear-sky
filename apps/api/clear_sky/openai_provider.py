@@ -26,6 +26,7 @@ from clear_sky.artifact_tool import HTML_TOOL_NAME, REVISE_TOOL_NAME
 from clear_sky.config import DEFAULT_PREVIEW_LIBRARY_HOSTS
 from clear_sky.csv_analysis import CSV_TOOL_NAME
 from clear_sky.generation import (
+    MAX_REASONING_SUMMARY_CHARS,
     GenerationDelta,
     GenerationEvent,
     GenerationFinished,
@@ -38,12 +39,12 @@ from clear_sky.generation import (
     ProviderId,
     ReasoningEffort,
     TokenUsage,
+    format_reasoning_summary,
 )
 from clear_sky.pricing import estimate_openai_cost
 from clear_sky.provider_http import PROVIDER_STREAM_ERROR, provider_stream
 
 MAX_OUTPUT_TOKENS = 4096
-MAX_REASONING_SUMMARY_CHARS = 2048
 DEFAULT_EFFORTS: dict[str, ReasoningEffort] = {"gpt-6-luna": "low"}
 STANDARD_EFFORTS: tuple[ReasoningEffort, ...] = ("low", "medium", "high", "xhigh")
 MINI_EFFORTS: tuple[ReasoningEffort, ...] = ("none", *STANDARD_EFFORTS)
@@ -66,13 +67,6 @@ def response_text(response: Response) -> str:
         if item.type == "message"
         for part in item.content
     )
-
-
-def reasoning_summary(parts: dict[tuple[int, int], str]) -> str:
-    text = "\n\n".join(part for _, part in sorted(parts.items()) if part.strip()).strip()
-    if len(text) <= MAX_REASONING_SUMMARY_CHARS:
-        return text
-    return text[: MAX_REASONING_SUMMARY_CHARS - 1].rstrip() + "…"
 
 
 def result_from_response(
@@ -276,7 +270,9 @@ class OpenAIProvider:
                         else event.text
                     )
                     summary_parts[key] = text[: MAX_REASONING_SUMMARY_CHARS + 1]
-                    summary = reasoning_summary(summary_parts)
+                    summary = format_reasoning_summary(
+                        part for _, part in sorted(summary_parts.items())
+                    )
                     if summary != published_summary:
                         published_summary = summary
                         yield GenerationReasoningSummary(summary)
@@ -310,7 +306,9 @@ class OpenAIProvider:
                                     summary_parts[output_index, summary_index] = part.text[
                                         : MAX_REASONING_SUMMARY_CHARS + 1
                                     ]
-                        summary = reasoning_summary(summary_parts)
+                        summary = format_reasoning_summary(
+                            part for _, part in sorted(summary_parts.items())
+                        )
                         if summary != published_summary:
                             yield GenerationReasoningSummary(summary)
                     result = result_from_response(

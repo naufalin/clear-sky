@@ -323,12 +323,22 @@ def router_response(request: Request) -> Response:
                         "name": "Router chat",
                         "endpoints": ["/api/v1/chat/completions"],
                     },
+                    {
+                        "id": "openai/gpt-6-luna",
+                        "name": "Router reasoning",
+                        "endpoints": ["/api/v1/chat/completions"],
+                        "supported_parameters": ["reasoning"],
+                    },
                     *(
                         {
                             "id": model,
                             "name": name,
                             "endpoints": ["/api/v1/chat/completions"],
-                            "supported_parameters": ["tools", "tool_choice"],
+                            "supported_parameters": [
+                                "tools",
+                                "tool_choice",
+                                *(["reasoning"] if model == "vendor/router-tools" else []),
+                            ],
                         }
                         for model, name in ROUTER_TOOL_MODELS.items()
                     ),
@@ -373,9 +383,40 @@ def router_response(request: Request) -> Response:
     reply: tuple[str, ...]
     if body["model"] == "deterministic":
         assert "tools" not in body
+        assert "reasoning" not in body
         reply = (
-            choice({"content": "Router reply: "}),
+            choice(
+                {
+                    "content": "Router reply: ",
+                    "reasoning_details": [
+                        {"type": "reasoning.text", "text": "Private trace without a summary"}
+                    ],
+                }
+            ),
             choice({"content": prompt}, "stop"),
+        )
+    elif body["model"] == "openai/gpt-6-luna":
+        assert body["reasoning"] == {"summary": "concise"}
+        assert "tools" not in body
+        reply = (
+            choice(
+                {
+                    "reasoning": "Legacy reasoning fixture",
+                    "reasoning_details": [
+                        {"type": "reasoning.text", "text": "Private reasoning fixture"},
+                        {"type": "reasoning.encrypted", "data": "Encrypted fixture"},
+                        {"type": "reasoning.summary", "index": 0, "summary": "Compare both cases "},
+                    ],
+                }
+            ),
+            choice(
+                {
+                    "reasoning_details": [
+                        {"type": "reasoning.summary", "index": 0, "summary": "before answering."},
+                    ]
+                }
+            ),
+            choice({"content": "The cases give the same result."}, "stop"),
         )
     elif "tools" not in body:
         assert "tool_choice" not in body
@@ -420,6 +461,26 @@ def router_response(request: Request) -> Response:
                 },
                 "tool_calls",
             ),
+        )
+
+    if body["model"] == "vendor/router-tools":
+        assert body["reasoning"] == {"summary": "concise"}
+        step_summary = (
+            "Plan the CSV calculation." if "tools" in body else "Check the computed total."
+        )
+        reply = (
+            choice(
+                {
+                    "reasoning_details": [
+                        {
+                            "type": "reasoning.summary",
+                            "id": "summary-step",
+                            "summary": step_summary,
+                        },
+                    ]
+                }
+            ),
+            *reply,
         )
 
     chunks = (

@@ -44,7 +44,7 @@ The composer starts in the center of a new chat and moves below the replies afte
 
 **Activity** shows model requests and tool steps while a reply runs. Expand a finished run to review its steps. If a step fails, the timeline shows the error and any available retry. Compare shows a timeline in each lane.
 
-Supported OpenAI models can stream a **Reasoning summary** within each model step. The summary uses the same provider request and stays with the saved step. A run with reasoning effort set to **None** shows its regular activity. [OpenAI reasoning summaries](https://developers.openai.com/api/docs/guides/reasoning#reasoning-summaries)
+OpenAI and OpenRouter can stream a **Reasoning summary** within each model step. The summary uses the same provider request and stays with the saved step. On OpenRouter, the selected route must return an explicit summary. Runs without a summary still show regular activity. [OpenAI reasoning summaries](https://developers.openai.com/api/docs/guides/reasoning#reasoning-summaries), [OpenRouter reasoning details](https://openrouter.ai/docs/guides/best-practices/reasoning-tokens#reasoning_details-array-structure)
 
 Press **⌘ Enter** in the message field to send. Press **Enter** to add a line.
 
