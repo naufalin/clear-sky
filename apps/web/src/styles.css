@@ -497,13 +497,52 @@ button:not(:disabled), select:not(:disabled) { cursor: pointer; }
 .message.user + .assistant { margin-top: 0.35rem; }
 .message.user:not(:first-child) { margin-top: 0.8rem; }
 
+.message-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  min-height: 2rem;
+  margin-bottom: 0.5rem;
+}
+
 .message-author {
   display: flex;
   align-items: center;
   gap: 0.5rem;
-  margin-bottom: 0.5rem;
   font-size: 0.82rem;
   font-weight: 700;
+}
+
+.message-actions {
+  display: flex;
+  align-items: center;
+  gap: 0.25rem;
+}
+
+.message-actions button {
+  display: grid;
+  place-items: center;
+  width: 2rem;
+  height: 2rem;
+  padding: 0;
+  border: 0;
+  border-radius: 0.45rem;
+  background: transparent;
+  color: var(--muted);
+}
+
+.message-actions button:not(:disabled):is(:hover, :focus-visible, [data-copied="true"]) {
+  background: var(--soft);
+  color: var(--accent);
+}
+
+.message-actions button:disabled { opacity: 0.5; }
+.message-copy-error { color: var(--danger); font-size: 0.75rem; }
+
+@media (any-pointer: coarse) {
+  .message-heading { min-height: 44px; }
+  .message-actions button { width: 44px; height: 44px; }
 }
 
 .speaker-mark {

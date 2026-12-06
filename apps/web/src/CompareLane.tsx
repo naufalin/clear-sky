@@ -1,5 +1,6 @@
 import { Fragment, useEffect, useRef } from "react";
 import { ArtifactPreview } from "./ArtifactPreview";
+import { MessageActions } from "./MessageActions";
 import { type AgentSettings, type Side, sideNames } from "./comparison";
 import {
   effortLabels, indexRunHistory, providerLabels, type ArtifactVersion, type Conversation, type CsvFile,
@@ -35,7 +36,7 @@ export function activeRun(lane: LaneState): ModelRun | undefined {
 }
 
 export function CompareLane({
-  side, lane, settings, canEdit, canRetry, retrying, selectedVersion, onSettings, onStop, onRetry, onArtifact,
+  side, lane, settings, canEdit, canRetry, retrying, selectedVersion, onSettings, onStop, onRetry, onArtifact, onReuse,
 }: {
   side: Side;
   lane: LaneState;
@@ -48,6 +49,7 @@ export function CompareLane({
   onStop: () => void;
   onRetry: () => void;
   onArtifact: (artifact: ArtifactVersion) => void;
+  onReuse: (content: string) => void;
 }) {
   const scroll = useRef<HTMLDivElement>(null);
   const follow = useRef(true);
@@ -84,7 +86,10 @@ export function CompareLane({
           {lane.messages.map((message) => (
             <Fragment key={message.id}>
               <article className={`message ${message.role}`}>
-                <strong className="message-author">{message.role === "user" ? "You" : label}</strong>
+                <div className="message-heading">
+                  <strong className="message-author">{message.role === "user" ? "You" : label}</strong>
+                  <MessageActions message={message} onReuse={onReuse} reuseDisabled={!settings} />
+                </div>
                 {message.role === "user" ? <p>{message.content}</p> : <ReplyMarkdown content={message.content} />}
               </article>
               {message.artifacts.map((version) => (
@@ -110,7 +115,7 @@ export function CompareLane({
             </Fragment>
           ))}
           {lane.reply && <article className="message assistant">
-            <strong className="message-author">{label}</strong>
+            <div className="message-heading"><strong className="message-author">{label}</strong></div>
             <ReplyMarkdown content={lane.reply} />
           </article>}
         </div>

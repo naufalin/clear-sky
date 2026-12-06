@@ -85,15 +85,31 @@ test("finds, renames, and resumes a saved conversation from the workspace", asyn
     .toBeVisible();
 });
 
-test("renders assistant Markdown and copies fenced code", async ({ page, context }) => {
+test("copies a prompt, Markdown reply, and fenced code and reuses the prompt", async ({ page, context }) => {
   await context.grantPermissions(["clipboard-read", "clipboard-write"]);
   await page.goto("/");
-  await send(page, "Show this:\n\n## Workspace result\n\n```ts\nconst score = 42;\n```");
+  const prompt = "Show this:\n\n## Workspace result\n\n```ts\nconst score = 42;\n```";
+  await send(page, prompt);
   const log = page.getByRole("log");
   await expect(log.getByRole("heading", { name: "Workspace result" })).toBeVisible();
+  const copyMessage = log.getByRole("button", { name: "Copy message" });
+  await copyMessage.press("Enter");
+  await expect(copyMessage).toHaveAttribute("title", "Copied");
+  expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(prompt);
+  const copyReply = log.getByRole("button", { name: "Copy reply" });
+  await copyReply.click();
+  await expect(copyReply).toHaveAttribute("title", "Copied");
+  expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(`You said: ${prompt}`);
   await log.getByRole("button", { name: "Copy code" }).click();
   await expect(log.getByRole("button", { name: "Copied" })).toBeVisible();
   expect(await page.evaluate(() => navigator.clipboard.readText())).toBe("const score = 42;");
+
+  const composer = page.getByRole("textbox", { name: "Message" });
+  await composer.fill("Keep this draft");
+  await log.getByRole("button", { name: "Reuse prompt" }).press("Enter");
+  await expect(composer).toHaveValue(`Keep this draft\n\n${prompt}`);
+  await expect(composer).toBeFocused();
+  await expect(log.getByRole("article")).toHaveCount(2);
 });
 
 test("remembers the desktop sidebar choice and keeps the artifact open", async ({ page }) => {

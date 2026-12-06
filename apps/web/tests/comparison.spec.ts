@@ -22,6 +22,40 @@ async function savedComparison(page: Page): Promise<Comparison> {
   return response.json() as Promise<Comparison>;
 }
 
+test.describe("message actions on a touch screen", () => {
+  test.use({ hasTouch: true, viewport: { width: 390, height: 844 } });
+
+  test("copies the visible agent reply and reuses a prompt in the shared composer", async ({ page, context }) => {
+    await context.grantPermissions(["clipboard-read", "clipboard-write"]);
+    await page.goto("/compare");
+    await setAgent(page, "Agent A", "test-priced");
+    await page.getByRole("button", { name: "Agent B", exact: true }).tap();
+    await setAgent(page, "Agent B", "deterministic");
+    await page.getByRole("button", { name: "Agent A", exact: true }).tap();
+    const prompt = "Compare these two replies";
+    await sendToBoth(page, prompt);
+    const left = page.getByRole("region", { name: "Agent A", exact: true });
+    const right = page.getByRole("region", { name: "Agent B", exact: true });
+    await expect(left.getByText("Usage is available.", { exact: true })).toBeVisible();
+    const copyLeftReply = left.getByRole("button", { name: "Copy reply" });
+    await copyLeftReply.tap();
+    await expect(copyLeftReply).toHaveAttribute("title", "Copied");
+    expect(await page.evaluate(() => navigator.clipboard.readText())).toBe("Usage is available.");
+
+    await page.getByRole("button", { name: "Agent B", exact: true }).tap();
+    const copyReply = right.getByRole("button", { name: "Copy reply" });
+    await copyReply.tap();
+    await expect(copyReply).toHaveAttribute("title", "Copied");
+    expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(`You said: ${prompt}`);
+
+    await right.getByRole("button", { name: "Reuse prompt" }).tap();
+    const composer = page.getByRole("textbox", { name: "Message both agents" });
+    await expect(composer).toHaveValue(prompt);
+    await expect(composer).toBeFocused();
+    await expect(right.getByRole("article")).toHaveCount(2);
+  });
+});
+
 test("reopens a comparison and sends the same follow-up with separate histories", async ({ page }) => {
   await page.goto("/");
   await page.getByRole("link", { name: "Compare agents" }).click();

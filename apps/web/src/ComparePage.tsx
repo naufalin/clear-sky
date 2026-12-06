@@ -1,4 +1,4 @@
-import { useEffect, useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
 import { AppearanceControl } from "./AppearanceControl";
 import { CompareArtifact, CompareSettings, type ArtifactSelection } from "./CompareDialogs";
 import { activeRun, CompareLane, laneFrom, type LaneState } from "./CompareLane";
@@ -67,6 +67,7 @@ export function ComparePage() {
   const [catalog, setCatalog] = useState<ModelCatalog | null>(null);
   const [agents, setAgents] = useState<Pair<AgentSettings> | null>(null);
   const [draft, setDraft] = useState("");
+  const composer = useRef<HTMLTextAreaElement>(null);
   const [loading, setLoading] = useState(true);
   const [sending, setSending] = useState(false);
   const [retrying, setRetrying] = useState<Side | null>(null);
@@ -88,6 +89,11 @@ export function ComparePage() {
 
   function updateLane(side: Side, update: (lane: LaneState) => LaneState) {
     setLanes((previous) => replaceSide(previous, side, update(previous[side])));
+  }
+
+  function reusePrompt(content: string) {
+    setDraft((current) => current.trim() ? `${current}\n\n${content}` : content);
+    composer.current?.focus();
   }
 
   useEffect(() => {
@@ -262,7 +268,7 @@ export function ComparePage() {
               canEdit={Boolean(agents) && !busy} selectedVersion={artifact?.side === side ? artifact.version.id : undefined}
               canRetry={!busy} retrying={retrying === side} onRetry={() => void retry(side)}
               onSettings={() => setSettingsSide(side)} onStop={() => void stop(side)}
-              onArtifact={(version) => setArtifact({ side, version })} />
+              onArtifact={(version) => setArtifact({ side, version })} onReuse={reusePrompt} />
           ))}
         </div>
         <footer className="composer-wrap compare-composer-wrap">
@@ -273,7 +279,7 @@ export function ComparePage() {
             {pendingCsv && !canUseTools && <p role="status">Both agents need a model that can use tools to send a CSV.</p>}
             {sending && !running && <p role="status">Starting both agents…</p>}
             <label className="visually-hidden" htmlFor="compare-message">Message both agents</label>
-            <textarea id="compare-message" rows={2} placeholder={comparison ? "Ask both agents a follow-up…" : "Send the same prompt to both agents…"}
+            <textarea id="compare-message" ref={composer} rows={2} placeholder={comparison ? "Ask both agents a follow-up…" : "Send the same prompt to both agents…"}
               value={draft} onChange={(event) => setDraft(event.target.value)}
               disabled={loading || !agents} onKeyDown={(event) => {
                 if (event.key !== "Enter" || !event.metaKey || event.altKey || event.ctrlKey ||

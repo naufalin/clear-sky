@@ -154,7 +154,7 @@
 .compare-messages > * { min-width: 0; }
 .compare-messages .message:not(:first-child) { margin-top: 0.2rem; }
 .compare-messages .message.user:not(:first-child) { margin-top: 0.85rem; }
-.compare-messages .message-author { margin-bottom: 0.24rem; }
+.compare-messages .message-heading { margin-bottom: 0.24rem; }
 .compare-run { display: grid; justify-items: start; gap: 0.4rem; min-width: 0; }
 
 .compare-metrics {

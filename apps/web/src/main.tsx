@@ -12,6 +12,7 @@ import { ArtifactPreview } from "./ArtifactPreview";
 import { ArtifactWorkspace, NARROW_ARTIFACT_LAYOUT, type ArtifactView } from "./ArtifactWorkspace";
 import { ConversationHistory } from "./ConversationHistory";
 import { CsvAttachmentControl } from "./CsvAttachmentControl";
+import { MessageActions } from "./MessageActions";
 import { ModelPicker } from "./ModelPicker";
 import { ModelRunDetails } from "./ModelRunDetails";
 import { ReplyMarkdown } from "./ReplyMarkdown";
@@ -140,6 +141,11 @@ function App({ username }: { username: string }) {
     } else {
       composer.current?.focus();
     }
+  }
+
+  function reusePrompt(content: string) {
+    setDraft((current) => current.trim() ? `${current}\n\n${content}` : content);
+    composer.current?.focus();
   }
 
   useEffect(() => {
@@ -367,11 +373,14 @@ function App({ username }: { username: string }) {
               {messages.map((message) => (
                 <Fragment key={message.id}>
                   <article className={`message ${message.role}`}>
-                    <strong className="message-author">
-                      {message.role === "user"
-                        ? <><span className="speaker-mark" aria-hidden="true">Y</span>You</>
-                        : <><span className="speaker-mark assistant-mark"><WorkspaceIcon name="sparkle" /></span>Assistant</>}
-                    </strong>
+                    <div className="message-heading">
+                      <strong className="message-author">
+                        {message.role === "user"
+                          ? <><span className="speaker-mark" aria-hidden="true">Y</span>You</>
+                          : <><span className="speaker-mark assistant-mark"><WorkspaceIcon name="sparkle" /></span>Assistant</>}
+                      </strong>
+                      <MessageActions message={message} onReuse={reusePrompt} reuseDisabled={cannotSend} />
+                    </div>
                     {message.role === "assistant" ? <ReplyMarkdown content={message.content} /> : <p>{message.content}</p>}
                   </article>
                   {conversationId && message.artifacts.map((artifact) => (
@@ -403,9 +412,11 @@ function App({ username }: { username: string }) {
               ))}
               {reply && (
                 <article className="message assistant">
-                  <strong className="message-author">
-                    <span className="speaker-mark assistant-mark"><WorkspaceIcon name="sparkle" /></span>Assistant
-                  </strong>
+                  <div className="message-heading">
+                    <strong className="message-author">
+                      <span className="speaker-mark assistant-mark"><WorkspaceIcon name="sparkle" /></span>Assistant
+                    </strong>
+                  </div>
                   <ReplyMarkdown content={reply} />
                 </article>
               )}

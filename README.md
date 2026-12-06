@@ -56,6 +56,8 @@ Use **Appearance** next to your username in Chat or in the Compare header. Selec
 
 Search saved titles and messages in the sidebar. The first message supplies the title. Select **Rename** to change it. Replies support Markdown. Use **Copy code** to copy a code block.
 
+Use **Copy message** or **Copy reply** in Chat and Compare. Copying a reply preserves its Markdown. Use **Reuse prompt** to add an earlier message to the end of your draft. Review the draft before you send it.
+
 ## Set up local accounts
 
 Run these commands from `apps/api`. Apply the latest migration before you create an account.
