@@ -121,6 +121,7 @@ export interface RunStep {
   kind: "model_request" | "python_execution" | "html_request" | "summary_request";
   status: "running" | RunOutcome;
   duration_ms: number | null;
+  artifact_action?: "create" | "revise" | null;
   usage: Usage | null;
   cost: Cost | null;
 }
@@ -143,6 +144,29 @@ export interface ModelRun {
   tool_error: string | null;
   provider_error?: string | null;
   steps?: RunStep[];
+}
+
+export const runStatusLabels: Record<ModelRun["status"], string> = {
+  running: "Running",
+  completed: "Completed",
+  failed: "Failed",
+  cancelled: "Cancelled",
+  interrupted: "Interrupted",
+};
+
+export function indexRunHistory(runs: ModelRun[]) {
+  const activity = new Map<number, ModelRun[]>();
+  const details = new Map<number, ModelRun[]>();
+  for (const run of runs) {
+    const turn = activity.get(run.user_message_id) ?? [];
+    turn.push(run);
+    activity.set(run.user_message_id, turn);
+    const messageId = run.assistant_message_id ?? run.user_message_id;
+    const records = details.get(messageId) ?? [];
+    records.push(run);
+    details.set(messageId, records);
+  }
+  return { activity, details };
 }
 
 export interface ConversationSummary {
@@ -192,11 +216,18 @@ interface SendMessage extends ModelSelection {
   csv_attachment?: CsvAttachment;
 }
 
+type RunFinishedEvent = { type: RunOutcome; run_id: string; run: ModelRun; message: Message | null };
+
 export type ReplyEvent =
   | { type: "start"; run_id: string; conversation_id: string; message: Message; run: ModelRun; csv_file: CsvFile | null }
   | { type: "delta"; run_id: string; text: string }
   | { type: "tool_started"; run_id: string; action: ToolAction }
-  | { type: RunOutcome; run_id: string; run: ModelRun; message: Message | null };
+  | { type: "run_steps"; run_id: string; steps: RunStep[] }
+  | RunFinishedEvent;
+
+export function isRunFinished(event: ReplyEvent): event is RunFinishedEvent {
+  return event.type !== "start" && "run" in event;
+}
 
 export async function loadModels(signal: AbortSignal): Promise<ModelCatalog> {
   const response = await apiFetch("/api/models", { signal });

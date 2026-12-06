@@ -2,11 +2,12 @@ import { Fragment, useEffect, useRef } from "react";
 import { ArtifactPreview } from "./ArtifactPreview";
 import { type AgentSettings, type Side, sideNames } from "./comparison";
 import {
-  effortLabels, providerLabels, toolProgress, type ArtifactVersion, type Conversation, type CsvFile,
+  effortLabels, indexRunHistory, providerLabels, type ArtifactVersion, type Conversation, type CsvFile,
   type Message, type ModelRun, type ToolAction,
 } from "./conversation";
 import { ModelRunDetails, ModelRunMetrics } from "./ModelRunDetails";
 import { ReplyMarkdown } from "./ReplyMarkdown";
+import { RunActivity } from "./RunActivity";
 
 export interface LaneState {
   id: string | null;
@@ -53,13 +54,7 @@ export function CompareLane({
   const running = activeRun(lane);
   const latestRun = lane.runs.at(-1);
   const label = sideNames[side];
-  const runsByMessage = new Map<number, ModelRun[]>();
-  for (const run of lane.runs) {
-    const messageId = run.assistant_message_id ?? run.user_message_id;
-    const runs = runsByMessage.get(messageId) ?? [];
-    runs.push(run);
-    runsByMessage.set(messageId, runs);
-  }
+  const runHistory = indexRunHistory(lane.runs);
 
   useEffect(() => {
     if (scroll.current && follow.current) scroll.current.scrollTop = scroll.current.scrollHeight;
@@ -96,19 +91,20 @@ export function CompareLane({
                 <ArtifactPreview key={version.id} artifact={version} open={selectedVersion === version.id}
                   onOpen={() => onArtifact(version)} />
               ))}
-              {runsByMessage.get(message.id)?.map((run) => (
+              {runHistory.activity.get(message.id)?.map((run) => (
+                <RunActivity key={run.id} run={run}
+                  tool={run.id === running?.id ? lane.tool : null}
+                  stopping={run.id === running?.id && lane.stopping}
+                  hasReply={run.id === running?.id && Boolean(lane.reply)}
+                  retry={run.status === "failed" && run.id === latestRun?.id ? {
+                    label: `Retry ${label}`, disabled: !canRetry, onClick: onRetry,
+                  } : undefined} />
+              ))}
+              {runHistory.details.get(message.id)?.map((run) => (
                 <div key={run.id} className="compare-run">
-                  {run.status === "failed" && <p className="tool-error" role="alert">
-                    {run.provider_error ?? run.tool_error ?? "The model did not complete the reply."}
-                  </p>}
                   {run.status !== "running" && <ModelRunMetrics run={run} />}
                   <ModelRunDetails run={run} conversationId={lane.id} artifacts={message.artifacts}
                     onOpenArtifact={onArtifact} />
-                  {run.status === "failed" && run.id === latestRun?.id && (
-                    <button type="button" className="compare-button" disabled={!canRetry}
-                      title={`Retry with ${run.model}`}
-                      onClick={onRetry}>Retry {label}</button>
-                  )}
                 </div>
               ))}
             </Fragment>
@@ -118,9 +114,6 @@ export function CompareLane({
             <ReplyMarkdown content={lane.reply} />
           </article>}
         </div>
-        {running && <p className="compare-lane-status" role="status">
-          {lane.stopping ? "Stopping reply…" : lane.tool ? toolProgress[lane.tool] : "Generating reply…"}
-        </p>}
         {retrying && !running && latestRun?.status === "failed" &&
           <p className="compare-lane-status" role="status">Starting retry…</p>}
         {lane.error && <p className="tool-error" role="alert">{lane.error}</p>}

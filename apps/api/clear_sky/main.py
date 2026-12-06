@@ -284,7 +284,7 @@ def create_app(
     async def retry_reply(
         turn: Annotated[ActiveTurn, Depends(pending_retry, scope="request")],
     ) -> AsyncIterator[ReplyEvent]:
-        async with aclosing(conversations.stream(turn)) as stream:
+        async with aclosing(conversations.live_stream(turn)) as stream:
             async for event in stream:
                 yield event
 
@@ -292,7 +292,7 @@ def create_app(
     async def stream_reply(
         turn: Annotated[ActiveTurn, Depends(pending_turn, scope="request")],
     ) -> AsyncIterator[ReplyEvent]:
-        async with aclosing(conversations.stream(turn)) as stream:
+        async with aclosing(conversations.live_stream(turn)) as stream:
             async for event in stream:
                 yield event
 

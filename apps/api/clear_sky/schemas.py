@@ -162,6 +162,12 @@ class ToolStarted(BaseModel):
     action: ToolAction
 
 
+class RunStepsChanged(BaseModel):
+    type: Literal["run_steps"] = "run_steps"
+    run_id: UUID
+    steps: list[RunStep]
+
+
 class RunFinished(BaseModel):
     type: Literal["completed", "failed", "cancelled", "interrupted"]
     run_id: UUID
@@ -169,7 +175,7 @@ class RunFinished(BaseModel):
     message: MessageView | None = None
 
 
-ReplyEvent = RunStarted | TextDelta | ToolStarted | RunFinished
+ReplyEvent = RunStarted | TextDelta | ToolStarted | RunStepsChanged | RunFinished
 
 
 class ComparisonSummary(BaseModel):

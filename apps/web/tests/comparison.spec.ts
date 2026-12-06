@@ -120,6 +120,11 @@ test("keeps the other lane running and rejects a second send while the pair is b
   await sendToBoth(page, "Check parallel replies");
   await expect(right.getByText("Waiting for Stop", { exact: true })).toBeVisible();
   await expect(left.getByText("Completed · deterministic", { exact: true })).toBeVisible();
+  const activityA = left.getByRole("region", { name: "Run activity" });
+  const activityB = right.getByRole("region", { name: "Run activity" });
+  await expect(activityA.getByRole("button", { name: /Activity Completed/ })).toHaveAttribute("aria-expanded", "false");
+  await expect(activityB.getByRole("button", { name: /Activity Running/ })).toHaveAttribute("aria-expanded", "true");
+  await expect(activityB.getByRole("listitem")).toContainText("Writing reply…");
   const id = new URL(page.url()).searchParams.get("comparison");
   const duplicate = await page.request.post("/api/comparisons/stream", {
     headers: { Origin: new URL(page.url()).origin },
@@ -128,6 +133,8 @@ test("keeps the other lane running and rejects a second send while the pair is b
   expect(duplicate.status()).toBe(409);
   await right.getByRole("button", { name: "Stop Agent B" }).click();
   await expect(right.getByText("Cancelled · test-stall", { exact: true })).toBeVisible();
+  await expect(activityB.getByRole("button", { name: /Activity Cancelled/ })).toBeVisible();
+  await expect(activityA.getByRole("button", { name: /Activity Completed/ })).toBeVisible();
   await expect(page.getByRole("button", { name: "Stop both" })).toHaveCount(0);
   const saved = await savedComparison(page);
   expect(saved.lanes.map((lane) => lane.model_runs.map((run) => run.status))).toEqual([["completed"], ["cancelled"]]);

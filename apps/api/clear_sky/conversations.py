@@ -1,6 +1,7 @@
 import logging
 import re
 from collections.abc import AsyncGenerator, Awaitable, Callable
+from contextlib import aclosing
 from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime
 from functools import partial
@@ -8,7 +9,7 @@ from time import monotonic
 from typing import Literal
 from uuid import UUID
 
-from anyio import CancelScope
+from anyio import CancelScope, create_memory_object_stream, create_task_group
 from fastapi import HTTPException
 from openai import OpenAIError
 from pydantic import JsonValue
@@ -74,6 +75,7 @@ from clear_sky.schemas import (
     RetryRun,
     RunFinished,
     RunStarted,
+    RunStepsChanged,
     SendMessage,
     TextDelta,
     ToolStarted,
@@ -209,6 +211,12 @@ class ActiveTurn:
 
     def step_records(self) -> list[dict[str, JsonValue]]:
         return [step.model_dump(mode="json") for step in self.steps]
+
+    def mark_artifact_action(self, action: Literal["create", "revise"]) -> bool:
+        if not self.steps or self.steps[-1].kind != "model_request":
+            return False
+        self.steps[-1] = self.steps[-1].model_copy(update={"artifact_action": action})
+        return True
 
     def step_metrics(self) -> tuple[TokenUsage | None, RunCost | None]:
         requests = [step for step in self.steps if step.kind in PROVIDER_REQUEST_STEPS]
@@ -877,10 +885,20 @@ class Conversations:
         if step.status == "running":
             turn.steps.append(step)
         else:
-            turn.steps[-1] = step
+            action = turn.steps[-1].artifact_action
+            turn.steps[-1] = step.model_copy(update={"artifact_action": action}) if action else step
             turn.step_started_at = None
         if analysis is not None:
             turn.pending_csv_analysis = analysis
+        await self.persist_steps(turn, analysis)
+        if step.status == "running":
+            turn.step_started_at = monotonic()
+            if len(turn.steps) == 1 and step.kind in PROVIDER_REQUEST_STEPS:
+                turn.started_at = turn.step_started_at
+
+    async def persist_steps(
+        self, turn: ActiveTurn, analysis: CsvAnalysisDetails | None = None
+    ) -> None:
         usage, cost = turn.step_metrics()
         with CancelScope(shield=True):
             async with self.sessions.begin() as session:
@@ -898,10 +916,6 @@ class Conversations:
                 await session.execute(statement)
             if analysis is not None:
                 turn.pending_csv_analysis = None
-            if step.status == "running":
-                turn.step_started_at = monotonic()
-                if len(turn.steps) == 1 and step.kind in PROVIDER_REQUEST_STEPS:
-                    turn.started_at = turn.step_started_at
 
     async def cleanup(self, turn: ActiveTurn) -> None:
         with CancelScope(shield=True):
@@ -987,15 +1001,45 @@ class Conversations:
         assert details.status != "running"
         return RunFinished(type=details.status, run_id=started.run_id, run=details, message=reply)
 
-    async def stream(self, turn: ActiveTurn) -> AsyncGenerator[ReplyEvent, None]:
+    async def live_stream(self, turn: ActiveTurn) -> AsyncGenerator[ReplyEvent, None]:
+        # Step writes can happen while the provider is still waiting for the next event.
+        send, receive = create_memory_object_stream[ReplyEvent](16)
+
+        async def publish_steps(event: RunStepsChanged) -> None:
+            await send.send(event)
+
+        async def forward() -> None:
+            async with send, aclosing(self.stream(turn, publish_steps=publish_steps)) as events:
+                async for event in events:
+                    await send.send(event)
+
+        async with receive, create_task_group() as tasks:
+            tasks.start_soon(forward)
+            try:
+                async for event in receive:
+                    yield event
+            finally:
+                tasks.cancel_scope.cancel()
+
+    async def stream(
+        self,
+        turn: ActiveTurn,
+        *,
+        publish_steps: Callable[[RunStepsChanged], Awaitable[None]] | None = None,
+    ) -> AsyncGenerator[ReplyEvent, None]:
         started = turn.started
         yield started
         turn.started_at = monotonic()
         outcome: Outcome = "interrupted"
         tool_action: ToolAction | None = None
 
+        async def publish_activity() -> None:
+            if publish_steps is not None:
+                await publish_steps(RunStepsChanged(run_id=started.run_id, steps=turn.steps.copy()))
+
         async def record_step(step: RunStep, analysis: CsvAnalysisDetails | None) -> None:
             await self.record_step(turn, step, analysis)
+            await publish_activity()
 
         provider_stream = turn.provider.stream(replace(turn.request, record_step=record_step))
         try:
@@ -1011,6 +1055,11 @@ class Conversations:
                     elif isinstance(event, GenerationToolStarted):
                         if tool_action != event.action:
                             tool_action = event.action
+                            if tool_action in ("create", "revise") and turn.mark_artifact_action(
+                                tool_action
+                            ):
+                                await self.persist_steps(turn)
+                                await publish_activity()
                             yield ToolStarted(run_id=started.run_id, action=tool_action)
                     elif isinstance(event, GenerationMetrics):
                         turn.result = GenerationFinished(
@@ -1027,6 +1076,7 @@ class Conversations:
                                 if isinstance(turn.artifact, HtmlRevisionInput)
                                 else "create"
                             )
+                            turn.mark_artifact_action(tool_action)
                             yield ToolStarted(run_id=started.run_id, action=tool_action)
                         assert turn.result is not None
                         if (

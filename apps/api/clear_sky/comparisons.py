@@ -135,7 +135,7 @@ class Comparisons:
         ) -> None:
             async with output:
                 try:
-                    async with aclosing(self.conversations.stream(active)) as events:
+                    async with aclosing(self.conversations.live_stream(active)) as events:
                         async for event in events:
                             await output.send(ComparisonRunEvent(lane=lane, event=event))
                 except Exception as error:  # noqa: BLE001

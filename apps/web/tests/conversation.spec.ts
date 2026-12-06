@@ -133,6 +133,27 @@ test("stops a provider stream and keeps the previous reply", async ({ page }) =>
   await expect(page.getByText("Provider stream closed.", { exact: true })).toBeVisible();
 });
 
+test("shows a live model step before text and restores the cancelled activity", async ({ page }) => {
+  await page.goto("/");
+  await selectModel(page, "test-stall");
+  await page.getByRole("textbox", { name: "Message" }).fill("Check activity before text");
+  await page.getByRole("button", { name: "Send" }).click();
+
+  const activity = page.getByRole("region", { name: "Run activity" });
+  const toggle = activity.getByRole("button", { name: /Activity/ });
+  await expect(toggle).toHaveAttribute("aria-expanded", "true");
+  await expect(activity.getByRole("listitem")).toContainText("Waiting for model…");
+  await expect(activity.getByRole("listitem")).toContainText("Running");
+
+  await page.getByRole("button", { name: "Stop", exact: true }).click();
+  await expect(toggle).toContainText("Cancelled");
+  await page.reload();
+  await expect(toggle).toHaveAttribute("aria-expanded", "false");
+  await toggle.click();
+  await expect(activity.getByRole("listitem")).toContainText("Model request");
+  await expect(activity.getByRole("listitem")).toContainText("Cancelled");
+});
+
 test("keeps failed and interrupted runs visible after reload", async ({ page }) => {
   await page.goto("/");
   const message = page.getByRole("textbox", { name: "Message" });

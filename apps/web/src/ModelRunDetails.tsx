@@ -1,13 +1,5 @@
-import { artifactVersionPath, providerLabels, type ArtifactVersion, type ModelRun, type RunStep } from "./conversation";
+import { artifactVersionPath, providerLabels, runStatusLabels, type ArtifactVersion, type ModelRun, type RunStep } from "./conversation";
 import { PythonRunDetails } from "./PythonRunDetails";
-
-const statusLabels: Record<ModelRun["status"], string> = {
-  running: "Running",
-  completed: "Completed",
-  failed: "Failed",
-  cancelled: "Cancelled",
-  interrupted: "Interrupted",
-};
 
 const stepLabels: Record<RunStep["kind"], string> = {
   model_request: "Model request",
@@ -63,7 +55,7 @@ export function ModelRunDetails({ run, conversationId, artifacts, onOpenArtifact
   const usage = run.usage;
   return (
     <details className={`model-run model-run-${run.status}`}>
-      <summary>{statusLabels[run.status]} · {run.model}</summary>
+      <summary>{runStatusLabels[run.status]} · {run.model}</summary>
       {run.steps && run.steps.length > 0 && (
         <div className="run-steps">
           <strong>Steps</strong>
@@ -72,7 +64,7 @@ export function ModelRunDetails({ run, conversationId, artifacts, onOpenArtifact
               <li key={index} data-status={step.status}>
                 <div className="run-step-heading">
                   <strong>{stepLabels[step.kind]}</strong>
-                  <span>{statusLabels[step.status]}{step.status !== "running" && ` · ${milliseconds(step.duration_ms)}`}</span>
+                  <span>{runStatusLabels[step.status]}{step.status !== "running" && ` · ${milliseconds(step.duration_ms)}`}</span>
                 </div>
                 {step.kind !== "python_execution" && (
                   <dl>

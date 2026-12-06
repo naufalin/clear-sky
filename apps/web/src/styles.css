@@ -801,30 +801,6 @@ button:not(:disabled), select:not(:disabled) { cursor: pointer; }
 .composer p { margin: 0.15rem 0.4rem; color: var(--muted); font-size: 0.86rem; }
 .composer [role="alert"] { color: var(--danger); }
 
-.run-feedback {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: flex-start;
-  gap: 0.45rem;
-  max-width: 100%;
-
-}
-
-.run-feedback > button {
-  padding: 0.28rem 0.55rem;
-  border: 1px solid var(--line);
-  border-radius: 0.45rem;
-  background: var(--soft);
-  color: var(--accent);
-  font-size: 0.82rem;
-  cursor: pointer;
-}
-
-.run-feedback > button:disabled {
-  opacity: 0.6;
-  cursor: default;
-}
-
 .model-run {
   max-width: 100%;
   padding: 0.3rem 0.7rem;

@@ -6,7 +6,7 @@ import {
   comparisonUrl, listComparisons, loadComparison, sideNames, sides, streamComparison,
   type AgentSettings, type Comparison, type ComparisonSummary, type Pair, type Side,
 } from "./comparison";
-import { loadModels, modelCanUseTools, modelSelectionFor, reasoningFor, retryReply, selectableModelGroup, stopRun, type CsvAttachment, type ModelCatalog, type ReplyEvent } from "./conversation";
+import { isRunFinished, loadModels, modelCanUseTools, modelSelectionFor, reasoningFor, retryReply, selectableModelGroup, stopRun, type CsvAttachment, type ModelCatalog, type ReplyEvent } from "./conversation";
 import { CsvAttachmentControl } from "./CsvAttachmentControl";
 import { SignOutButton } from "./SessionGate";
 import { WorkspaceIcon } from "./WorkspaceIcon";
@@ -47,6 +47,11 @@ function applyReply(lane: LaneState, event: ReplyEvent): LaneState {
       return { ...lane, reply: lane.reply + event.text };
     case "tool_started":
       return { ...lane, tool: event.action, reply: event.action === "summarize_csv" ? "" : lane.reply };
+    case "run_steps":
+      return {
+        ...lane,
+        runs: lane.runs.map((run) => run.id === event.run_id ? { ...run, steps: event.steps } : run),
+      };
     default:
       return {
         ...lane, reply: "", tool: null, stopping: false,
@@ -164,7 +169,7 @@ export function ComparePage() {
             ...lane, reply: "", error: "This reply stopped before it finished.",
           }));
         } else {
-          finished[update.lane] = !["start", "delta", "tool_started"].includes(update.event.type);
+          finished[update.lane] = isRunFinished(update.event);
           updateLane(update.lane, (lane) => applyReply(lane, update.event));
         }
       }
@@ -204,7 +209,7 @@ export function ComparePage() {
     try {
       for await (const event of retryReply(run.id)) {
         updateLane(side, (lane) => applyReply(lane, event));
-        if (event.type !== "start" && event.type !== "delta" && event.type !== "tool_started") return;
+        if (isRunFinished(event)) return;
       }
       throw new Error("The retry stream closed before the reply finished.");
     } catch (cause) {

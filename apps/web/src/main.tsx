@@ -2,8 +2,8 @@ import { Fragment, useEffect, useRef, useState, type FormEvent } from "react";
 import { createRoot } from "react-dom/client";
 
 import {
-  effortLabels, loadConversation, loadModels, modelCanUseTools, modelSelectionFor, reasoningFor,
-  retryReply, selectableModelGroup, stopRun, streamReply, toolProgress,
+  effortLabels, indexRunHistory, loadConversation, loadModels, modelCanUseTools, modelSelectionFor, reasoningFor,
+  retryReply, selectableModelGroup, stopRun, streamReply,
   type ArtifactVersion, type CsvAttachment, type CsvFile, type Message, type ModelCatalog, type ModelRun,
   type ModelSelection, type ReasoningEffort, type ReplyEvent, type ToolAction,
 } from "./conversation";
@@ -15,6 +15,7 @@ import { CsvAttachmentControl } from "./CsvAttachmentControl";
 import { ModelPicker } from "./ModelPicker";
 import { ModelRunDetails } from "./ModelRunDetails";
 import { ReplyMarkdown } from "./ReplyMarkdown";
+import { RunActivity } from "./RunActivity";
 import { WorkspaceIcon } from "./WorkspaceIcon";
 import { SessionGate } from "./SessionGate";
 import "./styles.css";
@@ -259,6 +260,11 @@ function App({ username }: { username: string }) {
             if (update.action === "summarize_csv") setReply("");
             continue;
           }
+          if (update.type === "run_steps") {
+            setRuns((previous) => previous.map((run) => run.id === update.run_id
+              ? { ...run, steps: update.steps } : run));
+            continue;
+          }
           setReply("");
           setRuns((previous) => previous.map((run) => run.id === runId ? update.run : run));
           if (update.message) {
@@ -312,14 +318,7 @@ function App({ username }: { username: string }) {
   const newChat = conversationId === null;
   const showQuickNav = narrowSidebar || !historyOpen;
   const latestRun = runs.at(-1);
-  const progressText = stopping ? "Stopping reply…" : toolAction ? toolProgress[toolAction] : "Generating reply…";
-  const runsByMessage = new Map<number, ModelRun[]>();
-  for (const run of runs) {
-    const messageId = run.assistant_message_id ?? run.user_message_id;
-    const messageRuns = runsByMessage.get(messageId) ?? [];
-    messageRuns.push(run);
-    runsByMessage.set(messageId, messageRuns);
-  }
+  const runHistory = indexRunHistory(runs);
 
   return (
     <div className="app">
@@ -386,22 +385,20 @@ function App({ username }: { username: string }) {
                       onRevise={() => reviseArtifact(artifact)}
                     />
                   ))}
-                  {runsByMessage.get(message.id)?.map((run) => (
-                    <Fragment key={run.id}>
-                      {(run.provider_error || run.tool_error) &&
-                        <p className="tool-error" role="alert">{run.provider_error ?? run.tool_error}</p>}
-                      <div className="run-feedback">
-                        <ModelRunDetails
-                          run={run}
-                          conversationId={conversationId}
-                          artifacts={message.artifacts}
-                          onOpenArtifact={openArtifact}
-                        />
-                        {run.status === "failed" && run.id === latestRun?.id && (
-                          <button type="button" disabled={cannotSend || !modelGroup} onClick={() => retry(run)}>Retry failed turn</button>
-                        )}
-                      </div>
-                    </Fragment>
+                  {runHistory.activity.get(message.id)?.map((run) => (
+                    <RunActivity key={run.id} run={run}
+                      tool={run.id === activeRunId ? toolAction : null}
+                      stopping={run.id === activeRunId && stopping}
+                      hasReply={run.id === activeRunId && Boolean(reply)}
+                      retry={run.status === "failed" && run.id === latestRun?.id ? {
+                        label: "Retry failed turn",
+                        disabled: cannotSend || !modelGroup,
+                        onClick: () => retry(run),
+                      } : undefined} />
+                  ))}
+                  {runHistory.details.get(message.id)?.map((run) => (
+                    <ModelRunDetails key={run.id} run={run} conversationId={conversationId}
+                      artifacts={message.artifacts} onOpenArtifact={openArtifact} />
                   ))}
                 </Fragment>
               ))}
@@ -419,8 +416,7 @@ function App({ username }: { username: string }) {
             {newChat && <h1 className="composer-heading">What are you working on?</h1>}
             <form className="composer" onSubmit={send}>
               {loading && <p role="status">Loading models…</p>}
-              {waitingForRun && <p role="status">Waiting for the active model run…</p>}
-              {sending && <p role="status">{progressText}</p>}
+              {sending && !activeRunId && <p role="status">Starting reply…</p>}
               {error && <p role="alert">{error}</p>}
               {catalog && !modelGroup && <p role="status">Choose an available model to send a message.</p>}
               {needsToolProvider && <p role="status">Choose a model that can use tools to send this request.</p>}

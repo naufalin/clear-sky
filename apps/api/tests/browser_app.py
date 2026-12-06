@@ -207,8 +207,10 @@ class BrowserProvider(DeterministicProvider):
                 message = request.messages[-1].content
                 self.stalled.add(message)
                 try:
-                    yield GenerationDelta("Waiting for Stop")
-                    await asyncio.Event().wait()
+                    async with request.measure_step("model_request"):
+                        if message != "Check activity before text":
+                            yield GenerationDelta("Waiting for Stop")
+                        await asyncio.Event().wait()
                 finally:
                     self.stalled.discard(message)
             case "test-closure":

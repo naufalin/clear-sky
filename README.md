@@ -42,6 +42,8 @@ Create your first user with the commands in [Set up local accounts](#set-up-loca
 Chat and Compare fill the browser viewport. Replies and composers keep a narrower reading width on wide screens.
 The composer starts in the center of a new chat and moves below the replies after you send your first message.
 
+**Activity** shows model requests and tool steps while a reply runs. Expand a finished run to review its steps. If a step fails, the timeline shows the error and any available retry. Compare shows a timeline in each lane.
+
 Press **⌘ Enter** in the message field to send. Press **Enter** to add a line.
 
 Use the sidebar icon to hide or show conversation history. Clear Sky remembers your desktop choice in this browser. On a phone, open the sidebar when you need it. Press **Escape** or select outside it to close it.
@@ -300,7 +302,7 @@ Set `TEST_CSV_SANDBOX=1` when you run the Python and browser suites to include c
 
 `GET /api/models` returns the default provider, its selectable models, and their reasoning options. The `groups` list describes the provider catalogs. Each group has a `provider_id`, a status, a `selectable` flag, a `tools_enabled` flag, and model entries. Check the model's `supports_tools` flag for artifact and CSV support.
 
-Run records include the selected `provider` and the ordered `steps` list. Older runs have `provider: null`. A step has a `kind`, `status`, `duration_ms`, and available `usage` and `cost`. Runs saved before step recording have an empty list. Failed runs include `provider_error` when Clear Sky can identify a provider error.
+Run records include the selected `provider` and the ordered `steps` list. Older runs have `provider: null`. A step has a `kind`, `status`, `duration_ms`, and available `usage` and `cost`. A model request can also record an `artifact_action` of `create` or `revise`. Runs saved before step recording have an empty list. Failed runs include `provider_error` when Clear Sky can identify a provider error.
 
 `GET /api/model-runs/{run_id}` includes `csv_analysis` with the saved `code` and `result_json` when available. `result_json` contains the serialized JSON from the Python step. The browser requests these details when you expand the Python section.
 
@@ -310,7 +312,7 @@ Run records include the selected `provider` and the ordered `steps` list. Older 
 
 Set `csv_attachment` to an object with `filename` and `content` to attach a CSV to a conversation. The `start` event and the saved conversation return `csv_file` with its filename and size.
 
-The server sends JSON in Server-Sent Events. Each event includes a model run ID. The `start` event includes the conversation ID, saved user message, and initial run details. The `delta` event contains new reply text. The `tool_started` event gives the tool action. A remote CSV run sends `analyze_csv` and then `summarize_csv` for a chat reply or `create` for an artifact. A retry that reuses saved JSON starts at the second action. Terminal events include saved run details and, on completion, the saved reply.
+The server sends JSON in Server-Sent Events. Each event includes a model run ID. The `start` event includes the conversation ID, saved user message, and initial run details. The `delta` event contains new reply text. The `run_steps` event carries the current ordered list of recorded steps for that run. The `tool_started` event gives the tool action. A remote CSV run sends `analyze_csv` and then `summarize_csv` for a chat reply or `create` for an artifact. A retry that reuses saved JSON starts at the second action. Terminal events include saved run details and, on completion, the saved reply.
 
 `POST /api/model-runs/{run_id}/retry` starts a new run for the latest failed turn. Send a JSON object with optional `provider`, `model`, and `reasoning_effort` fields. The API reuses the provider from the failed run when you omit it. The stream returns the existing user message. When the retry reuses a saved CSV result, its run settings include `csv_result_run_id` with the ID of the run that computed it.
 

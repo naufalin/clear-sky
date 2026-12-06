@@ -171,13 +171,28 @@ test("retries a failed CSV summary from the saved Python result", async ({ page 
     name: "sales.csv", mimeType: "text/csv", buffer: Buffer.from("region,amount\nEast,17\nWest,25\n"),
   });
   await sendChat(page, "Sum the amount in this CSV for the summary retry check");
-  const retry = page.getByRole("button", { name: "Retry failed turn" });
+  const failedActivity = page.getByRole("region", { name: "Run activity" })
+    .filter({ has: page.getByRole("button", { name: /Activity Failed/ }) });
+  const pythonStep = failedActivity.getByRole("listitem").filter({ hasText: "Run Python on CSV" });
+  const summaryStep = failedActivity.getByRole("listitem").filter({ hasText: "Summarize CSV results" });
+  const retry = summaryStep.getByRole("button", { name: "Retry failed turn" });
   await expect(retry).toBeEnabled();
-  await expect(page.getByRole("alert")).toContainText("HTTP 502");
+  await expect(pythonStep).toContainText("Completed");
+  await expect(summaryStep).toContainText("Failed");
+  await expect(summaryStep.getByRole("alert")).toContainText("HTTP 502");
   await page.reload();
+  await expect(pythonStep).toContainText("Completed");
+  await expect(retry).toBeEnabled();
   await selectModel(page, "Router tools alternate");
   await retry.click();
   await expect(page.getByRole("log").getByText("The amount column totals 42.", { exact: true })).toBeVisible();
+  const newActivity = page.getByRole("region", { name: "Run activity" })
+    .filter({ has: page.getByRole("button", { name: /Activity Completed/ }) });
+  const completed = newActivity.getByRole("button", { name: /Activity Completed/ });
+  await expect(completed).toHaveAttribute("aria-expanded", "false");
+  await completed.click();
+  await expect(newActivity.getByRole("listitem")).toHaveCount(1);
+  await expect(newActivity.getByRole("listitem")).toContainText("Summarize CSV results");
   const id = new URL(page.url()).searchParams.get("conversation");
   const response = await page.request.get(`/api/conversations/${id}`);
   await expect(response).toBeOK();

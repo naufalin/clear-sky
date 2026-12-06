@@ -80,6 +80,7 @@ class RunStep(BaseModel):
     kind: RunStepKind
     status: RunStepStatus
     duration_ms: int | None = None
+    artifact_action: Literal["create", "revise"] | None = None
     usage: TokenUsage | None = None
     cost: RunCost | None = None
 

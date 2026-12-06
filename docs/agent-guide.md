@@ -26,6 +26,7 @@ There are two streams. The model provider sends events to Python. FastAPI then s
 | --- | --- |
 | `start` | The saved user message, conversation ID, and new run. |
 | `delta` | A piece of reply text to append. |
+| `run_steps` | The current ordered list of steps and their states. The activity timeline updates from this list. |
 | `tool_started` | A progress action such as `analyze_csv`, `summarize_csv`, `create`, or `revise`. |
 | `completed`, `failed`, `cancelled`, or `interrupted` | The final run record. A successful turn includes the saved assistant message. |
 
@@ -123,7 +124,7 @@ The model picker gets its list from `GET /api/models`. Clear Sky can read catalo
 
 ## 6. Read failures, retries, and usage
 
-Open the run details under the reply. Each step shows where the work stopped. These are the common step sequences for successful remote runs:
+Open **Activity** above the reply to see where the work stopped. Each Compare lane has its own timeline. Open the run details to inspect the Python code, computed JSON, and metrics. These are the common step sequences for successful remote runs:
 
 | User request | Saved steps | Remote requests |
 | --- | --- | --- |
