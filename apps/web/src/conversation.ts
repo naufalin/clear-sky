@@ -122,6 +122,7 @@ export interface RunStep {
   status: "running" | RunOutcome;
   duration_ms: number | null;
   artifact_action?: "create" | "revise" | null;
+  reasoning_summary?: string | null;
   usage: Usage | null;
   cost: Cost | null;
 }
@@ -217,13 +218,26 @@ interface SendMessage extends ModelSelection {
 }
 
 type RunFinishedEvent = { type: RunOutcome; run_id: string; run: ModelRun; message: Message | null };
+type RunActivityUpdate =
+  | { type: "run_steps"; run_id: string; steps: RunStep[] }
+  | { type: "reasoning_summary"; run_id: string; step_index: number; text: string };
 
 export type ReplyEvent =
   | { type: "start"; run_id: string; conversation_id: string; message: Message; run: ModelRun; csv_file: CsvFile | null }
   | { type: "delta"; run_id: string; text: string }
   | { type: "tool_started"; run_id: string; action: ToolAction }
-  | { type: "run_steps"; run_id: string; steps: RunStep[] }
+  | RunActivityUpdate
   | RunFinishedEvent;
+
+export function updateRunActivity(runs: ModelRun[], update: RunActivityUpdate): ModelRun[] {
+  return runs.map((run) => {
+    if (run.id !== update.run_id) return run;
+    const steps = update.type === "run_steps" ? update.steps
+      : run.steps?.map((step, index) => index === update.step_index
+        ? { ...step, reasoning_summary: update.text } : step);
+    return { ...run, steps };
+  });
+}
 
 export function isRunFinished(event: ReplyEvent): event is RunFinishedEvent {
   return event.type !== "start" && "run" in event;

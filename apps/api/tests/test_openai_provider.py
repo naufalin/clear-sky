@@ -31,6 +31,7 @@ from clear_sky.generation import (
     CsvContinuation,
     GenerationDelta,
     GenerationFinished,
+    GenerationReasoningSummary,
     GenerationRequest,
     GenerationStarted,
     GenerationToolCall,
@@ -424,6 +425,7 @@ class OpenAIProviderTests(unittest.IsolatedAsyncioTestCase):
             self.assertNotIn("LocalOnlyValue", http_request.content.decode())
             payload = json.loads(http_request.content)
             self.assertFalse(payload["store"])
+            self.assertEqual(payload["reasoning"], {"summary": "concise"})
             payloads.append(payload)
             if len(payloads) == 1:
                 self.assertTrue(any(tool["name"] == CSV_TOOL_NAME for tool in payload["tools"]))
@@ -434,7 +436,24 @@ class OpenAIProviderTests(unittest.IsolatedAsyncioTestCase):
                     {
                         "type": "response.completed",
                         "sequence_number": 0,
-                        "response": completion(output=[call]),
+                        "response": completion(
+                            output=[
+                                {
+                                    "id": "rs_initial",
+                                    "type": "reasoning",
+                                    "summary": [
+                                        {
+                                            "type": "summary_text",
+                                            "text": "Plan the CSV computation.",
+                                        }
+                                    ],
+                                    "content": [
+                                        {"type": "reasoning_text", "text": "Private text fixture"}
+                                    ],
+                                },
+                                call,
+                            ]
+                        ),
                     }
                 ]
             else:
@@ -449,15 +468,47 @@ class OpenAIProviderTests(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual(payload["input"][-1]["content"], "Second turn")
                 events = [
                     {
-                        "type": "response.output_text.delta",
+                        "type": "response.reasoning_text.delta",
                         "sequence_number": 0,
-                        "item_id": "msg_example",
+                        "item_id": "rs_summary",
                         "output_index": 0,
+                        "content_index": 0,
+                        "delta": "Private delta fixture",
+                    },
+                    {
+                        "type": "response.reasoning_summary_text.delta",
+                        "sequence_number": 1,
+                        "item_id": "rs_summary",
+                        "output_index": 0,
+                        "summary_index": 0,
+                        "delta": "Check the ",
+                    },
+                    {
+                        "type": "response.reasoning_summary_text.delta",
+                        "sequence_number": 2,
+                        "item_id": "rs_summary",
+                        "output_index": 0,
+                        "summary_index": 0,
+                        "delta": "computed values.",
+                    },
+                    {
+                        "type": "response.reasoning_summary_text.done",
+                        "sequence_number": 3,
+                        "item_id": "rs_summary",
+                        "output_index": 0,
+                        "summary_index": 0,
+                        "text": "Check the computed values.",
+                    },
+                    {
+                        "type": "response.output_text.delta",
+                        "sequence_number": 4,
+                        "item_id": "msg_example",
+                        "output_index": 1,
                         "content_index": 0,
                         "delta": "Final reply",
                         "logprobs": [],
                     },
-                    {"type": "response.completed", "sequence_number": 1, "response": completion()},
+                    {"type": "response.completed", "sequence_number": 5, "response": completion()},
                 ]
             return Response(
                 200,
@@ -477,7 +528,11 @@ class OpenAIProviderTests(unittest.IsolatedAsyncioTestCase):
                     event
                     async for event in provider.stream(
                         replace(
-                            request, csv_file=csv_file, require_csv=True, record_step=record_step
+                            request,
+                            csv_file=csv_file,
+                            require_csv=True,
+                            record_step=record_step,
+                            include_reasoning_summary=True,
                         )
                     )
                 ]
@@ -489,6 +544,10 @@ class OpenAIProviderTests(unittest.IsolatedAsyncioTestCase):
         )
         self.assertEqual(
             [event.text for event in events if isinstance(event, GenerationDelta)], ["Final reply"]
+        )
+        self.assertEqual(
+            [event.text for event in events if isinstance(event, GenerationReasoningSummary)],
+            ["Plan the CSV computation.", "Check the", "Check the computed values."],
         )
         result = events[-1]
         assert isinstance(result, GenerationFinished)
@@ -571,6 +630,18 @@ class OpenAIProviderTests(unittest.IsolatedAsyncioTestCase):
         ):
             provider = OpenAIProvider(client, (MODEL, luna))
             luna_request = replace(request, model=luna)
+            with_summary = replace(luna_request, include_reasoning_summary=True)
+            self.assertEqual(
+                provider.request_input(with_summary)["reasoning"],
+                {"effort": "low", "summary": "concise"},
+            )
+            self.assertEqual(
+                provider.request_input(replace(with_summary, reasoning_effort="none"))["reasoning"],
+                {"effort": "none"},
+            )
+            self.assertNotIn(
+                "reasoning", provider.request_input(replace(with_summary, model="gpt-4.1"))
+            )
             self.assertEqual(await provider.count_input_tokens(luna_request), 100)
             result = [event async for event in provider.stream(luna_request)][-1]
             self.assertEqual(provider.settings_for(luna)["reasoning_effort"], "low")

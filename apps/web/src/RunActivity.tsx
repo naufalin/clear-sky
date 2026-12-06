@@ -1,4 +1,5 @@
 import { useId, useState } from "react";
+import Markdown from "react-markdown";
 import { runStatusLabels, toolProgress, type ModelRun, type RunStep, type ToolAction } from "./conversation";
 import { WorkspaceIcon } from "./WorkspaceIcon";
 import "./run-activity.css";
@@ -17,6 +18,7 @@ const actionLabels: Record<ToolAction, string> = {
 };
 
 const timeFormat = new Intl.NumberFormat(undefined, { maximumFractionDigits: 1 });
+const summaryElements = ["p", "strong", "em", "code", "ul", "ol", "li"];
 
 function duration(ms: number) {
   return ms < 1000 ? `${timeFormat.format(ms)} ms` : `${timeFormat.format(ms / 1000)} s`;
@@ -87,6 +89,14 @@ export function RunActivity({ run, tool, stopping, hasReply = false, retry }: {
                     {step.duration_ms !== null && ` · ${duration(step.duration_ms)}`}
                   </span>
                 </div>
+                {step.reasoning_summary && (
+                  <div className="run-reasoning-summary" aria-live="off">
+                    <strong>Reasoning summary</strong>
+                    <Markdown skipHtml allowedElements={summaryElements} unwrapDisallowed>
+                      {step.reasoning_summary}
+                    </Markdown>
+                  </div>
+                )}
                 {index === steps.length - 1 && endedAtStep && notice}
               </li>
             ))}

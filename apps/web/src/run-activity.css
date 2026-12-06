@@ -31,14 +31,14 @@
   border-inline-start: 1px solid var(--line);
 }
 
-.run-activity-panel ol { margin: 0; padding: 0; list-style: none; }
+.run-activity-panel > ol { margin: 0; padding: 0; list-style: none; }
 
-.run-activity-panel li {
+.run-activity-panel > ol > li {
   position: relative;
   padding-block: 0.18rem;
 }
 
-.run-activity-panel li::before {
+.run-activity-panel > ol > li::before {
   content: "";
   position: absolute;
   inset-block-start: 0.65rem;
@@ -49,13 +49,13 @@
   background: var(--muted);
 }
 
-.run-activity-panel li[data-status="running"]::before {
+.run-activity-panel > ol > li[data-status="running"]::before {
   border: 1px solid var(--accent);
   background: var(--canvas);
 }
 
-.run-activity-panel li[data-status="completed"]::before { background: var(--accent); }
-.run-activity-panel li[data-status="failed"]::before { background: var(--danger); }
+.run-activity-panel > ol > li[data-status="completed"]::before { background: var(--accent); }
+.run-activity-panel > ol > li[data-status="failed"]::before { background: var(--danger); }
 
 .run-activity-row {
   display: flex;
@@ -67,6 +67,18 @@
 .run-activity-row span:first-child { color: var(--ink); overflow-wrap: anywhere; }
 .run-activity-row span:last-child { font-size: 0.78rem; font-variant-numeric: tabular-nums; }
 .run-activity-panel li[data-status="failed"] .run-activity-row span:last-child { color: var(--danger); }
+
+.run-reasoning-summary {
+  margin-block: 0.25rem 0.45rem;
+  padding: 0.5rem 0.65rem;
+  border-radius: 0.4rem;
+  background: var(--soft);
+  overflow-wrap: anywhere;
+}
+
+.run-reasoning-summary > strong { font-size: 0.76rem; }
+.run-reasoning-summary > :is(p, ul, ol) { margin-block: 0.3rem 0; }
+.run-reasoning-summary :is(ul, ol) { padding-inline-start: 1.2rem; }
 
 .run-activity-note { margin: 0; padding-block: 0.2rem; }
 .run-activity-error { display: grid; gap: 0.35rem; padding-block: 0.35rem; justify-items: start; }

@@ -154,6 +154,33 @@ test("shows a live model step before text and restores the cancelled activity", 
   await expect(activity.getByRole("listitem")).toContainText("Cancelled");
 });
 
+test("shows a reasoning summary before reply text and keeps it after Stop", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto("/");
+  await selectModel(page, "test-reasoning-summary");
+  await page.getByRole("textbox", { name: "Message" }).fill("Stop after reasoning summary");
+  await page.getByRole("button", { name: "Send" }).click();
+
+  const activity = page.getByRole("region", { name: "Run activity" });
+  await expect(activity.getByText("Reasoning summary", { exact: true })).toBeVisible();
+  await expect(activity.getByText("Compare both cases before answering.")).toBeVisible();
+  await expect(page.getByText("The cases give the same result.")).toHaveCount(0);
+
+  await page.getByRole("button", { name: "Stop", exact: true }).click();
+  const cancelled = activity.getByRole("button", { name: /Activity Cancelled/ });
+  await expect(cancelled).toBeVisible();
+  await page.reload();
+  await cancelled.click();
+  await expect(activity.getByText("Compare both cases before answering.")).toBeVisible();
+  const id = new URL(page.url()).searchParams.get("conversation");
+  const response = await page.request.get(`/api/conversations/${id}`);
+  const saved = await response.json();
+  expect(saved.messages).toHaveLength(1);
+  expect(saved.model_runs[0]).toMatchObject({
+    first_text_ms: null, steps: [{ status: "cancelled", reasoning_summary: "Compare both cases before answering." }],
+  });
+});
+
 test("keeps failed and interrupted runs visible after reload", async ({ page }) => {
   await page.goto("/");
   const message = page.getByRole("textbox", { name: "Message" });

@@ -38,6 +38,7 @@ from clear_sky.generation import (
     GenerationFinished,
     GenerationMetrics,
     GenerationProvider,
+    GenerationReasoningSummary,
     GenerationRequest,
     GenerationStarted,
     GenerationToolStarted,
@@ -74,6 +75,7 @@ from clear_sky.schemas import (
     ReplyEvent,
     RetryRun,
     RunFinished,
+    RunReasoningSummary,
     RunStarted,
     RunStepsChanged,
     SendMessage,
@@ -814,6 +816,7 @@ class Conversations:
             revision=source,
             revision_requested=revision_requested,
             reasoning_effort=body.reasoning_effort,
+            include_reasoning_summary=owner_id is not None,
             csv_file=csv_input,
             require_csv=require_csv and csv_input is not None,
             csv_continuation=csv_continuation,
@@ -885,8 +888,13 @@ class Conversations:
         if step.status == "running":
             turn.steps.append(step)
         else:
-            action = turn.steps[-1].artifact_action
-            turn.steps[-1] = step.model_copy(update={"artifact_action": action}) if action else step
+            previous = turn.steps[-1]
+            turn.steps[-1] = step.model_copy(
+                update={
+                    "artifact_action": previous.artifact_action,
+                    "reasoning_summary": previous.reasoning_summary,
+                }
+            )
             turn.step_started_at = None
         if analysis is not None:
             turn.pending_csv_analysis = analysis
@@ -1052,6 +1060,17 @@ class Conversations:
                             if turn.first_text_ms is None:
                                 turn.first_text_ms = turn.elapsed_ms()
                             yield TextDelta(run_id=started.run_id, text=event.text)
+                    elif isinstance(event, GenerationReasoningSummary):
+                        if turn.steps and turn.steps[-1].kind in PROVIDER_REQUEST_STEPS:
+                            step = turn.steps[-1]
+                            turn.steps[-1] = step.model_copy(
+                                update={"reasoning_summary": event.text}
+                            )
+                            yield RunReasoningSummary(
+                                run_id=started.run_id,
+                                step_index=len(turn.steps) - 1,
+                                text=event.text,
+                            )
                     elif isinstance(event, GenerationToolStarted):
                         if tool_action != event.action:
                             tool_action = event.action

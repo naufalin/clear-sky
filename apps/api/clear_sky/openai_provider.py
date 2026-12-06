@@ -29,6 +29,7 @@ from clear_sky.generation import (
     GenerationDelta,
     GenerationEvent,
     GenerationFinished,
+    GenerationReasoningSummary,
     GenerationRequest,
     GenerationSettings,
     GenerationStarted,
@@ -42,6 +43,7 @@ from clear_sky.pricing import estimate_openai_cost
 from clear_sky.provider_http import PROVIDER_STREAM_ERROR, provider_stream
 
 MAX_OUTPUT_TOKENS = 4096
+MAX_REASONING_SUMMARY_CHARS = 2048
 DEFAULT_EFFORTS: dict[str, ReasoningEffort] = {"gpt-6-luna": "low"}
 STANDARD_EFFORTS: tuple[ReasoningEffort, ...] = ("low", "medium", "high", "xhigh")
 MINI_EFFORTS: tuple[ReasoningEffort, ...] = ("none", *STANDARD_EFFORTS)
@@ -64,6 +66,13 @@ def response_text(response: Response) -> str:
         if item.type == "message"
         for part in item.content
     )
+
+
+def reasoning_summary(parts: dict[tuple[int, int], str]) -> str:
+    text = "\n\n".join(part for _, part in sorted(parts.items()) if part.strip()).strip()
+    if len(text) <= MAX_REASONING_SUMMARY_CHARS:
+        return text
+    return text[: MAX_REASONING_SUMMARY_CHARS - 1].rstrip() + "…"
 
 
 def result_from_response(
@@ -195,8 +204,18 @@ class OpenAIProvider:
             "tools": tools,
             "parallel_tool_calls": False,
         }
-        if (effort := request.reasoning_effort or DEFAULT_EFFORTS.get(request.model)) is not None:
-            options["reasoning"] = {"effort": effort}
+        effort = request.reasoning_effort or DEFAULT_EFFORTS.get(request.model)
+        reasoning: Reasoning = {}
+        if effort is not None:
+            reasoning["effort"] = effort
+        if (
+            request.include_reasoning_summary
+            and request.model in REASONING_OPTIONS
+            and effort != "none"
+        ):
+            reasoning["summary"] = "concise"
+        if reasoning:
+            options["reasoning"] = reasoning
         if forced is not None:
             options["tool_choice"] = {"type": "function", "name": forced}
         return options
@@ -240,9 +259,27 @@ class OpenAIProvider:
         async with provider_stream(stream):
             artifact_started = False
             csv_started = False
+            summary_requested = bool(options.get("reasoning", {}).get("summary"))
+            summary_parts: dict[tuple[int, int], str] = {}
+            published_summary = ""
             async for event in stream:
                 if event.type == "response.created":
                     yield GenerationStarted(event.response.model)
+                elif summary_requested and (
+                    event.type == "response.reasoning_summary_text.delta"
+                    or event.type == "response.reasoning_summary_text.done"
+                ):
+                    key = (event.output_index, event.summary_index)
+                    text = (
+                        summary_parts.get(key, "") + event.delta
+                        if event.type == "response.reasoning_summary_text.delta"
+                        else event.text
+                    )
+                    summary_parts[key] = text[: MAX_REASONING_SUMMARY_CHARS + 1]
+                    summary = reasoning_summary(summary_parts)
+                    if summary != published_summary:
+                        published_summary = summary
+                        yield GenerationReasoningSummary(summary)
                 elif (
                     event.type == "response.output_text.delta"
                     or event.type == "response.refusal.delta"
@@ -266,6 +303,16 @@ class OpenAIProvider:
                     or event.type == "response.failed"
                     or event.type == "response.incomplete"
                 ):
+                    if summary_requested:
+                        for output_index, item in enumerate(event.response.output):
+                            if item.type == "reasoning":
+                                for summary_index, part in enumerate(item.summary):
+                                    summary_parts[output_index, summary_index] = part.text[
+                                        : MAX_REASONING_SUMMARY_CHARS + 1
+                                    ]
+                        summary = reasoning_summary(summary_parts)
+                        if summary != published_summary:
+                            yield GenerationReasoningSummary(summary)
                     result = result_from_response(
                         event.response,
                         completed=event.type == "response.completed",

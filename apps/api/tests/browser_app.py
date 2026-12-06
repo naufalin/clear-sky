@@ -17,6 +17,7 @@ from clear_sky.generation import (
     GenerationDelta,
     GenerationEvent,
     GenerationFinished,
+    GenerationReasoningSummary,
     GenerationRequest,
     GenerationToolCall,
     GenerationToolStarted,
@@ -104,6 +105,7 @@ class BrowserProvider(DeterministicProvider):
         "test-ordinary-answer",
         "test-agent-controls",
         "test-csv-html-failure",
+        "test-reasoning-summary",
     )
 
     def __init__(self) -> None:
@@ -116,6 +118,12 @@ class BrowserProvider(DeterministicProvider):
 
     async def stream(self, request: GenerationRequest) -> AsyncGenerator[GenerationEvent, None]:
         match request.model:
+            case "test-reasoning-summary":
+                async with request.measure_step("model_request"):
+                    yield GenerationReasoningSummary("Compare both cases before answering.")
+                    if request.messages[-1].content == "Stop after reasoning summary":
+                        await asyncio.Event().wait()
+                yield GenerationFinished(text="The cases give the same result.")
             case "test-agent-controls":
                 yield GenerationToolStarted("create")
                 await asyncio.sleep(0.6)

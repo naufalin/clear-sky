@@ -168,6 +168,13 @@ class RunStepsChanged(BaseModel):
     steps: list[RunStep]
 
 
+class RunReasoningSummary(BaseModel):
+    type: Literal["reasoning_summary"] = "reasoning_summary"
+    run_id: UUID
+    step_index: int
+    text: str
+
+
 class RunFinished(BaseModel):
     type: Literal["completed", "failed", "cancelled", "interrupted"]
     run_id: UUID
@@ -175,7 +182,9 @@ class RunFinished(BaseModel):
     message: MessageView | None = None
 
 
-ReplyEvent = RunStarted | TextDelta | ToolStarted | RunStepsChanged | RunFinished
+ReplyEvent = (
+    RunStarted | TextDelta | ToolStarted | RunStepsChanged | RunReasoningSummary | RunFinished
+)
 
 
 class ComparisonSummary(BaseModel):

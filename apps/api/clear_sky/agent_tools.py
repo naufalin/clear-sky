@@ -27,6 +27,7 @@ from clear_sky.generation import (
     GenerationEvent,
     GenerationFinished,
     GenerationMetrics,
+    GenerationReasoningSummary,
     GenerationRequest,
     GenerationStarted,
     GenerationToolCall,
@@ -233,7 +234,11 @@ class ToolResponse[Options]:
 
 
 type ToolEvent[Options] = (
-    GenerationStarted | GenerationDelta | GenerationToolStarted | ToolResponse[Options]
+    GenerationStarted
+    | GenerationDelta
+    | GenerationReasoningSummary
+    | GenerationToolStarted
+    | ToolResponse[Options]
 )
 type ToolStream[Options] = Callable[[Options], AsyncGenerator[ToolEvent[Options], None]]
 
@@ -415,7 +420,9 @@ async def stream_csv_summary[Options](
                             else result.cost,
                         )
                         break
-                    if isinstance(event, (GenerationStarted, GenerationDelta)):
+                    if isinstance(
+                        event, (GenerationStarted, GenerationDelta, GenerationReasoningSummary)
+                    ):
                         yield event
         except OpenAIError as error:
             step.status = "failed"
@@ -449,7 +456,7 @@ async def stream_csv_artifact[Options](
                     if isinstance(event, ToolResponse):
                         finished = event
                         break
-                    if isinstance(event, GenerationStarted):
+                    if isinstance(event, (GenerationStarted, GenerationReasoningSummary)):
                         yield event
         except OpenAIError as error:
             step.status = "failed"

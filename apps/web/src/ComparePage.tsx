@@ -6,7 +6,7 @@ import {
   comparisonUrl, listComparisons, loadComparison, sideNames, sides, streamComparison,
   type AgentSettings, type Comparison, type ComparisonSummary, type Pair, type Side,
 } from "./comparison";
-import { isRunFinished, loadModels, modelCanUseTools, modelSelectionFor, reasoningFor, retryReply, selectableModelGroup, stopRun, type CsvAttachment, type ModelCatalog, type ReplyEvent } from "./conversation";
+import { isRunFinished, loadModels, modelCanUseTools, modelSelectionFor, reasoningFor, retryReply, selectableModelGroup, stopRun, updateRunActivity, type CsvAttachment, type ModelCatalog, type ReplyEvent } from "./conversation";
 import { CsvAttachmentControl } from "./CsvAttachmentControl";
 import { SignOutButton } from "./SessionGate";
 import { WorkspaceIcon } from "./WorkspaceIcon";
@@ -48,10 +48,8 @@ function applyReply(lane: LaneState, event: ReplyEvent): LaneState {
     case "tool_started":
       return { ...lane, tool: event.action, reply: event.action === "summarize_csv" ? "" : lane.reply };
     case "run_steps":
-      return {
-        ...lane,
-        runs: lane.runs.map((run) => run.id === event.run_id ? { ...run, steps: event.steps } : run),
-      };
+    case "reasoning_summary":
+      return { ...lane, runs: updateRunActivity(lane.runs, event) };
     default:
       return {
         ...lane, reply: "", tool: null, stopping: false,

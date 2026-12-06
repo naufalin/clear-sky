@@ -27,6 +27,7 @@ There are two streams. The model provider sends events to Python. FastAPI then s
 | `start` | The saved user message, conversation ID, and new run. |
 | `delta` | A piece of reply text to append. |
 | `run_steps` | The current ordered list of steps and their states. The activity timeline updates from this list. |
+| `reasoning_summary` | The current summary text for a model step, if the provider supplies one. |
 | `tool_started` | A progress action such as `analyze_csv`, `summarize_csv`, `create`, or `revise`. |
 | `completed`, `failed`, `cancelled`, or `interrupted` | The final run record. A successful turn includes the saved assistant message. |
 
@@ -119,6 +120,8 @@ All three providers implement the `GenerationProvider` interface. That interface
 | Deterministic | Uses local code for predictable replies and demo artifacts. Its CSV path runs a fixed row-count program. It uses zero remote model requests. | `DeterministicProvider` in [generation.py](../apps/api/clear_sky/generation.py). |
 
 Both remote providers use `run_tools()` for the CSV flow. When the result is a text summary, both build fresh model inputs with the computed data. [Shared tool flow](../apps/api/clear_sky/agent_tools.py).
+
+OpenAI can also send a **Reasoning summary** during a model request. Clear Sky assembles the provider's summary events, shows the text in **Activity**, and saves it with that model step. The final answer comes through its own text events and becomes the assistant message. [OpenAI stream reader](../apps/api/clear_sky/openai_provider.py), [saving run steps](../apps/api/clear_sky/conversations.py).
 
 The model picker gets its list from `GET /api/models`. Clear Sky can read catalogs from OpenAI and OpenRouter. It filters the OpenAI list to models it supports. For OpenRouter, the catalog's tool flags determine which models can use CSVs and artifacts. Read [model_discovery.py](../apps/api/clear_sky/model_discovery.py) when a model is missing or its attachment button is disabled. [OpenAI setup](../README.md#use-openai), [OpenRouter setup](../README.md#use-openrouter).
 

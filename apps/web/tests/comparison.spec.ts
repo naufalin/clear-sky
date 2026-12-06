@@ -155,6 +155,22 @@ test("keeps the other lane running and rejects a second send while the pair is b
   await expect(right.getByText("Completed · deterministic", { exact: true })).toBeVisible();
 });
 
+test("restores a saved reasoning summary in the lane that produced it", async ({ page }) => {
+  await page.goto("/compare");
+  await setAgent(page, "Agent A", "test-reasoning-summary");
+  await setAgent(page, "Agent B", "deterministic");
+  await sendToBoth(page, "Compare the two cases");
+  const left = page.getByRole("region", { name: "Agent A", exact: true });
+  const right = page.getByRole("region", { name: "Agent B", exact: true });
+  await expect(left.getByText("The cases give the same result.")).toBeVisible();
+  await expect(right.getByText("You said: Compare the two cases")).toBeVisible();
+  await page.reload();
+  await left.getByRole("button", { name: /Activity Completed/ }).click();
+  await right.getByRole("button", { name: /Activity Completed/ }).click();
+  await expect(left.getByText("Compare both cases before answering.")).toBeVisible();
+  await expect(right.getByText("Reasoning summary", { exact: true })).toHaveCount(0);
+});
+
 test("settles both saved runs when the comparison tab disconnects", async ({ page, context }) => {
   await page.goto("/compare");
   await setAgent(page, "Agent A", "test-stall");

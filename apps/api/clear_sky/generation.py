@@ -81,6 +81,7 @@ class RunStep(BaseModel):
     status: RunStepStatus
     duration_ms: int | None = None
     artifact_action: Literal["create", "revise"] | None = None
+    reasoning_summary: str | None = None
     usage: TokenUsage | None = None
     cost: RunCost | None = None
 
@@ -143,6 +144,7 @@ class GenerationRequest:
     revision: RevisionSource | None = None
     revision_requested: bool = False
     reasoning_effort: ReasoningEffort | None = None
+    include_reasoning_summary: bool = False
     csv_file: CsvAttachment | None = None
     require_csv: bool = False
     csv_continuation: CsvContinuation | None = None
@@ -197,6 +199,11 @@ class GenerationDelta:
 
 
 @dataclass(frozen=True)
+class GenerationReasoningSummary:
+    text: str
+
+
+@dataclass(frozen=True)
 class GenerationToolStarted:
     action: ToolAction
 
@@ -229,6 +236,7 @@ class GenerationFinished:
 GenerationEvent = (
     GenerationStarted
     | GenerationDelta
+    | GenerationReasoningSummary
     | GenerationToolStarted
     | GenerationMetrics
     | GenerationFinished

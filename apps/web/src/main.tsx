@@ -3,7 +3,7 @@ import { createRoot } from "react-dom/client";
 
 import {
   effortLabels, indexRunHistory, loadConversation, loadModels, modelCanUseTools, modelSelectionFor, reasoningFor,
-  retryReply, selectableModelGroup, stopRun, streamReply,
+  retryReply, selectableModelGroup, stopRun, streamReply, updateRunActivity,
   type ArtifactVersion, type CsvAttachment, type CsvFile, type Message, type ModelCatalog, type ModelRun,
   type ModelSelection, type ReasoningEffort, type ReplyEvent, type ToolAction,
 } from "./conversation";
@@ -260,9 +260,8 @@ function App({ username }: { username: string }) {
             if (update.action === "summarize_csv") setReply("");
             continue;
           }
-          if (update.type === "run_steps") {
-            setRuns((previous) => previous.map((run) => run.id === update.run_id
-              ? { ...run, steps: update.steps } : run));
+          if (update.type === "run_steps" || update.type === "reasoning_summary") {
+            setRuns((previous) => updateRunActivity(previous, update));
             continue;
           }
           setReply("");
