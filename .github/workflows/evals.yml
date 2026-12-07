@@ -38,7 +38,7 @@ jobs:
       - name: Download the Python sandbox image
         run: docker pull "$(uv run --locked python -c 'from clear_sky.csv_analysis import SANDBOX_IMAGE; print(SANDBOX_IMAGE)')"
       - name: Build the Excel sandbox image
-        run: docker build -t clear-sky-xlsx:1 sandbox/xlsx
+        run: docker build -t clear-sky-xlsx:2 sandbox/xlsx
       - name: Test the API and artifact evals
         env:
           TEST_CSV_SANDBOX: "1"

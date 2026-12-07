@@ -28,7 +28,9 @@ function duration(ms: number) {
   return ms < 1000 ? `${timeFormat.format(ms)} ms` : `${timeFormat.format(ms / 1000)} s`;
 }
 
-function stepLabel(step: RunStep, hasReply: boolean) {
+function stepLabel(step: RunStep, hasReply: boolean, revising: boolean) {
+  if (revising && step.kind === "csv_generation") return step.status === "running" ? "Revising CSV file…" : "Revise CSV file";
+  if (revising && step.kind === "xlsx_generation") return step.status === "running" ? "Revising Excel workbook…" : "Revise Excel workbook";
   const action = step.artifact_action ?? stepActions[step.kind];
   if (action) return step.status === "running" ? toolProgress[action] : actionLabels[action];
   if (step.status !== "running") return "Model request";
@@ -88,7 +90,7 @@ export function RunActivity({ run, tool, stopping, hasReply = false, retry }: {
             {steps.map((step, index) => (
               <li key={index} data-status={step.status}>
                 <div className="run-activity-row">
-                  <span>{stepLabel(step, hasReply)}</span>
+                  <span>{stepLabel(step, hasReply, typeof run.settings?.revision_source_version_id === "string")}</span>
                   <span>{runStatusLabels[step.status]}
                     {step.duration_ms !== null && ` · ${duration(step.duration_ms)}`}
                   </span>

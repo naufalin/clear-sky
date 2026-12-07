@@ -47,7 +47,7 @@ export async function loadComparison(id: string, signal?: AbortSignal): Promise<
 export function streamComparison(body: {
   comparison_id: string | null;
   content: string;
-  agents: Pair<AgentSettings>;
+  agents: Pair<AgentSettings & { revision_artifact_id?: string }>;
   csv_attachment?: CsvAttachment;
 }): AsyncGenerator<ComparisonEvent> {
   return streamEvents<ComparisonEvent>("/api/comparisons/stream", body);

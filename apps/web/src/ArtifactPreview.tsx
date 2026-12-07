@@ -1,13 +1,15 @@
 import { artifactVersionPath, type ArtifactVersion } from "./conversation";
 import { WorkspaceIcon } from "./WorkspaceIcon";
 
-export function ArtifactDownload({ artifact, conversationId }: {
+export function ArtifactDownload({ artifact, conversationId, onRevise, disabled }: {
   artifact: ArtifactVersion;
   conversationId: string;
+  onRevise?: () => void;
+  disabled?: boolean;
 }) {
   const format = artifact.filename?.toLowerCase().endsWith(".xlsx") ? "Excel" : "CSV";
   return (
-    <section className="artifact" aria-label={artifact.title}>
+    <section className="artifact" aria-label={`${artifact.title} version ${artifact.version}`}>
       <div className="artifact-header">
         <a className="artifact-open artifact-download" download
           href={`${artifactVersionPath(conversationId, artifact.id)}/download`}
@@ -15,9 +17,10 @@ export function ArtifactDownload({ artifact, conversationId }: {
           <span className="artifact-mark"><WorkspaceIcon name="download" /></span>
           <span className="artifact-card-title">
             <strong>{artifact.filename}</strong>
-            <small>Download {format}</small>
+            <small>Download {format} · Version {artifact.version}</small>
           </span>
         </a>
+        {onRevise && <button type="button" aria-label={`Revise ${artifact.title}`} onClick={onRevise} disabled={disabled}>Revise</button>}
       </div>
     </section>
   );

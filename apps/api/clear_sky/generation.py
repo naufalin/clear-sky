@@ -12,9 +12,11 @@ from typing import Literal, Protocol
 from pydantic import BaseModel, ConfigDict
 
 from clear_sky.artifact_tool import (
+    CLARIFICATION,
     HTML_TOOL_NAME,
     REVISE_TOOL_NAME,
     ArtifactReference,
+    FileRevisionSource,
     HtmlRevisionInput,
     RevisionSource,
 )
@@ -133,6 +135,32 @@ with xlsxwriter.Workbook('/tmp/output.xlsx', {'strings_to_formulas': False, 'str
         chart.set_title({'name': header[numeric] + ' by row'})
         summary.insert_chart('D2', chart)
 """
+DEMO_CSV_EDIT = """\
+import csv
+
+with open('/tmp/source.csv', encoding='utf-8-sig', newline='') as source:
+    header, *rows = csv.reader(source)
+with open('/tmp/output.csv', 'w', encoding='utf-8', newline='') as output:
+    writer = csv.writer(output)
+    writer.writerow(header)
+    writer.writerows(reversed(rows))
+"""
+DEMO_XLSX_EDIT = """\
+from openpyxl import load_workbook
+from openpyxl.chart import BarChart, Reference
+
+workbook = load_workbook('/tmp/source.xlsx')
+data = workbook.worksheets[0]
+if data.max_row < 2 or data.max_column < 2:
+    raise ValueError('The workbook needs two columns and at least one row.')
+chart = BarChart()
+chart.title = 'Data overview'
+chart.add_data(Reference(data, min_col=2, min_row=1, max_row=data.max_row), titles_from_data=True)
+chart.set_categories(Reference(data, min_col=1, min_row=2, max_row=data.max_row))
+summary = workbook['Summary'] if 'Summary' in workbook.sheetnames else workbook.create_sheet('Summary')
+summary.add_chart(chart, f'D{2 + 16 * len(summary._charts)}')
+workbook.save('/tmp/output.xlsx')
+"""
 
 
 def requested_file_format(content: str) -> FileFormat | None:
@@ -237,6 +265,7 @@ class GenerationRequest:
     messages: tuple[PromptMessage, ...]
     artifacts: tuple[ArtifactReference, ...] = ()
     revision: RevisionSource | None = None
+    file_revision: FileRevisionSource | None = None
     revision_requested: bool = False
     reasoning_effort: ReasoningEffort | None = None
     include_reasoning_summary: bool = False
@@ -251,6 +280,8 @@ class GenerationRequest:
 
     @property
     def file_format(self) -> FileFormat | None:
+        if self.file_revision is not None:
+            return self.file_revision.file.format
         if self.revision_requested:
             return None
         return (
@@ -258,6 +289,11 @@ class GenerationRequest:
             if self.file_correction
             else requested_file_format(self.messages[-1].content)
         )
+
+    @property
+    def revision_target(self) -> ArtifactReference | None:
+        source = self.file_revision or self.revision
+        return source.artifact if source else None
 
     @property
     def requests_csv_artifact(self) -> bool:
@@ -509,16 +545,34 @@ class DeterministicProvider:
     async def stream_file_export(
         self, request: GenerationRequest, file_format: FileFormat
     ) -> AsyncGenerator[GenerationEvent, None]:
+        revision = request.file_revision
+        source = revision.file if revision else None
+        code = DEMO_XLSX_EXPORT if file_format == "xlsx" else DEMO_CSV_EXPORT
+        if source is not None:
+            prompt = request.messages[-1].content.casefold()
+            if len(request.messages) >= 3 and request.messages[-2].content == CLARIFICATION:
+                prompt = request.messages[-3].content.casefold() + " " + prompt
+            if file_format == "xlsx" and "chart" in prompt:
+                code = DEMO_XLSX_EDIT
+            elif file_format == "csv" and "reverse" in prompt and "row" in prompt:
+                code = DEMO_CSV_EDIT
+            else:
+                yield GenerationFinished(
+                    text=(
+                        "The deterministic model can reverse CSV rows or add a chart to a workbook. "
+                        "Select a tool-enabled remote model for other edits."
+                    )
+                )
+                return
         async with request.measure_step("model_request"):
             program = FileExportProgram(
-                filename=f"sample.{file_format}",
-                code=DEMO_XLSX_EXPORT if file_format == "xlsx" else DEMO_CSV_EXPORT,
+                filename=source.filename if source else f"sample.{file_format}", code=code
             )
         yield GenerationToolStarted(FILE_TOOL_NAMES[file_format])
         generate = generate_xlsx if file_format == "xlsx" else generate_csv
         async with request.measure_step(FILE_STEPS[file_format]) as step:
             try:
-                exported = await generate(request.csv_file, program)
+                exported = await generate(request.csv_file, program, source=source)
             except CsvAnalysisError as error:
                 step.status = "failed"
                 result = GenerationFinished(text=None, csv_error=str(error))

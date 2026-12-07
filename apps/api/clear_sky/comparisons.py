@@ -108,6 +108,7 @@ class Comparisons:
                             provider=agent.provider,
                             system_prompt=agent.system_prompt,
                             reasoning_effort=agent.reasoning_effort,
+                            revision_artifact_id=agent.revision_artifact_id,
                             csv_attachment=body.csv_attachment,
                         ),
                         owner_id=owner_id,

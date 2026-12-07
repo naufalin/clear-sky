@@ -19,14 +19,19 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from sqlalchemy.orm import aliased, defer, load_only, undefer
 
 from clear_sky.artifact_tool import (
+    CLARIFICATION,
+    FILE_ANSWER,
     HTML_TOOL_NAME,
     REVISE_TOOL_NAME,
     ArtifactReference,
+    FileRevisionSource,
     HtmlArtifactInput,
     HtmlRevisionInput,
     RevisionSource,
+    file_revision_candidates,
     is_revision_request,
     named_revision_target,
+    normalized_words,
 )
 from clear_sky.csv_analysis import CsvAnalysisDetails, CsvAttachment, validate_json_result
 from clear_sky.file_export import FILE_LABELS, FileExport
@@ -92,7 +97,6 @@ REVISION_ERROR = "Could not revise the HTML artifact."
 ARTIFACT_OUTPUT_LIMIT = (
     "The artifact reached the output limit. Ask for a smaller page in a follow-up."
 )
-CLARIFICATION = "Which artifact should I revise? Name it or select Revise on its card."
 
 
 class RevisionConflict(ValueError):
@@ -140,12 +144,17 @@ async def artifact_references(
         .scalar_subquery()
     )
     versions = await session.scalars(
-        artifact_versions_for(conversation_id).where(
-            ArtifactVersion.version == latest, ArtifactVersion.filename.is_(None)
-        )
+        artifact_versions_for(conversation_id).where(ArtifactVersion.version == latest)
     )
     return tuple(
-        ArtifactReference(version.artifact_id, version.id, version.version, version.title)
+        ArtifactReference(
+            version.artifact_id,
+            version.id,
+            version.version,
+            version.title,
+            version.filename,
+            version.message_id,
+        )
         for version in versions
     )
 
@@ -155,14 +164,21 @@ async def save_artifact_version(
     conversation_id: UUID,
     message_id: int,
     change: HtmlArtifactInput | FileExport,
-    revision: RevisionSource | None,
+    revision: ArtifactReference | None,
 ) -> ArtifactVersionView:
-    if isinstance(change, HtmlRevisionInput):
-        if revision is None or change.artifact_id != revision.artifact.artifact_id:
+    if revision is not None:
+        if not (
+            isinstance(change, HtmlRevisionInput)
+            and revision.filename is None
+            or isinstance(change, FileExport)
+            and revision.filename is not None
+        ):
+            raise RevisionConflict()
+        if isinstance(change, HtmlRevisionInput) and change.artifact_id != revision.artifact_id:
             raise RevisionConflict()
         artifact = await session.scalar(
             select(Artifact)
-            .where(Artifact.id == change.artifact_id, Artifact.conversation_id == conversation_id)
+            .where(Artifact.id == revision.artifact_id, Artifact.conversation_id == conversation_id)
             .with_for_update()
         )
         if artifact is None:
@@ -173,10 +189,12 @@ async def save_artifact_version(
             .order_by(ArtifactVersion.version.desc())
             .limit(1)
         )
-        if latest != revision.artifact.version_id:
+        if latest != revision.version_id:
             raise RevisionConflict()
-        version_number = revision.artifact.version + 1
+        version_number = revision.version + 1
     else:
+        if isinstance(change, HtmlRevisionInput):
+            raise RevisionConflict()
         artifact = Artifact(conversation_id=conversation_id)
         session.add(artifact)
         await session.flush()
@@ -281,12 +299,17 @@ def accept_tool_result(turn: ActiveTurn, result: GenerationFinished) -> None:
         turn.tool_error = result.csv_error
         return
     request = turn.request
-    if result.file_export is not None and not request.revision_requested:
-        turn.artifact = result.file_export
+    if (file := result.file_export) is not None:
+        if request.revision_requested and (
+            request.file_revision is None or request.file_revision.file.format != file.format
+        ):
+            turn.tool_error = "The revised file must use the selected artifact's format."
+        else:
+            turn.artifact = file
         return
     if (
         request.revision_requested
-        and request.revision is None
+        and request.revision_target is None
         and not result.tool_failed
         and (result.text or result.tool_calls)
         and all(call.name == HTML_TOOL_NAME for call in result.tool_calls)
@@ -314,7 +337,10 @@ def accept_tool_result(turn: ActiveTurn, result: GenerationFinished) -> None:
         elif call.name == REVISE_TOOL_NAME:
             error = REVISION_ERROR
             change = HtmlRevisionInput.model_validate_json(call.arguments)
-            if not any(item.artifact_id == change.artifact_id for item in turn.request.artifacts):
+            if not any(
+                item.artifact_id == change.artifact_id and not item.filename
+                for item in request.artifacts
+            ):
                 raise RevisionConflict()
             if source is None:
                 ask_for_artifact_target(turn, result)
@@ -681,6 +707,7 @@ class Conversations:
         csv_continuation = None
         csv_result_run_id = None
         retry_requires_csv = False
+        retry_source_version = None
         if conversation_id is None:
             first_line = body.content.partition("\n")[0]
             title = " ".join(first_line.split())[:MAX_CONVERSATION_TITLE_LENGTH].rstrip()
@@ -720,6 +747,7 @@ class Conversations:
                 retry_message = await session.get(Message, latest.user_message_id)
                 assert retry_message is not None
                 previous_settings = latest.settings or {}
+                retry_source_version = previous_settings.get("revision_source_version_id")
                 retry_requires_csv = previous_settings.get("require_csv") is True or any(
                     step.get("kind") == "python_execution" for step in latest.steps
                 )
@@ -770,20 +798,46 @@ class Conversations:
                 raise HTTPException(
                     status_code=404, detail="Artifact not found in this conversation."
                 )
-        elif artifacts and not require_csv and export_format is None and saved_analysis is None:
+        elif (
+            artifacts
+            and body.csv_attachment is None
+            and export_format is None
+            and saved_analysis is None
+        ):
             named = named_revision_target(body.content, artifacts)
-            if is_revision_request(body.content, named_target=named is not None):
-                revision_requested = True
-                target = named
-            else:
-                answer = named_revision_target(body.content, artifacts, clarification=True)
-                if (
-                    answer is not None
-                    and history
-                    and (history[-1].role, history[-1].content) == ("assistant", CLARIFICATION)
-                ):
-                    revision_requested = True
-                    target = answer
+            last_reply = history[-1] if history and history[-1].role == "assistant" else None
+            if last_reply is not None and last_reply.content == CLARIFICATION:
+                target = named_revision_target(body.content, artifacts, clarification=True)
+                if target is None and FILE_ANSWER.fullmatch(normalized_words(body.content)):
+                    choices = file_revision_candidates(body.content, artifacts, last_reply_id=None)
+                    if choices and len(choices) == 1:
+                        target = choices[0]
+                revision_requested = target is not None
+            if not revision_requested and is_revision_request(
+                body.content, named_target=named is not None
+            ):
+                refers_to_attachment = saved_csv is not None and (
+                    re.search(r"\b(?:attached|uploaded)\b", body.content, re.IGNORECASE) is not None
+                    or saved_csv.filename.casefold() in body.content.casefold()
+                )
+                if not refers_to_attachment:
+                    choices = file_revision_candidates(
+                        body.content, artifacts, last_reply_id=last_reply.id if last_reply else None
+                    )
+                    if named is not None and named.filename:
+                        revision_requested, target = True, named
+                    elif named is None and choices is not None:
+                        revision_requested = True
+                        target = choices[0] if len(choices) == 1 else None
+                    elif not require_csv:
+                        revision_requested, target = True, named
+
+        if isinstance(retry_source_version, str) and (
+            target is None or str(target.version_id) != retry_source_version
+        ):
+            raise HTTPException(
+                status_code=409, detail="The artifact has a newer version. Select Revise again."
+            )
 
         tools_enabled = provider.supports_tools_for(model)
         summary_retry = csv_continuation is not None and csv_continuation.kind == "summary"
@@ -807,15 +861,25 @@ class Conversations:
                 )
 
         source = None
+        file_revision = None
         settings = provider.settings_for(model, body.reasoning_effort)
         if csv_result_run_id is not None:
             settings["csv_result_run_id"] = csv_result_run_id
         if target is not None:
-            html = await session.scalar(
-                select(ArtifactVersion.html).where(ArtifactVersion.id == target.version_id)
-            )
-            assert html is not None
-            source = RevisionSource(target, html)
+            if target.filename:
+                data = await session.scalar(
+                    select(ArtifactVersion.file_content).where(
+                        ArtifactVersion.id == target.version_id
+                    )
+                )
+                assert data is not None
+                file_revision = FileRevisionSource(target, FileExport(target.filename, data))
+            else:
+                html = await session.scalar(
+                    select(ArtifactVersion.html).where(ArtifactVersion.id == target.version_id)
+                )
+                assert html is not None
+                source = RevisionSource(target, html)
             settings["revision_source_version_id"] = str(target.version_id)
 
         if body.csv_attachment is not None:
@@ -849,6 +913,7 @@ class Conversations:
             messages=(*inputs, PromptMessage(role="user", content=body.content)),
             artifacts=artifacts,
             revision=source,
+            file_revision=file_revision,
             revision_requested=revision_requested,
             reasoning_effort=body.reasoning_effort,
             include_reasoning_summary=owner_id is not None,
@@ -983,7 +1048,8 @@ class Conversations:
                     assert turn.result is not None
                     content = turn.result.text
                     if isinstance(turn.artifact, FileExport):
-                        content = f"Created {turn.artifact.filename}."
+                        action = "Revised" if turn.request.file_revision is not None else "Created"
+                        content = f"{action} {turn.artifact.filename}."
                     elif not content and turn.artifact is not None:
                         action = (
                             "Revised" if isinstance(turn.artifact, HtmlRevisionInput) else "Created"
@@ -1006,7 +1072,7 @@ class Conversations:
                                 started.conversation_id,
                                 message.id,
                                 turn.artifact,
-                                turn.request.revision,
+                                turn.request.revision_target,
                             )
                         )
                 run.status = outcome
@@ -1188,9 +1254,7 @@ class Conversations:
                     "Model run %s artifact save error (%s)", started.run_id, type(exc).__name__
                 )
                 if isinstance(turn.artifact, FileExport):
-                    turn.tool_error = (
-                        f"Could not save the generated {FILE_LABELS[turn.artifact.format]}."
-                    )
+                    turn.tool_error = f"Could not save the {FILE_LABELS[turn.artifact.format]}."
                 else:
                     turn.tool_error = (
                         REVISION_ERROR

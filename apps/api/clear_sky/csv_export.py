@@ -54,9 +54,16 @@ def validate_cells(row: list[str]) -> None:
             raise CsvAnalysisError("Prefix formula-like text in the CSV with an apostrophe.")
 
 
-async def generate_csv(file: CsvAttachment | None, program: FileExportProgram) -> FileExport:
+async def generate_csv(
+    file: CsvAttachment | None, program: FileExportProgram, *, source: FileExport | None = None
+) -> FileExport:
     if not program.filename.casefold().endswith(".csv"):
         raise CsvAnalysisError("Use a filename ending in .csv.")
-    data = await run_python_program(file, program, export=CSV_SANDBOX_FILE)
+    data = await run_python_program(
+        file,
+        program,
+        export=CSV_SANDBOX_FILE,
+        source=(source.source_path, source.data) if source else None,
+    )
     validate_export(data)
     return FileExport(program.filename, data)

@@ -12,8 +12,8 @@ XLSX_SANDBOX_FILE = SandboxFile(
     "/tmp/output.xlsx",
     "Excel workbook",
     2 * 1024 * 1024,
-    image="clear-sky-xlsx:1",
-    setup_error="The Excel sandbox is unavailable. Start Docker and build clear-sky-xlsx:1.",
+    image="clear-sky-xlsx:2",
+    setup_error="The Excel sandbox is unavailable. Start Docker and build clear-sky-xlsx:2.",
 )
 XLSX_EXPORT_REQUEST = re.compile(
     r"\b(?:as|to|into)\s+(?:(?:an?|editable|downloadable|microsoft)\s+)*"
@@ -147,9 +147,26 @@ def validate_workbook(data: bytes) -> None:
         raise CsvAnalysisError(INVALID_WORKBOOK) from None
 
 
-async def generate_xlsx(file: CsvAttachment | None, program: FileExportProgram) -> FileExport:
+def worksheet_names(data: bytes) -> list[str]:
+    with ZipFile(io.BytesIO(data)) as archive:
+        workbook = read_workbook_xml(archive, "xl/workbook.xml")
+    return [
+        sheet.attrib["name"]
+        for sheet in workbook.iter(SHEET_NS + "sheet")
+        if "name" in sheet.attrib
+    ]
+
+
+async def generate_xlsx(
+    file: CsvAttachment | None, program: FileExportProgram, *, source: FileExport | None = None
+) -> FileExport:
     if not program.filename.casefold().endswith(".xlsx"):
         raise CsvAnalysisError("Use a filename ending in .xlsx.")
-    data = await run_python_program(file, program, export=XLSX_SANDBOX_FILE)
+    data = await run_python_program(
+        file,
+        program,
+        export=XLSX_SANDBOX_FILE,
+        source=(source.source_path, source.data) if source else None,
+    )
     validate_workbook(data)
     return FileExport(program.filename, data)

@@ -6,7 +6,7 @@ import {
   comparisonUrl, listComparisons, loadComparison, sideNames, sides, streamComparison,
   type AgentSettings, type Comparison, type ComparisonSummary, type Pair, type Side,
 } from "./comparison";
-import { isRunFinished, loadModels, modelCanUseTools, modelSelectionFor, reasoningFor, retryReply, selectableModelGroup, stopRun, updateRunActivity, type CsvAttachment, type ModelCatalog, type ReplyEvent } from "./conversation";
+import { isRunFinished, loadModels, modelCanUseTools, modelSelectionFor, reasoningFor, retryReply, selectableModelGroup, stopRun, updateRunActivity, type ArtifactVersion, type CsvAttachment, type ModelCatalog, type ReplyEvent } from "./conversation";
 import { CsvAttachmentControl } from "./CsvAttachmentControl";
 import { SignOutButton } from "./SessionGate";
 import { WorkspaceIcon } from "./WorkspaceIcon";
@@ -78,6 +78,7 @@ export function ComparePage() {
   const [mobileLane, setMobileLane] = useState<Side>(0);
   const [settingsSide, setSettingsSide] = useState<Side | null>(null);
   const [artifact, setArtifact] = useState<ArtifactSelection | null>(null);
+  const [revisions, setRevisions] = useState<Pair<ArtifactVersion | null>>([null, null]);
   const comparisonId = comparison?.id ?? null;
   const running = lanes.some(activeRun);
   const recovering = running && !sending && retrying === null;
@@ -85,6 +86,10 @@ export function ComparePage() {
   const modelGroups = agents?.map((agent) => selectableModelGroup(catalog, agent));
   const readyToRun = modelGroups?.every(Boolean) ?? false;
   const canUseTools = agents?.every((agent) => modelCanUseTools(catalog, agent)) ?? false;
+  const hasRevision = revisions.some(Boolean);
+  const revisionNeedsTools = agents !== null && sides.some(
+    (side) => revisions[side] !== null && !modelCanUseTools(catalog, agents[side]),
+  );
   const sharedCsv = lanes[0].csv ?? lanes[1].csv;
 
   function updateLane(side: Side, update: (lane: LaneState) => LaneState) {
@@ -93,6 +98,11 @@ export function ComparePage() {
 
   function reusePrompt(content: string) {
     setDraft((current) => current.trim() ? `${current}\n\n${content}` : content);
+    composer.current?.focus();
+  }
+
+  function reviseFile(side: Side, version: ArtifactVersion) {
+    setRevisions((current) => replaceSide(current, side, version));
     composer.current?.focus();
   }
 
@@ -147,7 +157,8 @@ export function ComparePage() {
   async function send(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const content = draft.trim();
-    if (loading || busy || !agents || !readyToRun || (pendingCsv && !canUseTools) || !content) return;
+    if (loading || busy || !agents || !readyToRun || revisionNeedsTools ||
+      (pendingCsv && (!canUseTools || hasRevision)) || !content) return;
     setSending(true);
     setDraft("");
     setError("");
@@ -157,13 +168,17 @@ export function ComparePage() {
     let reconcile = false;
     try {
       for await (const update of streamComparison({
-        comparison_id: comparisonId, content, agents, csv_attachment: pendingCsv ?? undefined,
+        comparison_id: comparisonId, content, agents: [
+          { ...agents[0], revision_artifact_id: revisions[0]?.artifact_id },
+          { ...agents[1], revision_artifact_id: revisions[1]?.artifact_id },
+        ], csv_attachment: pendingCsv ?? undefined,
       })) {
         if (update.type === "comparison") {
           const saved = update.comparison;
           acceptedId = saved.id;
           setComparison(saved);
           setPendingCsv(null);
+          setRevisions([null, null]);
           setRecent((items) => [saved, ...items.filter((item) => item.id !== saved.id)]);
           history.replaceState(null, "", comparisonUrl(saved.id));
         } else if (update.type === "lane_error") {
@@ -268,7 +283,9 @@ export function ComparePage() {
               canEdit={Boolean(agents) && !busy} selectedVersion={artifact?.side === side ? artifact.version.id : undefined}
               canRetry={!busy} retrying={retrying === side} onRetry={() => void retry(side)}
               onSettings={() => setSettingsSide(side)} onStop={() => void stop(side)}
-              onArtifact={(version) => setArtifact({ side, version })} onReuse={reusePrompt} />
+              onArtifact={(version) => setArtifact({ side, version })} onReuse={reusePrompt}
+              onRevise={(version) => reviseFile(side, version)}
+              canRevise={!loading && !busy && !pendingCsv && Boolean(agents && modelCanUseTools(catalog, agents[side]))} />
           ))}
         </div>
         <footer className="composer-wrap compare-composer-wrap">
@@ -277,7 +294,16 @@ export function ComparePage() {
             {error && <p role="alert">{error}</p>}
             {catalog && !readyToRun && <p role="status">Choose an available model for each agent.</p>}
             {pendingCsv && !canUseTools && <p role="status">Both agents need a model that can use tools to send a CSV.</p>}
+            {revisionNeedsTools && <p role="status">Choose a model that can use tools to revise the file.</p>}
             {sending && !running && <p role="status">Starting both agents…</p>}
+            {sides.map((side) => {
+              const version = revisions[side];
+              return version && <div className="revision-target" key={side}>
+                <span>{sideNames[side]} · Revising {version.title}</span>
+                <button type="button" aria-label={`Clear ${sideNames[side]} revision`} disabled={busy}
+                  onClick={() => setRevisions((current) => replaceSide(current, side, null))}>Clear</button>
+              </div>;
+            })}
             <label className="visually-hidden" htmlFor="compare-message">Message both agents</label>
             <textarea id="compare-message" ref={composer} rows={2} placeholder={comparison ? "Ask both agents a follow-up…" : "Send the same prompt to both agents…"}
               value={draft} onChange={(event) => setDraft(event.target.value)}
@@ -288,13 +314,13 @@ export function ComparePage() {
                 if (!event.repeat) event.currentTarget.form?.requestSubmit();
               }} />
             <div className="compare-composer-controls">
-              <CsvAttachmentControl attached={sharedCsv} pending={pendingCsv} disabled={loading || busy || (!canUseTools && !pendingCsv)}
+              <CsvAttachmentControl attached={sharedCsv} pending={pendingCsv} disabled={loading || busy || hasRevision || (!canUseTools && !pendingCsv)}
                 loading={readingCsv} onChange={setPendingCsv} onLoading={setReadingCsv} onError={setError} />
               {retrying === null && (sending || running)
                 ? <button type="button" className="compare-button" disabled={!stopAvailable}
                   onClick={() => { void Promise.all(sides.map(stop)); }}>Stop both</button>
                 : <button type="submit" className="compare-primary" aria-keyshortcuts="Meta+Enter"
-                  disabled={loading || busy || !readyToRun || Boolean(pendingCsv && !canUseTools) || !draft.trim()}>
+                  disabled={loading || busy || !readyToRun || revisionNeedsTools || Boolean(pendingCsv && !canUseTools) || !draft.trim()}>
                   Send to both <WorkspaceIcon name="send" />
                 </button>}
             </div>

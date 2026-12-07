@@ -3,7 +3,7 @@ import { ArtifactDownload, ArtifactPreview } from "./ArtifactPreview";
 import { MessageActions } from "./MessageActions";
 import { type AgentSettings, type Side, sideNames } from "./comparison";
 import {
-  effortLabels, indexRunHistory, providerLabels, type ArtifactVersion, type Conversation, type CsvFile,
+  effortLabels, indexRunHistory, latestFileVersions, providerLabels, type ArtifactVersion, type Conversation, type CsvFile,
   type Message, type ModelRun, type ToolAction,
 } from "./conversation";
 import { ModelRunDetails, ModelRunMetrics } from "./ModelRunDetails";
@@ -37,6 +37,7 @@ export function activeRun(lane: LaneState): ModelRun | undefined {
 
 export function CompareLane({
   side, lane, settings, canEdit, canRetry, retrying, selectedVersion, onSettings, onStop, onRetry, onArtifact, onReuse,
+  canRevise, onRevise,
 }: {
   side: Side;
   lane: LaneState;
@@ -50,6 +51,8 @@ export function CompareLane({
   onRetry: () => void;
   onArtifact: (artifact: ArtifactVersion) => void;
   onReuse: (content: string) => void;
+  canRevise: boolean;
+  onRevise: (artifact: ArtifactVersion) => void;
 }) {
   const scroll = useRef<HTMLDivElement>(null);
   const follow = useRef(true);
@@ -58,6 +61,7 @@ export function CompareLane({
   const label = sideNames[side];
   const conversationId = lane.id;
   const runHistory = indexRunHistory(lane.runs);
+  const latestFiles = latestFileVersions(lane.messages);
 
   useEffect(() => {
     if (scroll.current && follow.current) scroll.current.scrollTop = scroll.current.scrollHeight;
@@ -94,7 +98,9 @@ export function CompareLane({
                 {message.role === "user" ? <p>{message.content}</p> : <ReplyMarkdown content={message.content} />}
               </article>
               {conversationId && message.artifacts.map((version) => version.filename ? (
-                <ArtifactDownload key={version.id} artifact={version} conversationId={conversationId} />
+                <ArtifactDownload key={version.id} artifact={version} conversationId={conversationId}
+                  onRevise={latestFiles.get(version.artifact_id) === version.id ? () => onRevise(version) : undefined}
+                  disabled={!canRevise} />
               ) : (
                 <ArtifactPreview key={version.id} artifact={version} open={selectedVersion === version.id}
                   onOpen={() => onArtifact(version)} />

@@ -14,6 +14,7 @@ from clear_sky.artifact_tool import (
 from clear_sky.csv_analysis import CSV_TOOL_NAME
 from clear_sky.file_export import FILE_TOOL_NAMES
 from clear_sky.generation import (
+    DEMO_XLSX_EDIT,
     DEMO_XLSX_EXPORT,
     DeterministicProvider,
     GenerationDelta,
@@ -288,11 +289,22 @@ def router_tool_call(
     prompt = messages[-1]["content"]
     if tool == FILE_TOOL_NAMES["xlsx"]:
         repair = "Write a valid .xlsx" in messages[0]["content"]
-        code = (
-            DEMO_XLSX_EXPORT
-            if repair
-            else "from pathlib import Path\nPath('/tmp/output.xlsx').write_text('incomplete')"
-        )
+        invalid = "from pathlib import Path\nPath('/tmp/output.xlsx').write_text('incomplete')"
+        if "/tmp/source.xlsx" in messages[0]["content"]:
+            assert json.loads(
+                messages[-2]["content"].removeprefix("Saved file metadata (data): ")
+            ) == {
+                "filename": "sales.xlsx",
+                "version": 2 if "check the retry" in prompt else 1,
+                "worksheets": ["Data", "Summary"],
+            }
+            code = (
+                invalid
+                if "check the retry" in prompt and model == "vendor/router-tools"
+                else DEMO_XLSX_EDIT
+            )
+        else:
+            code = DEMO_XLSX_EXPORT if repair else invalid
         return tool, json.dumps({"filename": "sales.xlsx", "code": code})
     if tool == FILE_TOOL_NAMES["csv"]:
         repair = "same number of columns" in messages[0]["content"]

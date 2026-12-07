@@ -39,6 +39,10 @@ class FileExport:
     def format(self) -> FileFormat:
         return "xlsx" if self.filename.casefold().endswith(".xlsx") else "csv"
 
+    @property
+    def source_path(self) -> str:
+        return f"/tmp/source.{self.format}"
+
 
 @dataclass(frozen=True)
 class FileCorrection:

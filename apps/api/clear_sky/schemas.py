@@ -205,6 +205,7 @@ class ComparisonAgent(BaseModel):
     provider: ProviderId | None = None
     system_prompt: str | None = None
     reasoning_effort: ReasoningEffort | None = None
+    revision_artifact_id: UUID | None = None
 
 
 class SendComparison(BaseModel):

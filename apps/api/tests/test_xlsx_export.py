@@ -6,7 +6,7 @@ from zipfile import ZipFile
 
 from clear_sky.csv_analysis import CsvAnalysisError, CsvAttachment
 from clear_sky.file_export import FileExportProgram
-from clear_sky.generation import DEMO_XLSX_EXPORT, requested_file_format
+from clear_sky.generation import DEMO_XLSX_EDIT, DEMO_XLSX_EXPORT, requested_file_format
 from clear_sky.xlsx_export import (
     MAIN_TYPE,
     REL_NS,
@@ -86,6 +86,30 @@ class WorkbookValidationTests(unittest.TestCase):
     os.environ.get("TEST_XLSX_SANDBOX") == "1", "Requires local Excel sandbox image."
 )
 class WorkbookSandboxTests(unittest.IsolatedAsyncioTestCase):
+    async def test_revision_keeps_the_saved_formula_and_existing_chart(self) -> None:
+        original = await generate_xlsx(
+            None, FileExportProgram(filename="sample.xlsx", code=DEMO_XLSX_EXPORT)
+        )
+        revised = await generate_xlsx(
+            None, FileExportProgram(filename="sample.xlsx", code=DEMO_XLSX_EDIT), source=original
+        )
+        with (
+            ZipFile(io.BytesIO(original.data)) as before,
+            ZipFile(io.BytesIO(revised.data)) as after,
+        ):
+            self.assertNotIn("xl/charts/chart2.xml", before.namelist())
+            self.assertIn("xl/charts/chart1.xml", after.namelist())
+            self.assertIn("xl/charts/chart2.xml", after.namelist())
+            sheet = ElementTree.fromstring(after.read("xl/worksheets/sheet2.xml"))
+            self.assertEqual(
+                sheet.findtext(f".//{SHEET_NS}c[@r='B3']/{SHEET_NS}f"), "SUM(Data!B2:B4)"
+            )
+            data = ElementTree.fromstring(after.read("xl/worksheets/sheet1.xml"))
+            self.assertEqual(data.findtext(f".//{SHEET_NS}c[@r='B2']/{SHEET_NS}v"), "12")
+            header = data.find(f".//{SHEET_NS}c[@r='A1']")
+            assert header is not None
+            self.assertGreater(int(header.get("s", "0")), 0)
+
     async def test_docker_writes_numeric_cells_formulas_styles_and_a_live_chart(self) -> None:
         source = CsvAttachment(
             filename="sales.csv", content="Region,Amount\nEast,11\nWest,23\nEast,8\n"

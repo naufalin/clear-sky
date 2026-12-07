@@ -6,11 +6,14 @@ from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, StringConstraints, field_validator
 
+from clear_sky.file_export import FileExport
+
 HTML_TOOL_NAME = "create_html_artifact"
 REVISE_TOOL_NAME = "revise_html_artifact"
 MAX_HTML_BYTES = 256_000
 CSV_RESULT_ID = "csv-result"
 CSV_RESULT_MARKER = f"<!-- {CSV_RESULT_ID} -->"
+CLARIFICATION = "Which artifact should I revise? Name it or select Revise on its card."
 
 
 class HtmlArtifactInput(BaseModel):
@@ -52,6 +55,8 @@ class ArtifactReference:
     version_id: UUID
     version: int
     title: str
+    filename: str | None = None
+    message_id: int | None = None
 
 
 @dataclass(frozen=True)
@@ -60,19 +65,30 @@ class RevisionSource:
     html: str
 
 
+@dataclass(frozen=True)
+class FileRevisionSource:
+    artifact: ArtifactReference
+    file: FileExport
+
+
 EDIT_VERBS = frozenset(
     {
         "add",
         "adjust",
+        "append",
         "change",
+        "delete",
+        "drop",
         "edit",
         "filter",
         "fix",
+        "freeze",
         "modify",
         "move",
         "remove",
         "rename",
         "replace",
+        "reverse",
         "revise",
         "sort",
         "update",
@@ -80,11 +96,19 @@ EDIT_VERBS = frozenset(
 )
 POLITE_PREFIXES = ("could you ", "would you ", "can you ", "please ")
 NEW_ARTIFACT = re.compile(
-    r"^(?:a new|an additional|another) (?:artifact|calculator|dashboard|page|preview|web page|website)\b"
+    r"^(?:a new|an additional|another) (?:artifact|calculator|csv|dashboard|excel workbook|file|page|preview|spreadsheet|web page|website|workbook|xlsx)\b"
 )
 EDIT_CONTEXT = re.compile(
     r"\b(?:artifact|browser|button|calculator|chart|color|column|dashboard|filter|font|html|"
-    r"label|layout|page|preview|row|stylesheet|table|theme|title)\b"
+    r"csv|file|label|layout|page|preview|row|sheet|spreadsheet|stylesheet|table|theme|title|workbook|xlsx)\b"
+)
+WORKBOOK_MENTION = re.compile(r"\b(?:excel|spreadsheet|workbook|xlsx)\b")
+CSV_MENTION = re.compile(r"\bcsv\b")
+FILE_MENTION = re.compile(r"\b(?:download|file)\b")
+FILE_NAME = re.compile(r"[^\s\"']+\.(?:csv|xlsx)\b", re.IGNORECASE)
+HTML_MENTION = re.compile(r"\b(?:dashboard|html|page|preview|website)\b")
+FILE_ANSWER = re.compile(
+    r"^(?:(?:the|that|this) )?(?:csv(?: file)?|excel workbook|file|spreadsheet|workbook|xlsx)(?: please)?$"
 )
 
 
@@ -97,7 +121,7 @@ def is_revision_request(message: str, *, named_target: bool = False) -> bool:
     while prefix := next((item for item in POLITE_PREFIXES if content.startswith(item)), None):
         content = content.removeprefix(prefix)
     verb, _, rest = content.partition(" ")
-    if verb == "add" and (NEW_ARTIFACT.match(rest) or rest.partition(" ")[0].isdigit()):
+    if verb == "add" and NEW_ARTIFACT.match(rest):
         return False
     if verb == "make" and rest.startswith(("it ", "this ", "that ")):
         return True
@@ -150,3 +174,37 @@ def named_revision_target(
         if content == last_word or (not clarification and f" the {last_word} " in f" {content} "):
             aliases.append(artifact)
     return aliases[0] if len(aliases) == 1 else None
+
+
+def file_revision_candidates(
+    message: str, artifacts: tuple[ArtifactReference, ...], *, last_reply_id: int | None
+) -> tuple[ArtifactReference, ...] | None:
+    files = tuple(artifact for artifact in artifacts if artifact.filename)
+    if not files:
+        return None
+    content = normalized_words(message)
+    if FILE_NAME.search(message):
+        # An explicit filename must match a saved file. A missing name needs clarification.
+        matched = exact_title_matches(
+            content, [(item, normalized_words(item.title)) for item in files]
+        )
+        return tuple(item for item in files if item in matched) if len(matched) > 1 else ()
+    extensions = tuple(
+        extension
+        for pattern, extension in (
+            (WORKBOOK_MENTION, ".xlsx"),
+            (CSV_MENTION, ".csv"),
+        )
+        if pattern.search(content)
+    )
+    if extensions:
+        return tuple(
+            item
+            for item in files
+            if item.filename and item.filename.casefold().endswith(extensions)
+        )
+    if FILE_MENTION.search(content):
+        return files
+    if last_reply_id is not None and not HTML_MENTION.search(content):
+        return tuple(item for item in files if item.message_id == last_reply_id) or None
+    return None

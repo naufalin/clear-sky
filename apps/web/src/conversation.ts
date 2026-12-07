@@ -14,6 +14,16 @@ export interface Message {
   artifacts: ArtifactVersion[];
 }
 
+export function latestFileVersions(messages: Message[]) {
+  const latest = new Map<string, string>();
+  for (const { artifacts } of messages) {
+    for (const artifact of artifacts) {
+      if (artifact.filename) latest.set(artifact.artifact_id, artifact.id);
+    }
+  }
+  return latest;
+}
+
 export interface CatalogModel {
   id: string;
   name: string;

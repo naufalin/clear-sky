@@ -4,6 +4,7 @@ import io
 import json
 import logging
 import os
+from base64 import b64encode
 from contextlib import suppress
 from dataclasses import dataclass
 from typing import Annotated
@@ -24,6 +25,7 @@ logger = logging.getLogger("uvicorn.error").getChild("clear_sky.csv")
 
 # PID 1 owns the files and enforces the deadline even if the Docker client disconnects.
 BOOTSTRAP = """
+import base64
 import json
 import subprocess
 import sys
@@ -33,6 +35,11 @@ payload = json.load(sys.stdin.buffer)
 if payload["csv"] is not None:
     Path("/tmp/input.csv").write_bytes(payload["csv"].encode("utf-8"))
     Path("/tmp/input.csv").chmod(0o444)
+if payload["source"] is not None:
+    source_path, source_base64 = payload["source"]
+    source = Path(source_path)
+    source.write_bytes(base64.b64decode(source_base64))
+    source.chmod(0o444)
 Path("/tmp/analysis.py").write_text(payload["code"], encoding="utf-8")
 Path("/tmp/analysis.py").chmod(0o444)
 file_limit = int(sys.argv[2])
@@ -214,7 +221,11 @@ async def analyze_csv(file: CsvAttachment, program: CsvProgram) -> str:
 
 
 async def run_python_program(
-    file: CsvAttachment | None, program: CsvProgram, *, export: SandboxFile | None = None
+    file: CsvAttachment | None,
+    program: CsvProgram,
+    *,
+    export: SandboxFile | None = None,
+    source: tuple[str, bytes] | None = None,
 ) -> bytes:
     action = f"{export.label} generation" if export else "CSV analysis"
     env = {key: os.environ[key] for key in ("PATH", "HOME", "DOCKER_CONFIG") if key in os.environ}
@@ -277,7 +288,11 @@ async def run_python_program(
                 raise CsvSandboxUnavailable(export.setup_error if export else SANDBOX_UNAVAILABLE)
             created = True
             payload = json.dumps(
-                {"csv": file.content if file is not None else None, "code": program.code},
+                {
+                    "csv": file.content if file is not None else None,
+                    "code": program.code,
+                    "source": (source[0], b64encode(source[1]).decode("ascii")) if source else None,
+                },
                 ensure_ascii=False,
             ).encode("utf-8")
             status, output = await docker_command(

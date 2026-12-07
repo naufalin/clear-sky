@@ -241,7 +241,7 @@ class OpenAIProviderTests(unittest.IsolatedAsyncioTestCase):
             )
             with patch(f"clear_sky.agent_tools.{tool}", return_value=exported) as generate:
                 events = [event async for event in provider.stream(export_request)]
-            generate.assert_awaited_once_with(source, program)
+            generate.assert_awaited_once_with(source, program, source=None)
             await provider.close()
         self.assertIn(GenerationToolStarted(tool), events)
         terminal = events[-1]

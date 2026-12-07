@@ -2,7 +2,7 @@ import { Fragment, useEffect, useRef, useState, type FormEvent } from "react";
 import { createRoot } from "react-dom/client";
 
 import {
-  effortLabels, indexRunHistory, loadConversation, loadModels, modelCanUseTools, modelSelectionFor, reasoningFor,
+  effortLabels, indexRunHistory, latestFileVersions, loadConversation, loadModels, modelCanUseTools, modelSelectionFor, reasoningFor,
   retryReply, selectableModelGroup, stopRun, streamReply, updateRunActivity,
   type ArtifactVersion, type CsvAttachment, type CsvFile, type Message, type ModelCatalog, type ModelRun,
   type ModelSelection, type ReasoningEffort, type ReplyEvent, type ToolAction,
@@ -73,6 +73,7 @@ function App({ username }: { username: string }) {
   const followLatest = useRef(true);
   const waitingForRun = !sending && runs.some((run) => run.status === "running");
   const versions = messages.flatMap((message) => message.artifacts.filter((artifact) => !artifact.filename));
+  const latestFiles = latestFileVersions(messages);
   const selectedArtifact = versions.find((version) => version.id === artifactVersionId) ?? versions.at(-1);
   const showArtifacts = artifactOpen && conversationId !== null && selectedArtifact !== undefined;
   const historyOpen = narrowSidebar ? mobileHistoryOpen : desktopHistoryOpen;
@@ -384,7 +385,9 @@ function App({ username }: { username: string }) {
                     {message.role === "assistant" ? <ReplyMarkdown content={message.content} /> : <p>{message.content}</p>}
                   </article>
                   {conversationId && message.artifacts.map((artifact) => artifact.filename ? (
-                    <ArtifactDownload key={artifact.id} artifact={artifact} conversationId={conversationId} />
+                    <ArtifactDownload key={artifact.id} artifact={artifact} conversationId={conversationId}
+                      onRevise={latestFiles.get(artifact.artifact_id) === artifact.id ? () => reviseArtifact(artifact) : undefined}
+                      disabled={cannotSend || pendingCsv !== null || !canUseTools} />
                   ) : (
                     <ArtifactPreview
                       key={artifact.id}

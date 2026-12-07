@@ -183,7 +183,7 @@ With the deterministic provider, attach a CSV and send **Create an interactive C
 With Docker running, build the Excel sandbox once from the repository root.
 
 ```sh
-docker build -t clear-sky-xlsx:1 apps/api/sandbox/xlsx
+docker build -t clear-sky-xlsx:2 apps/api/sandbox/xlsx
 ```
 
 In Chat or Compare, select a model that supports tools. Ask **Generate a sample Excel workbook with a chart**. Or attach a CSV and ask **Build an Excel workbook with a data sheet, regional totals, and a chart**. Select **Download Excel** on the reply. The file stays available when you reopen the conversation.
@@ -216,7 +216,11 @@ Replace the example names with your library hosts. The app uses the same list in
 
 ### Revise an artifact
 
-Name the artifact in a follow-up, select **Revise** on its card, or select **Revise latest** in the artifact workspace. The agent uses the latest saved version as the source. The reply links to the new version. In OpenAI mode, an edit sends the source HTML as context.
+Name the artifact in a follow-up or select **Revise** on its latest card. For example, ask **Add a chart to sales.xlsx**. The agent uses the latest saved version and saves a new version in the same format. Earlier replies keep their original downloads. In Compare, you can select the revision target in each lane before you send the shared prompt.
+
+CSV and Excel edits use the saved file in local Docker. The model receives the filename, version, and worksheet names. Excel edits use openpyxl. Excel recalculates formulas when you open a revised workbook. Try **Reverse the rows** on a CSV or **Add a chart** on a workbook with the deterministic model. [openpyxl documentation](https://openpyxl.readthedocs.io/en/stable/tutorial.html)
+
+For HTML, you can also select **Revise latest** in the artifact workspace. The model receives the source HTML as context.
 
 If a revision request could refer to several artifacts, the agent asks which one to change. Give its title or select **Revise** on the intended card.
 
@@ -347,7 +351,7 @@ The server sends JSON in Server-Sent Events. Each event includes a model run ID.
 
 `GET /api/comparisons` lists saved pairs. `GET /api/comparisons/{comparison_id}` returns the pair and its two conversations.
 
-`POST /api/comparisons/stream` accepts an optional comparison ID, one prompt, and two agent configurations in lane order. Each agent can specify its own `provider` and `model`. Both agents need CSV support to accept a shared file. The API saves both runs in one transaction. It sends a comparison event, then wraps reply events with a lane index of `0` or `1`. The two runs share a `comparison_turn_id`.
+`POST /api/comparisons/stream` accepts an optional comparison ID, one prompt, and two agent configurations in lane order. Each agent can specify its own `provider`, `model`, and `revision_artifact_id`. A revision target must belong to that lane. Both agents need CSV support to accept a shared file. The API saves both runs in one transaction. It sends a comparison event, then wraps reply events with a lane index of `0` or `1`. The two runs share a `comparison_turn_id`.
 
 For a comparison run, send an empty JSON object to `POST /api/model-runs/{run_id}/retry`.
 
