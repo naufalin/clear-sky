@@ -8,7 +8,7 @@ import {
   type ModelSelection, type ReasoningEffort, type ReplyEvent, type ToolAction,
 } from "./conversation";
 import { ComparePage } from "./ComparePage";
-import { ArtifactPreview } from "./ArtifactPreview";
+import { ArtifactDownload, ArtifactPreview } from "./ArtifactPreview";
 import { ArtifactWorkspace, NARROW_ARTIFACT_LAYOUT, type ArtifactView } from "./ArtifactWorkspace";
 import { ConversationHistory } from "./ConversationHistory";
 import { CsvAttachmentControl } from "./CsvAttachmentControl";
@@ -72,7 +72,7 @@ function App({ username }: { username: string }) {
   const hideHistoryButton = useRef<HTMLButtonElement>(null);
   const followLatest = useRef(true);
   const waitingForRun = !sending && runs.some((run) => run.status === "running");
-  const versions = messages.flatMap((message) => message.artifacts);
+  const versions = messages.flatMap((message) => message.artifacts.filter((artifact) => !artifact.filename));
   const selectedArtifact = versions.find((version) => version.id === artifactVersionId) ?? versions.at(-1);
   const showArtifacts = artifactOpen && conversationId !== null && selectedArtifact !== undefined;
   const historyOpen = narrowSidebar ? mobileHistoryOpen : desktopHistoryOpen;
@@ -275,7 +275,7 @@ function App({ username }: { username: string }) {
           if (update.message) {
             const response = update.message;
             setMessages((previous) => [...previous, response]);
-            const artifact = response.artifacts.at(-1);
+            const artifact = response.artifacts.filter((version) => !version.filename).at(-1);
             if (artifact) openArtifact(artifact);
           }
           return;
@@ -294,7 +294,7 @@ function App({ username }: { username: string }) {
           setCsvFile(saved.csv_file);
           const savedRun = saved.model_runs.find((run) => run.id === runId);
           const artifact = saved.messages.find((message) => message.id === savedRun?.assistant_message_id)
-            ?.artifacts.at(-1);
+            ?.artifacts.filter((version) => !version.filename).at(-1);
           if (artifact) openArtifact(artifact);
         }
       }
@@ -383,7 +383,9 @@ function App({ username }: { username: string }) {
                     </div>
                     {message.role === "assistant" ? <ReplyMarkdown content={message.content} /> : <p>{message.content}</p>}
                   </article>
-                  {conversationId && message.artifacts.map((artifact) => (
+                  {conversationId && message.artifacts.map((artifact) => artifact.filename ? (
+                    <ArtifactDownload key={artifact.id} artifact={artifact} conversationId={conversationId} />
+                  ) : (
                     <ArtifactPreview
                       key={artifact.id}
                       artifact={artifact}

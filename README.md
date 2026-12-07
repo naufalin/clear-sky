@@ -162,6 +162,14 @@ Clear Sky sends the file to a local container with network access disabled. The 
 
 Python computes the data. A second request sends the computed JSON to the model so it can explain the findings in chat. A successful remote CSV answer uses two provider requests. Open the run details to see the Python code, computed JSON, token use, and cost. If the summary request fails, select **Retry failed turn** to reuse the saved result.
 
+### Generate a downloadable CSV
+
+Start the same local Docker sandbox. In Chat or Compare, ask **Generate a sample CSV of products and prices**. To export data from an attachment, attach a CSV and ask **Export the totals by region as CSV**. Use a model that supports tools. The deterministic model saves sample rows or copies the attached rows for local testing.
+
+Select **Download CSV** on the reply. The file stays with the conversation and remains available after you reopen it. Each completed lane in Compare has its own download.
+
+Clear Sky saves one UTF-8 CSV up to 256 KiB per run. The file must have a header and a fixed number of columns. The sandbox reads an attached CSV locally. If validation fails, the model can make one more attempt within your daily request limit. **Activity** shows each attempt and any final error.
+
 ### Create an artifact from a CSV
 
 Attach a CSV and ask for an interactive page based on its data. For example, ask **Total the amount by region and show it in an interactive HTML page with a region filter**. You can also refer to the saved CSV in a follow-up.
@@ -330,6 +338,8 @@ The server sends JSON in Server-Sent Events. Each event includes a model run ID.
 
 For a comparison run, send an empty JSON object to `POST /api/model-runs/{run_id}/retry`.
 
-`GET /api/conversations/{conversation_id}/artifact-versions/{version_id}/preview` returns the saved HTML for that conversation and version. Message attachments contain the version ID, artifact ID, version number, and title.
+`GET /api/conversations/{conversation_id}/artifact-versions/{version_id}/preview` returns the saved HTML for that conversation and version. Message attachments contain the version ID, artifact ID, version number, title, and any download filename.
 
 `GET /api/conversations/{conversation_id}/artifact-versions/{version_id}/source` returns the same document as plain text. The artifact workspace uses this endpoint for source and downloads.
+
+`GET /api/conversations/{conversation_id}/artifact-versions/{version_id}/download` returns the saved CSV as a file attachment. The endpoint requires access to the conversation. The CSV stays with its reply. Its run steps include `csv_generation`, and its tool action is `generate_csv`.

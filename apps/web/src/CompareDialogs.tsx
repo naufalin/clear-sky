@@ -79,7 +79,8 @@ export function CompareArtifact({
   const counterpart = turnId ? otherLane.runs.find(
     (run) => run.comparison_turn_id === turnId && run.assistant_message_id !== null,
   ) : undefined;
-  const otherVersion = otherLane.messages.find((item) => item.id === counterpart?.assistant_message_id)?.artifacts[0];
+  const otherVersion = otherLane.messages.find((item) => item.id === counterpart?.assistant_message_id)
+    ?.artifacts.find((version) => !version.filename);
   useEffect(() => { dialog.current?.showModal(); }, []);
 
   if (!lane.id) return null;
@@ -97,7 +98,8 @@ export function CompareArtifact({
           }}>{sideNames[side]}</button>)}
         {!otherVersion && <span>The other agent has no artifact for this turn.</span>}
       </div>
-      <ArtifactWorkspace conversationId={lane.id} versions={lane.messages.flatMap((item) => item.artifacts)}
+      <ArtifactWorkspace conversationId={lane.id}
+        versions={lane.messages.flatMap((item) => item.artifacts.filter((version) => !version.filename))}
         selected={selection.version} view={view} onSelect={(version) => onSelect({ side: selection.side, version })}
         onView={setView} onClose={() => dialog.current?.close()} />
     </dialog>

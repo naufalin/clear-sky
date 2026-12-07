@@ -22,6 +22,39 @@ async function savedComparison(page: Page): Promise<Comparison> {
   return response.json() as Promise<Comparison>;
 }
 
+test("exports the attached CSV in both lanes and repairs one invalid generated file", async ({ page }) => {
+  test.skip(process.env.TEST_CSV_SANDBOX !== "1", "Requires local Docker and the CSV sandbox image.");
+  await page.goto("/compare");
+  const left = page.getByRole("region", { name: "Agent A", exact: true });
+  const right = page.getByRole("region", { name: "Agent B", exact: true });
+  await setAgent(page, "Agent B", "Router tools");
+  const data = "region,amount\r\nEast,11\r\nWest,23\r\nEast,8\r\n";
+  await page.getByLabel("Attach CSV").setInputFiles({ name: "sales.csv", mimeType: "text/csv", buffer: Buffer.from(data) });
+  await sendToBoth(page, "Export the regional totals as CSV");
+  const sample = left.getByRole("link", { name: "Download sample.csv", exact: true });
+  const totals = right.getByRole("link", { name: "Download regional-totals.csv", exact: true });
+  await expect(sample).toBeVisible();
+  await expect(totals).toBeVisible();
+  await page.reload();
+  const read = async (path: string | null) => (await page.request.get(path!)).text();
+  expect(await read(await sample.getAttribute("href"))).toBe(data);
+  expect(await read(await totals.getAttribute("href"))).toBe("region,total\r\nEast,19\r\nWest,23\r\n");
+
+  let saved = await savedComparison(page);
+  expect(saved.lanes[1].model_runs[0].steps?.map(({ kind, status }) => [kind, status])).toEqual([
+    ["model_request", "completed"], ["csv_generation", "failed"],
+    ["model_request", "completed"], ["csv_generation", "completed"],
+  ]);
+
+  await sendToBoth(page, "Export the totals as CSV and fail both attempts");
+  await expect(right.getByText("Every CSV row must have the same number of columns.", { exact: true })).toBeVisible();
+  await expect(sample).toHaveCount(2);
+  await expect(totals).toHaveCount(1);
+  saved = await savedComparison(page);
+  expect(saved.lanes[1].model_runs[1].steps?.filter((step) => step.kind === "csv_generation")
+    .map((step) => step.status)).toEqual(["failed", "failed"]);
+});
+
 test.describe("message actions on a touch screen", () => {
   test.use({ hasTouch: true, viewport: { width: 390, height: 844 } });
 

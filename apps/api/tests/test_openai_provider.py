@@ -12,7 +12,7 @@ from anyio import CancelScope, create_task_group
 from httpx2 import AsyncByteStream, AsyncClient, MockTransport, Request, Response
 from openai import AsyncOpenAI
 
-from clear_sky.agent_tools import html_tool
+from clear_sky.agent_tools import CSV_EXPORT_TOOL, html_tool
 from clear_sky.artifact_tool import (
     CSV_RESULT_MARKER,
     HTML_TOOL_NAME,
@@ -27,6 +27,7 @@ from clear_sky.csv_analysis import (
     CsvAttachment,
     CsvProgram,
 )
+from clear_sky.csv_export import CSV_EXPORT_TOOL_NAME, CsvExport, CsvExportProgram
 from clear_sky.generation import (
     CsvContinuation,
     GenerationDelta,
@@ -199,6 +200,46 @@ class OpenAIProviderTests(unittest.IsolatedAsyncioTestCase):
         self.assertFalse(result.cost.partial)
         (artifact,) = result.tool_calls
         self.assertIn(data, json.loads(artifact.arguments)["html"])
+
+    async def test_generates_a_file_through_the_responses_tool(self) -> None:
+        source = CsvAttachment(filename="sales.csv", content="region,amount\nLocalOnlyValue,12\n")
+        program = CsvExportProgram(filename="totals.csv", code="print('example program')")
+        exported = CsvExport(program.filename, b"amount\r\n12\r\n")
+        call = {
+            "type": "function_call",
+            "id": "fc_export",
+            "call_id": "call_export",
+            "name": CSV_EXPORT_TOOL_NAME,
+            "status": "completed",
+            "arguments": program.model_dump_json(),
+        }
+
+        def respond(http_request: Request) -> Response:
+            payload = json.loads(http_request.content)
+            self.assertEqual(payload["tool_choice"]["name"], CSV_EXPORT_TOOL_NAME)
+            self.assertEqual([tool["name"] for tool in payload["tools"]], [CSV_EXPORT_TOOL_NAME])
+            self.assertNotIn("LocalOnlyValue", http_request.content.decode())
+            wire = ResponsesWire(
+                [{"type": "response.completed", "response": completion(output=[call])}]
+            )
+            return Response(200, headers={"content-type": "text/event-stream"}, stream=wire)
+
+        async with AsyncClient(transport=MockTransport(respond)) as http:
+            provider = OpenAIProvider(AsyncOpenAI(api_key="test-key", http_client=http), (MODEL,))
+            export_request = replace(
+                request,
+                messages=(PromptMessage(role="user", content="Generate a CSV of total sales"),),
+                csv_file=source,
+                require_csv=True,
+            )
+            with patch("clear_sky.agent_tools.generate_csv", return_value=exported) as generate:
+                events = [event async for event in provider.stream(export_request)]
+            generate.assert_awaited_once_with(source, program)
+            await provider.close()
+        self.assertIn(GenerationToolStarted("generate_csv"), events)
+        terminal = events[-1]
+        assert isinstance(terminal, GenerationFinished)
+        self.assertEqual(terminal.csv_export, exported)
 
     async def test_builds_an_artifact_from_the_csv_result_in_the_same_turn(self) -> None:
         file = CsvAttachment(filename="sales.csv", content="region,amount\nLocalOnlyValue,34\n")
@@ -692,7 +733,7 @@ class OpenAIProviderTests(unittest.IsolatedAsyncioTestCase):
                     "max_output_tokens": MAX_OUTPUT_TOKENS,
                     "store": False,
                     "service_tier": "default",
-                    "tools": [html_tool(hosts)],
+                    "tools": [html_tool(hosts), CSV_EXPORT_TOOL],
                     "parallel_tool_calls": False,
                     "stream": True,
                 },

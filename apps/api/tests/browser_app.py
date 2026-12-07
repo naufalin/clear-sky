@@ -12,6 +12,7 @@ from clear_sky.artifact_tool import (
     HtmlArtifactInput,
 )
 from clear_sky.csv_analysis import CSV_TOOL_NAME
+from clear_sky.csv_export import CSV_EXPORT_TOOL_NAME
 from clear_sky.generation import (
     DeterministicProvider,
     GenerationDelta,
@@ -266,11 +267,32 @@ with open('/tmp/input.csv', encoding='utf-8-sig') as file:
 print(json.dumps({'total': total}))
 """
 
+ROUTER_CSV_EXPORT = """import csv
+from collections import Counter
+
+with open('/tmp/input.csv', encoding='utf-8-sig', newline='') as source:
+    totals = Counter()
+    for row in csv.DictReader(source):
+        totals[row['region']] += int(row['amount'])
+with open('/tmp/output.csv', 'w', encoding='utf-8', newline='') as output:
+    writer = csv.writer(output)
+    writer.writerow(['region', 'total'])
+    writer.writerows(sorted(totals.items()))
+"""
+
 
 def router_tool_call(
     model: str, messages: list[dict[str, str]], tool: str | None
 ) -> tuple[str, str]:
     prompt = messages[-1]["content"]
+    if tool == CSV_EXPORT_TOOL_NAME:
+        repair = "same number of columns" in messages[0]["content"]
+        code = (
+            ROUTER_CSV_EXPORT
+            if repair and "fail both attempts" not in prompt
+            else "from pathlib import Path\nPath('/tmp/output.csv').write_text('region,total\\nWest\\n')"
+        )
+        return tool, json.dumps({"filename": "regional-totals.csv", "code": code})
     if tool == CSV_TOOL_NAME:
         is_artifact = "interactive HTML" in prompt
         return CSV_TOOL_NAME, json.dumps(

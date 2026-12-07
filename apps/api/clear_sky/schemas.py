@@ -26,6 +26,7 @@ class ArtifactVersionView(BaseModel):
     artifact_id: UUID
     version: int
     title: str
+    filename: str | None = None
 
 
 class MessageView(BaseModel):

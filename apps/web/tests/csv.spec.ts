@@ -1,6 +1,7 @@
 import { expect, test } from "@playwright/test";
 import { selectModel } from "./model-picker";
 import { readFileSync } from "node:fs";
+import { browserPassword } from "./browser-auth";
 
 interface CsvEvalFixture {
   id: string;
@@ -11,6 +12,34 @@ interface CsvEvalFixture {
 
 const csvEvalFixtures = readFileSync(new URL("../../../evals/csv-artifact-v1.jsonl", import.meta.url), "utf8")
   .trim().split("\n").slice(1).map((line) => JSON.parse(line) as CsvEvalFixture);
+
+test("downloads a generated CSV from a saved chat and checks its ownership", async ({ page, playwright }) => {
+  test.skip(process.env.TEST_CSV_SANDBOX !== "1", "Requires local Docker and the CSV sandbox image.");
+  await page.goto("/");
+  await page.getByRole("textbox", { name: "Message" }).fill("Generate a sample CSV");
+  await page.getByRole("button", { name: "Send", exact: true }).click();
+  const link = page.getByRole("link", { name: "Download sample.csv", exact: true });
+  await expect(link).toBeVisible();
+  await expect(page.getByRole("region", { name: "Artifact workspace" })).toHaveCount(0);
+  await page.reload();
+  const [download] = await Promise.all([page.waitForEvent("download"), link.click()]);
+  expect(download.suggestedFilename()).toBe("sample.csv");
+  expect(readFileSync(await download.path(), "utf8")).toBe("product,units\r\nNotebook,12\r\nPencil,18\r\n");
+  const path = (await link.getAttribute("href"))!;
+  expect((await page.request.get(path.replace(/download$/, "preview"))).status()).toBe(404);
+
+  const origin = new URL(page.url()).origin;
+  const guest = await playwright.request.newContext({ baseURL: origin, storageState: { cookies: [], origins: [] } });
+  try {
+    expect((await guest.get(path)).status()).toBe(401);
+    await expect(await guest.post("/api/session", {
+      headers: { Origin: origin }, data: { username: "playwright-guest", password: browserPassword },
+    })).toBeOK();
+    expect((await guest.get(path)).status()).toBe(404);
+  } finally {
+    await guest.dispose();
+  }
+});
 
 for (const fixture of csvEvalFixtures) {
   test(`${fixture.id} reveals the expected count in the preview`, async ({ page }) => {

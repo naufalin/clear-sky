@@ -6,7 +6,7 @@ from contextlib import AsyncExitStack, aclosing, asynccontextmanager
 from datetime import UTC, datetime
 from functools import partial
 from typing import Annotated
-from urllib.parse import urlsplit
+from urllib.parse import quote, urlsplit
 from uuid import UUID
 
 import httpx2
@@ -257,6 +257,20 @@ def create_app(
         html = await conversations.read_artifact_html(conversation_id, version_id, owner_id=user.id)
         return PlainTextResponse(
             html, headers={"Cache-Control": "no-store", "X-Content-Type-Options": "nosniff"}
+        )
+
+    @api.get("/conversations/{conversation_id}/artifact-versions/{version_id}/download")
+    async def download_artifact(conversation_id: UUID, version_id: UUID, user: User) -> Response:
+        file = await conversations.read_artifact_file(conversation_id, version_id, owner_id=user.id)
+        filename = quote(file.filename, safe="")
+        return Response(
+            file.data,
+            media_type="text/csv",
+            headers={
+                "Content-Disposition": f"attachment; filename=download.csv; filename*=UTF-8''{filename}",
+                "Cache-Control": "private, no-store",
+                "X-Content-Type-Options": "nosniff",
+            },
         )
 
     @api.get("/model-runs/{run_id}")

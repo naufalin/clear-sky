@@ -39,13 +39,14 @@ On a follow-up, `prepare_turn()` loads the saved chat messages from PostgreSQL a
 
 A **tool** is an action described to the model by the app. The description lists a name, instructions, and the JSON fields the model must supply. When the model selects a tool, it sends a **tool call** with that name and those fields.
 
-Clear Sky decides which tools to offer. It checks the model's support, the attached file, and whether the user requested an artifact edit. The model can choose among tools it receives. The app can also require a specific tool. For example, an attached CSV in a new message requires the CSV tool on a compatible remote model. [Tool definitions and selection](../apps/api/clear_sky/agent_tools.py), [preparing a turn](../apps/api/clear_sky/conversations.py).
+Clear Sky decides which tools to offer. It checks the model's support, the attached file, and whether the user requested an artifact edit. The model can choose among tools it receives. The app can also require a specific tool. A request to export an attached CSV uses `generate_csv`. A question about its data uses `analyze_csv`. [Tool definitions and selection](../apps/api/clear_sky/agent_tools.py), [preparing a turn](../apps/api/clear_sky/conversations.py).
 
 The composer has a **System prompt** field for your own instructions. Clear Sky also adds its own instructions for tool use. For example, changing the composer prompt affects your run. Changing `CSV_SUMMARY_INSTRUCTIONS` in the code affects the app's CSV summary step. [Tool messages](../apps/api/clear_sky/agent_tools.py), [OpenAI input](../apps/api/clear_sky/openai_provider.py), [OpenRouter input](../apps/api/clear_sky/openrouter_provider.py).
 
 | Tool name sent to the model | Arguments from the model | What the app does |
 | --- | --- | --- |
 | `analyze_csv` | Python `code` and a `result_use` of `reply` or `artifact`. | Validates the arguments and runs the code against the attached CSV in local Docker. |
+| `generate_csv` | A `filename` and Python `code`. | Runs the code in local Docker, validates the CSV, and saves a download. |
 | `create_html_artifact` | A `title` and an `html` document. | Checks the arguments, saves version 1, and opens the preview in the browser. |
 | `revise_html_artifact` | An `artifact_id`, a `title`, and a complete revised `html` document. | Checks the target and saves a new version of that artifact. |
 
@@ -54,6 +55,21 @@ The app owns these actions. The model proposes arguments. For remote CSV runs, t
 ### Where the agent loop lives
 
 The useful pattern is **ask the model → execute the action → return the result → finish**. This is the part of the agent flow that resembles ReAct. In Clear Sky, `run_tools()` implements the tool sequence in Python. The program follows a defined path for each tool. For a text-only answer, the first call can finish the run. For a CSV summary, the app makes a second call with the result and an empty tool list. [Agent control flow](../apps/api/clear_sky/agent_tools.py).
+
+### How a CSV becomes a download
+
+The model writes a Python program. The sandbox gives it access to the attached file at `/tmp/input.csv` when one is present. The program writes `/tmp/output.csv`. Clear Sky checks the file and saves it in the same database transaction as the reply. During a correction, Clear Sky sends the validation error to the model. The input and output files stay in Clear Sky. [CSV validation](../apps/api/clear_sky/csv_export.py), [artifact storage](../apps/api/clear_sky/conversations.py).
+
+```mermaid
+flowchart LR
+  Request[User asks for a CSV] --> Model[Model writes Python]
+  Model --> Sandbox[Sandbox writes a CSV]
+  Sandbox --> Check[Clear Sky validates the file]
+  Check -->|Valid| Saved[Save the reply and download]
+  Check -->|First correctable error| Repair[Model writes corrected Python]
+  Repair --> Sandbox
+  Check -->|Final error| Failed[Save failed run]
+```
 
 ## 3. Follow one CSV analysis
 

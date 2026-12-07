@@ -5,6 +5,7 @@ const paths = {
   search: "m20 20-4.5-4.5M17 11a6 6 0 1 1-12 0 6 6 0 0 1 12 0Z",
   rename: "m5 16-1 4 4-1L20 7l-3-3L5 16Zm10-10 3 3",
   copy: "M8 8h12v12H8zM16 4H4v12",
+  download: "M12 3v12m-5-5 5 5 5-5M4 16v4h16v-4",
   check: "m5 12 4 4 10-10",
   reuse: "M5 11h10a4 4 0 0 1 0 8h-2M9 7l-4 4 4 4",
   chart: "M5 4v15h15M9 15v-4M13 15V7M17 15v-6",

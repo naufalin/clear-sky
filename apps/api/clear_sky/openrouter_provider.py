@@ -25,6 +25,7 @@ from clear_sky.agent_tools import (
 from clear_sky.artifact_tool import HTML_TOOL_NAME, REVISE_TOOL_NAME
 from clear_sky.config import DEFAULT_PREVIEW_LIBRARY_HOSTS
 from clear_sky.csv_analysis import CSV_TOOL_NAME
+from clear_sky.csv_export import CSV_EXPORT_TOOL_NAME
 from clear_sky.generation import (
     MAX_REASONING_SUMMARY_CHARS,
     CsvContinuation,
@@ -188,7 +189,7 @@ class OpenRouterProvider:
                 request,
                 self.request_input(request, enabled=enabled),
                 send,
-                summary_options=partial(self.request_input, enabled=False),
+                request_options=partial(self.request_input, enabled=enabled),
             )
         ) as events:
             async for event in events:
@@ -297,4 +298,7 @@ class OpenRouterProvider:
             continuation=next_artifact,
             csv_started=any(call.name == CSV_TOOL_NAME for call in tool_calls.values()),
             completed=text_finished or bool(calls),
+            csv_export_started=any(
+                call.name == CSV_EXPORT_TOOL_NAME for call in tool_calls.values()
+            ),
         )

@@ -6,6 +6,7 @@ const stepLabels: Record<RunStep["kind"], string> = {
   python_execution: "Python execution",
   html_request: "HTML request",
   summary_request: "CSV summary",
+  csv_generation: "CSV generation",
 };
 
 const unavailable = "Unavailable";
@@ -66,7 +67,7 @@ export function ModelRunDetails({ run, conversationId, artifacts, onOpenArtifact
                   <strong>{stepLabels[step.kind]}</strong>
                   <span>{runStatusLabels[step.status]}{step.status !== "running" && ` · ${milliseconds(step.duration_ms)}`}</span>
                 </div>
-                {step.kind !== "python_execution" && (
+                {step.kind !== "python_execution" && step.kind !== "csv_generation" && (
                   <dl>
                     <div><dt>Input tokens</dt><dd>{tokens(step.usage?.input_tokens, step.usage?.partial)}</dd></div>
                     <div><dt>Output tokens</dt><dd>{tokens(step.usage?.output_tokens, step.usage?.partial)}</dd></div>
@@ -84,7 +85,11 @@ export function ModelRunDetails({ run, conversationId, artifacts, onOpenArtifact
       )}
       {conversationId && artifacts.length > 0 && (
         <div className="run-artifacts">
-          {artifacts.map((artifact) => (
+          {artifacts.map((artifact) => artifact.filename ? (
+            <a key={artifact.id} download href={`${artifactVersionPath(conversationId, artifact.id)}/download`}>
+              Download {artifact.filename}
+            </a>
+          ) : (
             <a
               key={artifact.id}
               href={`${artifactVersionPath(conversationId, artifact.id)}/preview`}

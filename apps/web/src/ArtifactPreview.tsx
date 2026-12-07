@@ -1,5 +1,26 @@
-import type { ArtifactVersion } from "./conversation";
+import { artifactVersionPath, type ArtifactVersion } from "./conversation";
 import { WorkspaceIcon } from "./WorkspaceIcon";
+
+export function ArtifactDownload({ artifact, conversationId }: {
+  artifact: ArtifactVersion;
+  conversationId: string;
+}) {
+  return (
+    <section className="artifact" aria-label={artifact.title}>
+      <div className="artifact-header">
+        <a className="artifact-open artifact-download" download
+          href={`${artifactVersionPath(conversationId, artifact.id)}/download`}
+          aria-label={`Download ${artifact.filename}`}>
+          <span className="artifact-mark"><WorkspaceIcon name="download" /></span>
+          <span className="artifact-card-title">
+            <strong>{artifact.filename}</strong>
+            <small>Download CSV</small>
+          </span>
+        </a>
+      </div>
+    </section>
+  );
+}
 
 export function ArtifactPreview({ artifact, open, onOpen, onRevise, disabled }: {
   artifact: ArtifactVersion;

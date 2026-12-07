@@ -29,17 +29,33 @@ import sys
 from pathlib import Path
 
 payload = json.load(sys.stdin.buffer)
-Path("/tmp/input.csv").write_bytes(payload["csv"].encode("utf-8"))
-Path("/tmp/input.csv").chmod(0o444)
+if payload["csv"] is not None:
+    Path("/tmp/input.csv").write_bytes(payload["csv"].encode("utf-8"))
+    Path("/tmp/input.csv").chmod(0o444)
 Path("/tmp/analysis.py").write_text(payload["code"], encoding="utf-8")
 Path("/tmp/analysis.py").chmod(0o444)
+file_limit = int(sys.argv[2])
 try:
     result = subprocess.run(
         [sys.executable, "-I", "-B", "/tmp/analysis.py"], stdin=subprocess.DEVNULL,
+        stdout=subprocess.DEVNULL if file_limit else None,
         user=65534, group=65534, extra_groups=[], timeout=float(sys.argv[1]),
     )
 except subprocess.TimeoutExpired:
     sys.exit(124)
+if file_limit and result.returncode == 0:
+    import os
+    import stat
+
+    # Read only the regular file at the assigned output path.
+    try:
+        fd = os.open("/tmp/output.csv", os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+        with os.fdopen(fd, "rb") as exported:
+            if not stat.S_ISREG(os.fstat(exported.fileno()).st_mode):
+                sys.exit(125)
+            sys.stdout.buffer.write(exported.read(file_limit + 1))
+    except OSError:
+        sys.exit(125)
 sys.exit(result.returncode)
 """
 
@@ -99,6 +115,10 @@ class CsvAnalysisError(Exception):
     pass
 
 
+class CsvSandboxUnavailable(CsvAnalysisError):
+    pass
+
+
 def validate_json_result(output: str) -> None:
     def reject_constant(value: str) -> None:
         raise ValueError(f"Invalid JSON number: {value}.")
@@ -112,6 +132,7 @@ async def docker_command(
     env: dict[str, str],
     payload: bytes | None = None,
     output_limit: int = MAX_PYTHON_OUTPUT,
+    limit_error: str = "Python output exceeded 16 KiB. Ask for a shorter result.",
 ) -> tuple[int, bytes]:
     process = await asyncio.create_subprocess_exec(
         "docker",
@@ -141,7 +162,7 @@ async def docker_command(
         except asyncio.IncompleteReadError as eof:
             output = eof.partial
         else:
-            raise CsvAnalysisError("Python output exceeded 16 KiB. Ask for a shorter result.")
+            raise CsvAnalysisError(limit_error)
         if writer is not None:
             await writer
         return await process.wait(), output
@@ -167,14 +188,25 @@ async def local_docker_socket(env: dict[str, str]) -> str:
             args.insert(2, context)
         status, output = await docker_command(*args, env=env, output_limit=1024)
         if status:
-            raise CsvAnalysisError(SANDBOX_UNAVAILABLE)
+            raise CsvSandboxUnavailable(SANDBOX_UNAVAILABLE)
         host = output.decode("utf-8", errors="replace").strip()
     if not host.startswith("unix:///") or not host[8:].strip():
-        raise CsvAnalysisError("The Python sandbox requires a local Docker socket.")
+        raise CsvSandboxUnavailable("The Python sandbox requires a local Docker socket.")
     return host
 
 
 async def analyze_csv(file: CsvAttachment, program: CsvProgram) -> str:
+    output = await run_csv_program(file, program)
+    result = output.decode("utf-8", errors="replace").strip()
+    if not result:
+        raise CsvAnalysisError("Python returned no result. Try again.")
+    return result
+
+
+async def run_csv_program(
+    file: CsvAttachment | None, program: CsvProgram, *, file_limit: int = 0
+) -> bytes:
+    action = "CSV generation" if file_limit else "CSV analysis"
     env = {key: os.environ[key] for key in ("PATH", "HOME", "DOCKER_CONFIG") if key in os.environ}
     name = f"clear-sky-csv-{uuid4().hex}"
     docker: tuple[str, ...] = ()
@@ -227,13 +259,15 @@ async def analyze_csv(file: CsvAttachment, program: CsvProgram) -> str:
                 "-c",
                 BOOTSTRAP,
                 str(CSV_TIMEOUT_SECONDS),
+                str(file_limit),
                 env=env,
             )
             if status:
-                raise CsvAnalysisError(SANDBOX_UNAVAILABLE)
+                raise CsvSandboxUnavailable(SANDBOX_UNAVAILABLE)
             created = True
             payload = json.dumps(
-                {"csv": file.content, "code": program.code}, ensure_ascii=False
+                {"csv": file.content if file is not None else None, "code": program.code},
+                ensure_ascii=False,
             ).encode("utf-8")
             status, output = await docker_command(
                 *docker,
@@ -244,21 +278,26 @@ async def analyze_csv(file: CsvAttachment, program: CsvProgram) -> str:
                 name,
                 env=env,
                 payload=payload,
+                output_limit=file_limit or MAX_PYTHON_OUTPUT,
+                limit_error=(
+                    "The CSV exceeds 256 KiB."
+                    if file_limit
+                    else "Python output exceeded 16 KiB. Ask for a shorter result."
+                ),
             )
             if status == 124:
-                raise CsvAnalysisError("CSV analysis timed out. Try a simpler request.")
+                raise CsvAnalysisError(f"{action} timed out. Try a simpler request.")
+            if status == 125 and file_limit:
+                raise CsvAnalysisError("Write the generated CSV to /tmp/output.csv.")
             if status:
                 raise CsvAnalysisError(
-                    "Python could not complete the CSV analysis. Try a simpler request."
+                    f"Python could not complete {action}. Try a simpler request."
                 )
-            result = output.decode("utf-8", errors="replace").strip()
-            if not result:
-                raise CsvAnalysisError("Python returned no result. Try again.")
-            return result
+            return output
     except TimeoutError:
-        raise CsvAnalysisError("CSV analysis timed out. Try a simpler request.") from None
+        raise CsvAnalysisError(f"{action} timed out. Try a simpler request.") from None
     except OSError:
-        raise CsvAnalysisError(SANDBOX_UNAVAILABLE) from None
+        raise CsvSandboxUnavailable(SANDBOX_UNAVAILABLE) from None
     finally:
         if docker:
             with CancelScope(shield=True):

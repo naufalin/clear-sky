@@ -196,6 +196,11 @@ class ArtifactVersion(Base):
     __table_args__ = (
         UniqueConstraint("artifact_id", "version", name="uq_artifact_version"),
         CheckConstraint("version >= 1", name="ck_artifact_version"),
+        CheckConstraint(
+            "(html IS NOT NULL AND filename IS NULL AND file_content IS NULL) OR "
+            "(html IS NULL AND filename IS NOT NULL AND file_content IS NOT NULL)",
+            name="ck_artifact_version_content",
+        ),
     )
 
     id: Mapped[UUID] = mapped_column(primary_key=True, default=uuid4)
@@ -203,5 +208,7 @@ class ArtifactVersion(Base):
     message_id: Mapped[int] = mapped_column(ForeignKey("messages.id"), index=True)
     version: Mapped[int]
     title: Mapped[str] = mapped_column(String(120))
-    html: Mapped[str] = mapped_column(Text)
+    html: Mapped[str | None] = mapped_column(Text)
+    filename: Mapped[str | None] = mapped_column(String(120))
+    file_content: Mapped[bytes | None] = mapped_column(LargeBinary, deferred=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())

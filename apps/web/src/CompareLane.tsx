@@ -1,5 +1,5 @@
 import { Fragment, useEffect, useRef } from "react";
-import { ArtifactPreview } from "./ArtifactPreview";
+import { ArtifactDownload, ArtifactPreview } from "./ArtifactPreview";
 import { MessageActions } from "./MessageActions";
 import { type AgentSettings, type Side, sideNames } from "./comparison";
 import {
@@ -56,6 +56,7 @@ export function CompareLane({
   const running = activeRun(lane);
   const latestRun = lane.runs.at(-1);
   const label = sideNames[side];
+  const conversationId = lane.id;
   const runHistory = indexRunHistory(lane.runs);
 
   useEffect(() => {
@@ -92,7 +93,9 @@ export function CompareLane({
                 </div>
                 {message.role === "user" ? <p>{message.content}</p> : <ReplyMarkdown content={message.content} />}
               </article>
-              {message.artifacts.map((version) => (
+              {conversationId && message.artifacts.map((version) => version.filename ? (
+                <ArtifactDownload key={version.id} artifact={version} conversationId={conversationId} />
+              ) : (
                 <ArtifactPreview key={version.id} artifact={version} open={selectedVersion === version.id}
                   onOpen={() => onArtifact(version)} />
               ))}

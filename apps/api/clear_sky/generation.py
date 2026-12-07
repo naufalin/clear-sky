@@ -25,6 +25,7 @@ from clear_sky.csv_analysis import (
     CsvProgram,
     analyze_csv,
 )
+from clear_sky.csv_export import CSV_EXPORT_REQUEST, CsvExport, CsvExportProgram, generate_csv
 from clear_sky.demo_artifacts import (
     DATE_FILTER,
     DEMO_ARTIFACT,
@@ -38,8 +39,10 @@ from clear_sky.demo_artifacts import (
 Role = Literal["user", "assistant"]
 ProviderId = Literal["deterministic", "openai", "openrouter"]
 ReasoningEffort = Literal["none", "low", "medium", "high", "xhigh", "max"]
-ToolAction = Literal["create", "revise", "analyze_csv", "summarize_csv"]
-RunStepKind = Literal["model_request", "python_execution", "html_request", "summary_request"]
+ToolAction = Literal["create", "revise", "analyze_csv", "summarize_csv", "generate_csv"]
+RunStepKind = Literal[
+    "model_request", "python_execution", "html_request", "summary_request", "csv_generation"
+]
 RunStepStatus = Literal["running", "completed", "failed", "cancelled", "interrupted"]
 PROVIDER_REQUEST_STEPS = ("model_request", "html_request", "summary_request")
 MAX_REASONING_SUMMARY_CHARS = 2048
@@ -50,6 +53,26 @@ CSV_ARTIFACT_REQUEST = re.compile(
     r"\b(?:interactive (?:html )?(?:artifact|chart|dashboard|page|table|web page)|html (?:artifact|page))\b",
     re.IGNORECASE,
 )
+DEMO_CSV_EXPORT = """\
+import csv
+from pathlib import Path
+
+source = Path('/tmp/input.csv')
+with open('/tmp/output.csv', 'w', encoding='utf-8', newline='') as output:
+    writer = csv.writer(output)
+    if source.exists():
+        with source.open(encoding='utf-8-sig', newline='') as input_file:
+            writer.writerows(csv.reader(input_file))
+    else:
+        writer.writerows([['product', 'units'], ['Notebook', 12], ['Pencil', 18]])
+"""
+
+
+def requests_csv_export(content: str) -> bool:
+    return (
+        CSV_EXPORT_REQUEST.search(content) is not None
+        and CSV_ARTIFACT_REQUEST.search(content) is None
+    )
 
 
 class PromptMessage(BaseModel):
@@ -153,6 +176,11 @@ class GenerationRequest:
     record_step: Callable[[RunStep, CsvAnalysisDetails | None], Awaitable[None]] | None = None
     tools_enabled: bool | None = None
     before_provider_request: Callable[[], Awaitable[None]] | None = None
+    csv_export_error: str | None = None
+
+    @property
+    def requests_csv_export(self) -> bool:
+        return not self.revision_requested and requests_csv_export(self.messages[-1].content)
 
     @property
     def requests_csv_artifact(self) -> bool:
@@ -239,6 +267,7 @@ class GenerationFinished:
     output_limit_reached: bool = False
     csv_error: str | None = None
     provider_error: str | None = None
+    csv_export: CsvExport | None = None
 
 
 GenerationEvent = (
@@ -337,6 +366,11 @@ class DeterministicProvider:
                 async for event in events:
                     yield event
             return
+        if request.requests_csv_export:
+            async with aclosing(self.stream_csv_export(request)) as events:
+                async for event in events:
+                    yield event
+            return
         messages = request.messages
         async with request.measure_step("model_request"):
             tool_call = None if request.require_csv else demo_artifact_call(request)
@@ -394,6 +428,22 @@ class DeterministicProvider:
         text = f"CSV data rows: {json.loads(result)['row_count']}."
         yield GenerationDelta(text)
         yield GenerationFinished(text=text)
+
+    async def stream_csv_export(
+        self, request: GenerationRequest
+    ) -> AsyncGenerator[GenerationEvent, None]:
+        async with request.measure_step("model_request"):
+            program = CsvExportProgram(filename="sample.csv", code=DEMO_CSV_EXPORT)
+        yield GenerationToolStarted("generate_csv")
+        async with request.measure_step("csv_generation") as step:
+            try:
+                exported = await generate_csv(request.csv_file, program)
+            except CsvAnalysisError as error:
+                step.status = "failed"
+                result = GenerationFinished(text=None, csv_error=str(error))
+            else:
+                result = GenerationFinished(text=None, csv_export=exported)
+        yield result
 
     async def stream_csv_artifact(
         self, request: GenerationRequest, data_json: str
