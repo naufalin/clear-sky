@@ -5,6 +5,7 @@ export function ArtifactDownload({ artifact, conversationId }: {
   artifact: ArtifactVersion;
   conversationId: string;
 }) {
+  const format = artifact.filename?.toLowerCase().endsWith(".xlsx") ? "Excel" : "CSV";
   return (
     <section className="artifact" aria-label={artifact.title}>
       <div className="artifact-header">
@@ -14,7 +15,7 @@ export function ArtifactDownload({ artifact, conversationId }: {
           <span className="artifact-mark"><WorkspaceIcon name="download" /></span>
           <span className="artifact-card-title">
             <strong>{artifact.filename}</strong>
-            <small>Download CSV</small>
+            <small>Download {format}</small>
           </span>
         </a>
       </div>

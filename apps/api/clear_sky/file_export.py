@@ -1,0 +1,46 @@
+from dataclasses import dataclass
+from typing import Annotated, Literal
+
+from pydantic import StringConstraints, field_validator
+
+from clear_sky.csv_analysis import CsvProgram
+
+FileFormat = Literal["csv", "xlsx"]
+FileToolName = Literal["generate_csv", "generate_xlsx"]
+FILE_TOOL_NAMES: dict[FileFormat, FileToolName] = {"csv": "generate_csv", "xlsx": "generate_xlsx"}
+FILE_LABELS: dict[FileFormat, str] = {"csv": "CSV", "xlsx": "Excel workbook"}
+FILE_MEDIA_TYPES: dict[FileFormat, str] = {
+    "csv": "text/csv",
+    "xlsx": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+}
+
+
+def file_tool_format(name: str) -> FileFormat | None:
+    return next((kind for kind, tool in FILE_TOOL_NAMES.items() if tool == name), None)
+
+
+class FileExportProgram(CsvProgram):
+    filename: Annotated[str, StringConstraints(strip_whitespace=True, min_length=5, max_length=120)]
+
+    @field_validator("filename")
+    @classmethod
+    def validate_filename(cls, value: str) -> str:
+        if any(c in "/\\" or ord(c) < 32 for c in value):
+            raise ValueError("Use a file name without a path.")
+        return value
+
+
+@dataclass(frozen=True)
+class FileExport:
+    filename: str
+    data: bytes
+
+    @property
+    def format(self) -> FileFormat:
+        return "xlsx" if self.filename.casefold().endswith(".xlsx") else "csv"
+
+
+@dataclass(frozen=True)
+class FileCorrection:
+    format: FileFormat
+    reason: str

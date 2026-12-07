@@ -12,8 +12,9 @@ from clear_sky.artifact_tool import (
     HtmlArtifactInput,
 )
 from clear_sky.csv_analysis import CSV_TOOL_NAME
-from clear_sky.csv_export import CSV_EXPORT_TOOL_NAME
+from clear_sky.file_export import FILE_TOOL_NAMES
 from clear_sky.generation import (
+    DEMO_XLSX_EXPORT,
     DeterministicProvider,
     GenerationDelta,
     GenerationEvent,
@@ -285,7 +286,15 @@ def router_tool_call(
     model: str, messages: list[dict[str, str]], tool: str | None
 ) -> tuple[str, str]:
     prompt = messages[-1]["content"]
-    if tool == CSV_EXPORT_TOOL_NAME:
+    if tool == FILE_TOOL_NAMES["xlsx"]:
+        repair = "Write a valid .xlsx" in messages[0]["content"]
+        code = (
+            DEMO_XLSX_EXPORT
+            if repair
+            else "from pathlib import Path\nPath('/tmp/output.xlsx').write_text('incomplete')"
+        )
+        return tool, json.dumps({"filename": "sales.xlsx", "code": code})
+    if tool == FILE_TOOL_NAMES["csv"]:
         repair = "same number of columns" in messages[0]["content"]
         code = (
             ROUTER_CSV_EXPORT

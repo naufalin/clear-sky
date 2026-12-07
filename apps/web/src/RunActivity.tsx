@@ -9,12 +9,14 @@ const stepActions: Partial<Record<RunStep["kind"], ToolAction>> = {
   html_request: "create",
   summary_request: "summarize_csv",
   csv_generation: "generate_csv",
+  xlsx_generation: "generate_xlsx",
 };
 
 const actionLabels: Record<ToolAction, string> = {
   analyze_csv: "Run Python on CSV",
   summarize_csv: "Summarize CSV results",
   generate_csv: "Generate CSV file",
+  generate_xlsx: "Generate Excel workbook",
   create: "Create HTML artifact",
   revise: "Revise HTML artifact",
 };

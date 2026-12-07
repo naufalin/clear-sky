@@ -25,7 +25,7 @@ from clear_sky.csv_analysis import (
     CsvProgram,
     analyze_csv,
 )
-from clear_sky.csv_export import CSV_EXPORT_REQUEST, CsvExport, CsvExportProgram, generate_csv
+from clear_sky.csv_export import CSV_EXPORT_REQUEST, generate_csv
 from clear_sky.demo_artifacts import (
     DATE_FILTER,
     DEMO_ARTIFACT,
@@ -35,13 +35,27 @@ from clear_sky.demo_artifacts import (
     DEMO_PROMPT,
     csv_result_artifact,
 )
+from clear_sky.file_export import (
+    FILE_TOOL_NAMES,
+    FileCorrection,
+    FileExport,
+    FileExportProgram,
+    FileFormat,
+    FileToolName,
+)
+from clear_sky.xlsx_export import XLSX_EXPORT_REQUEST, generate_xlsx
 
 Role = Literal["user", "assistant"]
 ProviderId = Literal["deterministic", "openai", "openrouter"]
 ReasoningEffort = Literal["none", "low", "medium", "high", "xhigh", "max"]
-ToolAction = Literal["create", "revise", "analyze_csv", "summarize_csv", "generate_csv"]
+ToolAction = Literal["create", "revise", "analyze_csv", "summarize_csv"] | FileToolName
 RunStepKind = Literal[
-    "model_request", "python_execution", "html_request", "summary_request", "csv_generation"
+    "model_request",
+    "python_execution",
+    "html_request",
+    "summary_request",
+    "csv_generation",
+    "xlsx_generation",
 ]
 RunStepStatus = Literal["running", "completed", "failed", "cancelled", "interrupted"]
 PROVIDER_REQUEST_STEPS = ("model_request", "html_request", "summary_request")
@@ -66,13 +80,70 @@ with open('/tmp/output.csv', 'w', encoding='utf-8', newline='') as output:
     else:
         writer.writerows([['product', 'units'], ['Notebook', 12], ['Pencil', 18]])
 """
+DEMO_XLSX_EXPORT = """\
+import csv
+import math
+from pathlib import Path
+import xlsxwriter
+from xlsxwriter.utility import xl_col_to_name
+
+source = Path('/tmp/input.csv')
+if source.exists():
+    with source.open(encoding='utf-8-sig', newline='') as input_file:
+        header, *rows = csv.reader(input_file)
+else:
+    header = ['Product', 'Units']
+    rows = [['Notebook', '12'], ['Pencil', '18'], ['Folder', '9']]
+
+def number(value):
+    try:
+        result = float(value)
+        return result if math.isfinite(result) else None
+    except ValueError:
+        return None
+
+with xlsxwriter.Workbook('/tmp/output.xlsx', {'strings_to_formulas': False, 'strings_to_urls': False}) as workbook:
+    data = workbook.add_worksheet('Data')
+    summary = workbook.add_worksheet('Summary')
+    heading = workbook.add_format({'bold': True, 'bg_color': '#214E7A', 'font_color': '#FFFFFF'})
+    total = workbook.add_format({'bold': True, 'num_format': '#,##0.00'})
+    data.set_column(0, len(header) - 1, 18)
+    data.freeze_panes(1, 0)
+    data.write_row(0, 0, header, heading)
+    numeric = next((col for col in range(1, len(header)) if rows and all(
+        col < len(row) and number(row[col]) is not None for row in rows
+    )), None)
+    for row_index, row in enumerate(rows, 1):
+        for col, value in enumerate(row):
+            if col == numeric:
+                data.write_number(row_index, col, number(value))
+            else:
+                data.write_string(row_index, col, value)
+    summary.set_column('A:B', 20)
+    summary.write_row('A1', ['Metric', 'Value'], heading)
+    summary.write_row('A2', ['Data rows', len(rows)])
+    if numeric is not None:
+        col = xl_col_to_name(numeric)
+        summary.write_string('A3', 'Total ' + header[numeric])
+        summary.write_formula('B3', f'=SUM(Data!{col}2:{col}{len(rows) + 1})', total,
+                              sum(number(row[numeric]) for row in rows))
+        chart = workbook.add_chart({'type': 'column'})
+        chart.add_series({'name': header[numeric], 'categories': ['Data', 1, 0, min(20, len(rows)), 0],
+                          'values': ['Data', 1, numeric, min(20, len(rows)), numeric]})
+        chart.set_title({'name': header[numeric] + ' by row'})
+        summary.insert_chart('D2', chart)
+"""
 
 
-def requests_csv_export(content: str) -> bool:
-    return (
-        CSV_EXPORT_REQUEST.search(content) is not None
-        and CSV_ARTIFACT_REQUEST.search(content) is None
-    )
+def requested_file_format(content: str) -> FileFormat | None:
+    if CSV_ARTIFACT_REQUEST.search(content):
+        return None
+    if XLSX_EXPORT_REQUEST.search(content):
+        return "xlsx"
+    return "csv" if CSV_EXPORT_REQUEST.search(content) else None
+
+
+FILE_STEPS: dict[FileFormat, RunStepKind] = {"csv": "csv_generation", "xlsx": "xlsx_generation"}
 
 
 class PromptMessage(BaseModel):
@@ -176,11 +247,17 @@ class GenerationRequest:
     record_step: Callable[[RunStep, CsvAnalysisDetails | None], Awaitable[None]] | None = None
     tools_enabled: bool | None = None
     before_provider_request: Callable[[], Awaitable[None]] | None = None
-    csv_export_error: str | None = None
+    file_correction: FileCorrection | None = None
 
     @property
-    def requests_csv_export(self) -> bool:
-        return not self.revision_requested and requests_csv_export(self.messages[-1].content)
+    def file_format(self) -> FileFormat | None:
+        if self.revision_requested:
+            return None
+        return (
+            self.file_correction.format
+            if self.file_correction
+            else requested_file_format(self.messages[-1].content)
+        )
 
     @property
     def requests_csv_artifact(self) -> bool:
@@ -267,7 +344,7 @@ class GenerationFinished:
     output_limit_reached: bool = False
     csv_error: str | None = None
     provider_error: str | None = None
-    csv_export: CsvExport | None = None
+    file_export: FileExport | None = None
 
 
 GenerationEvent = (
@@ -366,8 +443,8 @@ class DeterministicProvider:
                 async for event in events:
                     yield event
             return
-        if request.requests_csv_export:
-            async with aclosing(self.stream_csv_export(request)) as events:
+        if (file_format := request.file_format) is not None:
+            async with aclosing(self.stream_file_export(request, file_format)) as events:
                 async for event in events:
                     yield event
             return
@@ -429,20 +506,24 @@ class DeterministicProvider:
         yield GenerationDelta(text)
         yield GenerationFinished(text=text)
 
-    async def stream_csv_export(
-        self, request: GenerationRequest
+    async def stream_file_export(
+        self, request: GenerationRequest, file_format: FileFormat
     ) -> AsyncGenerator[GenerationEvent, None]:
         async with request.measure_step("model_request"):
-            program = CsvExportProgram(filename="sample.csv", code=DEMO_CSV_EXPORT)
-        yield GenerationToolStarted("generate_csv")
-        async with request.measure_step("csv_generation") as step:
+            program = FileExportProgram(
+                filename=f"sample.{file_format}",
+                code=DEMO_XLSX_EXPORT if file_format == "xlsx" else DEMO_CSV_EXPORT,
+            )
+        yield GenerationToolStarted(FILE_TOOL_NAMES[file_format])
+        generate = generate_xlsx if file_format == "xlsx" else generate_csv
+        async with request.measure_step(FILE_STEPS[file_format]) as step:
             try:
-                exported = await generate_csv(request.csv_file, program)
+                exported = await generate(request.csv_file, program)
             except CsvAnalysisError as error:
                 step.status = "failed"
                 result = GenerationFinished(text=None, csv_error=str(error))
             else:
-                result = GenerationFinished(text=None, csv_export=exported)
+                result = GenerationFinished(text=None, file_export=exported)
         yield result
 
     async def stream_csv_artifact(

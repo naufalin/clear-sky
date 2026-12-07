@@ -25,7 +25,7 @@ from clear_sky.agent_tools import (
 from clear_sky.artifact_tool import HTML_TOOL_NAME, REVISE_TOOL_NAME
 from clear_sky.config import DEFAULT_PREVIEW_LIBRARY_HOSTS
 from clear_sky.csv_analysis import CSV_TOOL_NAME
-from clear_sky.csv_export import CSV_EXPORT_TOOL_NAME
+from clear_sky.file_export import file_tool_format
 from clear_sky.generation import (
     MAX_REASONING_SUMMARY_CHARS,
     GenerationDelta,
@@ -93,7 +93,8 @@ def result_from_response(
         and (
             artifact_started
             or any(
-                call.name in (HTML_TOOL_NAME, REVISE_TOOL_NAME, CSV_EXPORT_TOOL_NAME)
+                call.name in (HTML_TOOL_NAME, REVISE_TOOL_NAME)
+                or file_tool_format(call.name) is not None
                 for call in calls
             )
         )
@@ -257,7 +258,7 @@ class OpenAIProvider:
         async with provider_stream(stream):
             artifact_started = False
             csv_started = False
-            csv_export_started = False
+            file_export_started = None
             summary_requested = bool(options.get("reasoning", {}).get("summary"))
             summary_parts: dict[tuple[int, int], str] = {}
             published_summary = ""
@@ -299,8 +300,11 @@ class OpenAIProvider:
                         )
                     elif item.type == "function_call" and item.name == CSV_TOOL_NAME:
                         csv_started = True
-                    elif item.type == "function_call" and item.name == CSV_EXPORT_TOOL_NAME:
-                        csv_export_started = True
+                    elif (
+                        item.type == "function_call"
+                        and (file_format := file_tool_format(item.name)) is not None
+                    ):
+                        file_export_started = file_format
                 elif (
                     event.type == "response.completed"
                     or event.type == "response.failed"
@@ -330,7 +334,7 @@ class OpenAIProvider:
                         partial(csv_artifact_continuation, options, event.response),
                         csv_started,
                         event.type == "response.completed",
-                        csv_export_started,
+                        file_export_started,
                     )
                     return
                 elif event.type == "error":
@@ -341,6 +345,6 @@ class OpenAIProvider:
                             provider_error=PROVIDER_STREAM_ERROR,
                         ),
                         csv_started=csv_started,
-                        csv_export_started=csv_export_started,
+                        file_export_started=file_export_started,
                     )
                     return

@@ -5,6 +5,7 @@ import json
 import logging
 import os
 from contextlib import suppress
+from dataclasses import dataclass
 from typing import Annotated
 from uuid import uuid4
 
@@ -49,7 +50,7 @@ if file_limit and result.returncode == 0:
 
     # Read only the regular file at the assigned output path.
     try:
-        fd = os.open("/tmp/output.csv", os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+        fd = os.open(sys.argv[3], os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
         with os.fdopen(fd, "rb") as exported:
             if not stat.S_ISREG(os.fstat(exported.fileno()).st_mode):
                 sys.exit(125)
@@ -117,6 +118,15 @@ class CsvAnalysisError(Exception):
 
 class CsvSandboxUnavailable(CsvAnalysisError):
     pass
+
+
+@dataclass(frozen=True)
+class SandboxFile:
+    path: str
+    label: str
+    max_bytes: int
+    image: str = SANDBOX_IMAGE
+    setup_error: str = SANDBOX_UNAVAILABLE
 
 
 def validate_json_result(output: str) -> None:
@@ -196,17 +206,17 @@ async def local_docker_socket(env: dict[str, str]) -> str:
 
 
 async def analyze_csv(file: CsvAttachment, program: CsvProgram) -> str:
-    output = await run_csv_program(file, program)
+    output = await run_python_program(file, program)
     result = output.decode("utf-8", errors="replace").strip()
     if not result:
         raise CsvAnalysisError("Python returned no result. Try again.")
     return result
 
 
-async def run_csv_program(
-    file: CsvAttachment | None, program: CsvProgram, *, file_limit: int = 0
+async def run_python_program(
+    file: CsvAttachment | None, program: CsvProgram, *, export: SandboxFile | None = None
 ) -> bytes:
-    action = "CSV generation" if file_limit else "CSV analysis"
+    action = f"{export.label} generation" if export else "CSV analysis"
     env = {key: os.environ[key] for key in ("PATH", "HOME", "DOCKER_CONFIG") if key in os.environ}
     name = f"clear-sky-csv-{uuid4().hex}"
     docker: tuple[str, ...] = ()
@@ -252,18 +262,19 @@ async def run_csv_program(
                 "none",
                 "--tmpfs",
                 "/tmp:rw,noexec,nosuid,nodev,size=8m,mode=1777",
-                SANDBOX_IMAGE,
+                export.image if export else SANDBOX_IMAGE,
                 "python",
                 "-I",
                 "-B",
                 "-c",
                 BOOTSTRAP,
                 str(CSV_TIMEOUT_SECONDS),
-                str(file_limit),
+                str(export.max_bytes if export else 0),
+                export.path if export else "",
                 env=env,
             )
             if status:
-                raise CsvSandboxUnavailable(SANDBOX_UNAVAILABLE)
+                raise CsvSandboxUnavailable(export.setup_error if export else SANDBOX_UNAVAILABLE)
             created = True
             payload = json.dumps(
                 {"csv": file.content if file is not None else None, "code": program.code},
@@ -278,17 +289,17 @@ async def run_csv_program(
                 name,
                 env=env,
                 payload=payload,
-                output_limit=file_limit or MAX_PYTHON_OUTPUT,
+                output_limit=export.max_bytes if export else MAX_PYTHON_OUTPUT,
                 limit_error=(
-                    "The CSV exceeds 256 KiB."
-                    if file_limit
+                    f"The {export.label} exceeds {export.max_bytes // 1024} KiB."
+                    if export
                     else "Python output exceeded 16 KiB. Ask for a shorter result."
                 ),
             )
             if status == 124:
                 raise CsvAnalysisError(f"{action} timed out. Try a simpler request.")
-            if status == 125 and file_limit:
-                raise CsvAnalysisError("Write the generated CSV to /tmp/output.csv.")
+            if status == 125 and export:
+                raise CsvAnalysisError(f"Write the generated {export.label} to {export.path}.")
             if status:
                 raise CsvAnalysisError(
                     f"Python could not complete {action}. Try a simpler request."

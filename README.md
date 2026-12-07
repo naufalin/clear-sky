@@ -178,6 +178,18 @@ Clear Sky runs Python first. In OpenAI mode, it sends the computed JSON to OpenA
 
 With the deterministic provider, attach a CSV and send **Create an interactive CSV row count**. Select **Show row count** in the preview.
 
+## Generate an Excel workbook
+
+With Docker running, build the Excel sandbox once from the repository root.
+
+```sh
+docker build -t clear-sky-xlsx:1 apps/api/sandbox/xlsx
+```
+
+In Chat or Compare, select a model that supports tools. Ask **Generate a sample Excel workbook with a chart**. Or attach a CSV and ask **Build an Excel workbook with a data sheet, regional totals, and a chart**. Select **Download Excel** on the reply. The file stays available when you reopen the conversation.
+
+The model can use XlsxWriter to create editable worksheets, formulas, charts, and formatting. The sandbox reads any attached CSV locally. Clear Sky saves one workbook up to 2 MiB per run. Use formulas that read from the workbook. Clear Sky rejects macros, external links, and embedded files. The deterministic model supplies a sample or a basic summary of the attached rows. [XlsxWriter documentation](https://xlsxwriter.readthedocs.io/)
+
 ## Create an HTML artifact
 
 Ask for an interactive page in a conversation. For the deterministic provider, use **Create an interactive sales dashboard**. Clear Sky reports when the tool starts. After the save, the artifact workspace opens with the preview. Change the **Region** filter to use the dashboard.
@@ -305,6 +317,7 @@ TEST_DATABASE_URL='postgresql+psycopg://127.0.0.1/clear_sky_test' npm test
 Playwright applies the migration, creates test accounts, and starts the API and web app on ports 8011 and 5174. Chromium checks sign-in, account isolation, conversations, model runs, and artifact previews against the test database.
 
 Set `TEST_CSV_SANDBOX=1` when you run the Python and browser suites to include checks that use local Docker.
+Build the Excel sandbox image and set `TEST_XLSX_SANDBOX=1` to include the workbook checks in both suites.
 
 ## Conversation API
 
@@ -342,4 +355,4 @@ For a comparison run, send an empty JSON object to `POST /api/model-runs/{run_id
 
 `GET /api/conversations/{conversation_id}/artifact-versions/{version_id}/source` returns the same document as plain text. The artifact workspace uses this endpoint for source and downloads.
 
-`GET /api/conversations/{conversation_id}/artifact-versions/{version_id}/download` returns the saved CSV as a file attachment. The endpoint requires access to the conversation. The CSV stays with its reply. Its run steps include `csv_generation`, and its tool action is `generate_csv`.
+`GET /api/conversations/{conversation_id}/artifact-versions/{version_id}/download` returns the saved CSV or XLSX as a file attachment. The endpoint requires access to the conversation. The file stays with its reply. The run steps include `csv_generation` or `xlsx_generation`. The matching tool actions are `generate_csv` and `generate_xlsx`.

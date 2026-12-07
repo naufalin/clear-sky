@@ -21,6 +21,7 @@ from clear_sky.auth import Authentication, Login, PrivateApiCache, SignedIn, cur
 from clear_sky.comparisons import Comparisons, ComparisonTurn
 from clear_sky.config import daily_request_limit, database_url, preview_library_hosts, public_origin
 from clear_sky.conversations import ActiveTurn, Conversations
+from clear_sky.file_export import FILE_MEDIA_TYPES
 from clear_sky.generation import GenerationProvider, ProviderId
 from clear_sky.model_discovery import CatalogSource, discover_openai, discover_openrouter
 from clear_sky.openai_provider import OpenAIProvider
@@ -263,11 +264,12 @@ def create_app(
     async def download_artifact(conversation_id: UUID, version_id: UUID, user: User) -> Response:
         file = await conversations.read_artifact_file(conversation_id, version_id, owner_id=user.id)
         filename = quote(file.filename, safe="")
+        suffix = file.format
         return Response(
             file.data,
-            media_type="text/csv",
+            media_type=FILE_MEDIA_TYPES[suffix],
             headers={
-                "Content-Disposition": f"attachment; filename=download.csv; filename*=UTF-8''{filename}",
+                "Content-Disposition": f"attachment; filename=download.{suffix}; filename*=UTF-8''{filename}",
                 "Cache-Control": "private, no-store",
                 "X-Content-Type-Options": "nosniff",
             },

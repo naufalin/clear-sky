@@ -1,22 +1,18 @@
 import csv
 import io
 import re
-from dataclasses import dataclass
-from typing import Annotated
 from unicodedata import normalize
-
-from pydantic import StringConstraints, field_validator
 
 from clear_sky.csv_analysis import (
     MAX_CSV_BYTES,
     CsvAnalysisError,
     CsvAttachment,
-    CsvProgram,
-    run_csv_program,
+    SandboxFile,
+    run_python_program,
 )
+from clear_sky.file_export import FileExport, FileExportProgram
 
-CSV_EXPORT_TOOL_NAME = "generate_csv"
-CSV_EXPORT_ERROR = "The model did not finish a valid CSV generation request."
+CSV_SANDBOX_FILE = SandboxFile("/tmp/output.csv", "CSV", MAX_CSV_BYTES)
 SIGNED_NUMBER = re.compile(r"[+-](?:[0-9]+(?:\.[0-9]*)?|\.[0-9]+)(?:[eE][+-]?[0-9]+)?\Z")
 CSV_EXPORT_REQUEST = re.compile(
     r"\b(?:as|to|into)\s+(?:an?\s+)?(?:downloadable\s+)?\.?csv\b"
@@ -26,21 +22,6 @@ CSV_EXPORT_REQUEST = re.compile(
     r"\.?csv\b(?!\s+(?:analysis|summary|dashboard|chart|preview|report)\b)",
     re.IGNORECASE,
 )
-
-
-class CsvExportProgram(CsvProgram):
-    filename: Annotated[str, StringConstraints(strip_whitespace=True, min_length=5, max_length=120)]
-
-    @field_validator("filename")
-    @classmethod
-    def validate_filename(cls, value: str) -> str:
-        return CsvAttachment.validate_filename(value)
-
-
-@dataclass(frozen=True)
-class CsvExport:
-    filename: str
-    data: bytes
 
 
 def validate_export(data: bytes) -> None:
@@ -73,7 +54,9 @@ def validate_cells(row: list[str]) -> None:
             raise CsvAnalysisError("Prefix formula-like text in the CSV with an apostrophe.")
 
 
-async def generate_csv(file: CsvAttachment | None, program: CsvExportProgram) -> CsvExport:
-    data = await run_csv_program(file, program, file_limit=MAX_CSV_BYTES)
+async def generate_csv(file: CsvAttachment | None, program: FileExportProgram) -> FileExport:
+    if not program.filename.casefold().endswith(".csv"):
+        raise CsvAnalysisError("Use a filename ending in .csv.")
+    data = await run_python_program(file, program, export=CSV_SANDBOX_FILE)
     validate_export(data)
-    return CsvExport(program.filename, data)
+    return FileExport(program.filename, data)

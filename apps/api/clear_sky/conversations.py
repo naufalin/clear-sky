@@ -29,7 +29,7 @@ from clear_sky.artifact_tool import (
     named_revision_target,
 )
 from clear_sky.csv_analysis import CsvAnalysisDetails, CsvAttachment, validate_json_result
-from clear_sky.csv_export import CsvExport
+from clear_sky.file_export import FILE_LABELS, FileExport
 from clear_sky.generation import (
     PROVIDER_REQUEST_STEPS,
     AuthorizeResponse,
@@ -52,7 +52,7 @@ from clear_sky.generation import (
     ToolAction,
     combined_cost,
     combined_usage,
-    requests_csv_export,
+    requested_file_format,
 )
 from clear_sky.models import (
     MAX_CONVERSATION_TITLE_LENGTH,
@@ -89,7 +89,6 @@ logger = logging.getLogger("uvicorn.error").getChild("clear_sky")
 Outcome = Literal["completed", "failed", "cancelled", "interrupted"]
 ARTIFACT_ERROR = "Could not create the HTML artifact."
 REVISION_ERROR = "Could not revise the HTML artifact."
-CSV_SAVE_ERROR = "Could not save the generated CSV."
 ARTIFACT_OUTPUT_LIMIT = (
     "The artifact reached the output limit. Ask for a smaller page in a follow-up."
 )
@@ -155,7 +154,7 @@ async def save_artifact_version(
     session: AsyncSession,
     conversation_id: UUID,
     message_id: int,
-    change: HtmlArtifactInput | CsvExport,
+    change: HtmlArtifactInput | FileExport,
     revision: RevisionSource | None,
 ) -> ArtifactVersionView:
     if isinstance(change, HtmlRevisionInput):
@@ -187,10 +186,10 @@ async def save_artifact_version(
         artifact_id=artifact.id,
         message_id=message_id,
         version=version_number,
-        title=change.filename if isinstance(change, CsvExport) else change.title,
+        title=change.filename if isinstance(change, FileExport) else change.title,
         html=change.html if isinstance(change, HtmlArtifactInput) else None,
-        filename=change.filename if isinstance(change, CsvExport) else None,
-        file_content=change.data if isinstance(change, CsvExport) else None,
+        filename=change.filename if isinstance(change, FileExport) else None,
+        file_content=change.data if isinstance(change, FileExport) else None,
     )
     session.add(version)
     await session.flush()
@@ -209,7 +208,7 @@ class ActiveTurn:
     first_text_ms: int | None = None
     resolved_model: str | None = None
     result: GenerationFinished | None = None
-    artifact: HtmlArtifactInput | CsvExport | None = None
+    artifact: HtmlArtifactInput | FileExport | None = None
     tool_error: str | None = None
     provider_error: str | None = None
     authorization_error: ResponseAuthorizationError | None = None
@@ -282,8 +281,8 @@ def accept_tool_result(turn: ActiveTurn, result: GenerationFinished) -> None:
         turn.tool_error = result.csv_error
         return
     request = turn.request
-    if result.csv_export is not None and not request.revision_requested:
-        turn.artifact = result.csv_export
+    if result.file_export is not None and not request.revision_requested:
+        turn.artifact = result.file_export
         return
     if (
         request.revision_requested
@@ -507,7 +506,7 @@ class Conversations:
 
     async def read_artifact_file(
         self, conversation_id: UUID, version_id: UUID, *, owner_id: UUID
-    ) -> CsvExport:
+    ) -> FileExport:
         async with self.sessions() as session:
             row = (
                 await session.execute(
@@ -523,7 +522,7 @@ class Conversations:
             ).one_or_none()
         if row is None or row.filename is None or row.file_content is None:
             raise HTTPException(status_code=404, detail="Artifact file not found.")
-        return CsvExport(row.filename, row.file_content)
+        return FileExport(row.filename, row.file_content)
 
     async def read_run(self, run_id: UUID, *, owner_id: UUID | None = None) -> ModelRunRecord:
         async with self.sessions() as session:
@@ -761,7 +760,7 @@ class Conversations:
         )
         target = None
         revision_requested = body.revision_artifact_id is not None
-        export_requested = not revision_requested and requests_csv_export(body.content)
+        export_format = None if revision_requested else requested_file_format(body.content)
         if revision_requested:
             target = next(
                 (item for item in artifacts if item.artifact_id == body.revision_artifact_id),
@@ -771,7 +770,7 @@ class Conversations:
                 raise HTTPException(
                     status_code=404, detail="Artifact not found in this conversation."
                 )
-        elif artifacts and not require_csv and not export_requested and saved_analysis is None:
+        elif artifacts and not require_csv and export_format is None and saved_analysis is None:
             named = named_revision_target(body.content, artifacts)
             if is_revision_request(body.content, named_target=named is not None):
                 revision_requested = True
@@ -793,9 +792,10 @@ class Conversations:
                 status_code=422, detail="Select a remote model to summarize the CSV results."
             )
         if not tools_enabled:
-            if export_requested:
+            if export_format is not None:
                 raise HTTPException(
-                    status_code=422, detail="Select a model that supports CSV generation."
+                    status_code=422,
+                    detail=f"Select a model that supports {FILE_LABELS[export_format]} generation.",
                 )
             if not summary_retry and (require_csv or saved_analysis is not None):
                 raise HTTPException(
@@ -982,7 +982,7 @@ class Conversations:
                 if outcome == "completed":
                     assert turn.result is not None
                     content = turn.result.text
-                    if isinstance(turn.artifact, CsvExport):
+                    if isinstance(turn.artifact, FileExport):
                         content = f"Created {turn.artifact.filename}."
                     elif not content and turn.artifact is not None:
                         action = (
@@ -1170,6 +1170,8 @@ class Conversations:
                     turn.tool_error = "The provider did not complete the CSV reply."
                 elif tool_action == "generate_csv":
                     turn.tool_error = "Could not complete CSV generation."
+                elif tool_action == "generate_xlsx":
+                    turn.tool_error = "Could not complete Excel workbook generation."
                 else:
                     turn.tool_error = REVISION_ERROR if tool_action == "revise" else ARTIFACT_ERROR
             outcome = "failed"
@@ -1185,8 +1187,10 @@ class Conversations:
                 logger.warning(
                     "Model run %s artifact save error (%s)", started.run_id, type(exc).__name__
                 )
-                if isinstance(turn.artifact, CsvExport):
-                    turn.tool_error = CSV_SAVE_ERROR
+                if isinstance(turn.artifact, FileExport):
+                    turn.tool_error = (
+                        f"Could not save the generated {FILE_LABELS[turn.artifact.format]}."
+                    )
                 else:
                     turn.tool_error = (
                         REVISION_ERROR

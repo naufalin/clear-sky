@@ -37,6 +37,11 @@ jobs:
       - run: DATABASE_URL="$EVAL_DATABASE_URL" uv run --locked alembic upgrade head
       - name: Download the Python sandbox image
         run: docker pull "$(uv run --locked python -c 'from clear_sky.csv_analysis import SANDBOX_IMAGE; print(SANDBOX_IMAGE)')"
+      - name: Build the Excel sandbox image
+        run: docker build -t clear-sky-xlsx:1 sandbox/xlsx
       - name: Test the API and artifact evals
-        run: TEST_CSV_SANDBOX=1 TEST_EVAL_DATABASE_URL="$EVAL_DATABASE_URL" uv run --locked python -m unittest discover -s tests
+        env:
+          TEST_CSV_SANDBOX: "1"
+          TEST_XLSX_SANDBOX: "1"
+        run: TEST_EVAL_DATABASE_URL="$EVAL_DATABASE_URL" uv run --locked python -m unittest discover -s tests
       - run: uv run --locked python -m clear_sky.evals --dataset ../../evals/baseline-v1.jsonl --output "$RUNNER_TEMP/clear-sky-eval"

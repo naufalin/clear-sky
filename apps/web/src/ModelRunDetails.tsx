@@ -7,6 +7,7 @@ const stepLabels: Record<RunStep["kind"], string> = {
   html_request: "HTML request",
   summary_request: "CSV summary",
   csv_generation: "CSV generation",
+  xlsx_generation: "Excel generation",
 };
 
 const unavailable = "Unavailable";
@@ -67,7 +68,7 @@ export function ModelRunDetails({ run, conversationId, artifacts, onOpenArtifact
                   <strong>{stepLabels[step.kind]}</strong>
                   <span>{runStatusLabels[step.status]}{step.status !== "running" && ` · ${milliseconds(step.duration_ms)}`}</span>
                 </div>
-                {step.kind !== "python_execution" && step.kind !== "csv_generation" && (
+                {(step.kind === "model_request" || step.kind === "html_request" || step.kind === "summary_request") && (
                   <dl>
                     <div><dt>Input tokens</dt><dd>{tokens(step.usage?.input_tokens, step.usage?.partial)}</dd></div>
                     <div><dt>Output tokens</dt><dd>{tokens(step.usage?.output_tokens, step.usage?.partial)}</dd></div>
