@@ -85,7 +85,7 @@ export function reasoningFor(catalog: ModelCatalog | null, selection: ModelSelec
 }
 
 export type ReasoningEffort = "none" | "low" | "medium" | "high" | "xhigh" | "max";
-export type ToolAction = "create" | "revise" | "analyze_csv" | "summarize_csv" | "generate_csv" | "generate_xlsx" | "generate_docx";
+export type ToolAction = "create" | "revise" | "analyze_csv" | "summarize_csv" | "generate_csv" | "generate_xlsx" | "generate_docx" | "generate_pdf";
 
 export const effortLabels: Record<ReasoningEffort, string> = {
   none: "None", low: "Low", medium: "Medium", high: "High", xhigh: "Extra high", max: "Maximum",
@@ -96,6 +96,7 @@ export const toolProgress: Record<ToolAction, string> = {
   generate_csv: "Generating CSV file…",
   generate_xlsx: "Generating Excel workbook…",
   generate_docx: "Generating Word document…",
+  generate_pdf: "Rendering PDF report…",
 };
 
 export interface CsvFile {
@@ -132,7 +133,7 @@ interface Cost {
 type RunOutcome = "completed" | "failed" | "cancelled" | "interrupted";
 
 export interface RunStep {
-  kind: "model_request" | "python_execution" | "html_request" | "summary_request" | "csv_generation" | "xlsx_generation" | "docx_generation";
+  kind: "model_request" | "python_execution" | "html_request" | "summary_request" | "csv_generation" | "xlsx_generation" | "docx_generation" | "pdf_generation";
   status: "running" | RunOutcome;
   duration_ms: number | null;
   artifact_action?: "create" | "revise" | null;

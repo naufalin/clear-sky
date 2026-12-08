@@ -832,12 +832,13 @@ class Conversations:
                     elif not require_csv:
                         revision_requested, target = True, named
 
-        if (
-            target is not None
-            and target.filename
-            and file_format_for_name(target.filename) == "docx"
-        ):
-            raise HTTPException(status_code=422, detail="Word documents support generation only.")
+        if target is not None and target.filename:
+            target_format = file_format_for_name(target.filename)
+            if target_format in ("docx", "pdf"):
+                raise HTTPException(
+                    status_code=422,
+                    detail=f"{FILE_LABELS[target_format]}s support generation only.",
+                )
 
         if isinstance(retry_source_version, str) and (
             target is None or str(target.version_id) != retry_source_version

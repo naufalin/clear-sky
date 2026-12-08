@@ -1,7 +1,7 @@
 import { artifactVersionPath, type ArtifactVersion } from "./conversation";
 import { WorkspaceIcon } from "./WorkspaceIcon";
 
-const fileFormatLabels: Record<string, string> = { csv: "CSV", xlsx: "Excel", docx: "Word" };
+const fileFormatLabels: Record<string, string> = { csv: "CSV", xlsx: "Excel", docx: "Word", pdf: "PDF" };
 
 export function ArtifactDownload({ artifact, conversationId, onRevise, disabled }: {
   artifact: ArtifactVersion;

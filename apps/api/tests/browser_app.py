@@ -30,6 +30,7 @@ from clear_sky.generation import (
     TokenUsage,
 )
 from clear_sky.main import create_app
+from clear_sky.pdf_export import DEMO_PDF_EXPORT, INVALID_REPORT
 from clear_sky.pricing import STANDARD_RATES_DATE, STANDARD_RATES_SOURCE
 
 ISOLATION_ARTIFACT = HtmlArtifactInput(
@@ -288,6 +289,12 @@ def router_tool_call(
     model: str, messages: list[dict[str, str]], tool: str | None
 ) -> tuple[str, str]:
     prompt = messages[-1]["content"]
+    if tool == FILE_TOOL_NAMES["pdf"]:
+        repair = INVALID_REPORT in messages[0]["content"]
+        empty = "from pathlib import Path\nPath('/tmp/report.html').write_text('')"
+        return tool, json.dumps(
+            {"filename": "sales-report.pdf", "code": DEMO_PDF_EXPORT if repair else empty}
+        )
     if tool == FILE_TOOL_NAMES["docx"]:
         repair = "Write a valid .docx" in messages[0]["content"]
         code = (

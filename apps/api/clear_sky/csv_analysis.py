@@ -29,6 +29,7 @@ import base64
 import json
 import subprocess
 import sys
+import time
 from pathlib import Path
 
 payload = json.load(sys.stdin.buffer)
@@ -43,11 +44,13 @@ if payload["source"] is not None:
 Path("/tmp/analysis.py").write_text(payload["code"], encoding="utf-8")
 Path("/tmp/analysis.py").chmod(0o444)
 file_limit = int(sys.argv[2])
+deadline = time.monotonic() + float(sys.argv[1])
+identity = {"user": 65534, "group": 65534, "extra_groups": []}
 try:
     result = subprocess.run(
         [sys.executable, "-I", "-B", "/tmp/analysis.py"], stdin=subprocess.DEVNULL,
         stdout=subprocess.DEVNULL if file_limit else None,
-        user=65534, group=65534, extra_groups=[], timeout=float(sys.argv[1]),
+        timeout=float(sys.argv[1]), **identity,
     )
 except subprocess.TimeoutExpired:
     sys.exit(124)
@@ -61,9 +64,21 @@ if file_limit and result.returncode == 0:
         with os.fdopen(fd, "rb") as exported:
             if not stat.S_ISREG(os.fstat(exported.fileno()).st_mode):
                 sys.exit(125)
-            sys.stdout.buffer.write(exported.read(file_limit + 1))
+            data = exported.read(file_limit + 1)
     except OSError:
         sys.exit(125)
+    renderer = sys.argv[4]
+    if renderer and len(data) <= file_limit:
+        # Render the captured input without reopening the generated path.
+        try:
+            result = subprocess.run(
+                [sys.executable, "-I", "-B", renderer], input=data,
+                timeout=max(0.0, deadline - time.monotonic()), **identity,
+            )
+        except subprocess.TimeoutExpired:
+            sys.exit(124)
+    else:
+        sys.stdout.buffer.write(data)
 sys.exit(result.returncode)
 """
 
@@ -134,6 +149,11 @@ class SandboxFile:
     max_bytes: int
     image: str = SANDBOX_IMAGE
     setup_error: str = SANDBOX_UNAVAILABLE
+    python: str = "python"
+    renderer: str = ""
+    render_errors: dict[int, str] | None = None
+    timeout_seconds: int = CSV_TIMEOUT_SECONDS
+    memory: str = "128m"
 
 
 def validate_json_result(output: str) -> None:
@@ -228,12 +248,14 @@ async def run_python_program(
     source: tuple[str, bytes] | None = None,
 ) -> bytes:
     action = f"{export.label} generation" if export else "CSV analysis"
+    limit_seconds = export.timeout_seconds if export else CSV_TIMEOUT_SECONDS
+    memory = export.memory if export else "128m"
     env = {key: os.environ[key] for key in ("PATH", "HOME", "DOCKER_CONFIG") if key in os.environ}
     name = f"clear-sky-csv-{uuid4().hex}"
     docker: tuple[str, ...] = ()
     created = False
     try:
-        async with asyncio.timeout(CSV_TIMEOUT_SECONDS):
+        async with asyncio.timeout(limit_seconds):
             docker = ("--host", await local_docker_socket(env))
             status, _ = await docker_command(
                 *docker,
@@ -264,9 +286,9 @@ async def run_python_program(
                 "--pids-limit",
                 "16",
                 "--memory",
-                "128m",
+                memory,
                 "--memory-swap",
-                "128m",
+                memory,
                 "--cpus",
                 "0.5",
                 "--log-driver",
@@ -274,14 +296,15 @@ async def run_python_program(
                 "--tmpfs",
                 "/tmp:rw,noexec,nosuid,nodev,size=8m,mode=1777",
                 export.image if export else SANDBOX_IMAGE,
-                "python",
+                export.python if export else "python",
                 "-I",
                 "-B",
                 "-c",
                 BOOTSTRAP,
-                str(CSV_TIMEOUT_SECONDS),
+                str(limit_seconds),
                 str(export.max_bytes if export else 0),
                 export.path if export else "",
+                export.renderer if export else "",
                 env=env,
             )
             if status:
@@ -314,7 +337,9 @@ async def run_python_program(
             if status == 124:
                 raise CsvAnalysisError(f"{action} timed out. Try a simpler request.")
             if status == 125 and export:
-                raise CsvAnalysisError(f"Write the generated {export.label} to {export.path}.")
+                raise CsvAnalysisError(f"Write the output to {export.path}.")
+            if export and export.render_errors and status in export.render_errors:
+                raise CsvAnalysisError(export.render_errors[status])
             if status:
                 raise CsvAnalysisError(
                     f"Python could not complete {action}. Try a simpler request."

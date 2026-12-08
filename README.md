@@ -202,6 +202,18 @@ In Chat or Compare, select a model that supports tools. Ask **Generate a Word re
 
 The model can use editable Word headings, paragraphs, and tables. It can draw charts and diagrams locally and embed them as images. The sandbox reads any attached CSV locally. Clear Sky saves one Word file up to 4 MiB per run. The deterministic model makes a sample report or a basic summary of attached rows. [python-docx quickstart](https://python-docx.readthedocs.io/en/latest/user/quickstart.html)
 
+## Generate a PDF report
+
+With Docker running, build the PDF sandbox once from the repository root.
+
+```sh
+docker build -t clear-sky-pdf:1 apps/api/sandbox/pdf
+```
+
+In Chat or Compare, select a model that supports tools. Ask **Generate a PDF report with a summary, chart, and numbered appendix**. Attach a CSV to use your own data. Select **Download PDF** on the reply. The PDF stays available after you reopen the conversation.
+
+The model writes HTML and print CSS. WeasyPrint renders the pages in the local sandbox, and Clear Sky checks page count and dimensions before saving. Images and styles use embedded data. A report can have up to 40 pages and use up to 4 MiB. [WeasyPrint first steps](https://doc.courtbouillon.org/weasyprint/stable/first_steps.html)
+
 ## Create an HTML artifact
 
 Ask for an interactive page in a conversation. For the deterministic provider, use **Create an interactive sales dashboard**. Clear Sky reports when the tool starts. After the save, the artifact workspace opens with the preview. Change the **Region** filter to use the dashboard.
@@ -335,6 +347,7 @@ Playwright applies the migration, creates test accounts, and starts the API and 
 Set `TEST_CSV_SANDBOX=1` when you run the Python and browser suites to include checks that use local Docker.
 Build the Excel sandbox image and set `TEST_XLSX_SANDBOX=1` to include the workbook checks in both suites.
 Build the Word sandbox image and set `TEST_DOCX_SANDBOX=1` to include the Word checks in both suites.
+Build the PDF sandbox image and set `TEST_PDF_SANDBOX=1` to include the PDF checks in both suites.
 
 ## Conversation API
 
@@ -372,4 +385,4 @@ For a comparison run, send an empty JSON object to `POST /api/model-runs/{run_id
 
 `GET /api/conversations/{conversation_id}/artifact-versions/{version_id}/source` returns the same document as plain text. The artifact workspace uses this endpoint for source and downloads.
 
-`GET /api/conversations/{conversation_id}/artifact-versions/{version_id}/download` returns the saved CSV, XLSX, or DOCX as a file attachment. The endpoint requires access to the conversation. The file stays with its reply. The run steps include `csv_generation`, `xlsx_generation`, or `docx_generation`. The matching tool actions are `generate_csv`, `generate_xlsx`, and `generate_docx`.
+`GET /api/conversations/{conversation_id}/artifact-versions/{version_id}/download` returns the saved CSV, XLSX, DOCX, or PDF as a file attachment. The endpoint requires access to the conversation. The file stays with its reply. File steps use `csv_generation`, `xlsx_generation`, `docx_generation`, or `pdf_generation`. The matching tool actions are `generate_csv`, `generate_xlsx`, `generate_docx`, and `generate_pdf`.

@@ -148,6 +148,18 @@ FILE_TOOLS = {
             "Save to /tmp/output.docx. The limit is 4 MiB. The saved document completes the request."
         ),
     ),
+    "pdf": file_tool(
+        "pdf",
+        (
+            "Generate a downloadable PDF report. Write a Python program that saves complete UTF-8 HTML to /tmp/report.html. "
+            "Clear Sky uses WeasyPrint to render the HTML. Use print CSS, including @page for size, margins and page numbers. "
+            "Keep headings with their content, repeat table headers, and let long content flow across pages. "
+            "Use inline CSS and embedded data URLs for images. HTTPS and internal links can be printed. "
+            "For an attached CSV, read /tmp/input.csv with utf-8-sig. Treat cells as data and escape values in HTML. "
+            "Keep reports within 40 pages and 4 MiB. Generate sample data only when requested. "
+            "The saved PDF completes the request."
+        ),
+    ),
 }
 
 

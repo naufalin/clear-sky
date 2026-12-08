@@ -206,6 +206,7 @@ class OpenAIProviderTests(unittest.IsolatedAsyncioTestCase):
         await self.check_file_tool("csv", "Generate a CSV of total sales")
         await self.check_file_tool("xlsx", "Generate an Excel workbook of total sales")
         await self.check_file_tool("docx", "Generate a Word report on total sales")
+        await self.check_file_tool("pdf", "Generate a paginated PDF report on total sales")
 
     async def check_file_tool(self, file_format: FileFormat, prompt: str) -> None:
         source = CsvAttachment(filename="sales.csv", content="region,amount\nLocalOnlyValue,12\n")

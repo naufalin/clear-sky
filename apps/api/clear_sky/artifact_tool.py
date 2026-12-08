@@ -100,18 +100,18 @@ NEW_ARTIFACT = re.compile(
 )
 EDIT_CONTEXT = re.compile(
     r"\b(?:artifact|browser|button|calculator|chart|color|column|dashboard|filter|font|html|"
-    r"csv|document|docx|file|heading|label|layout|page|preview|row|sheet|spreadsheet|stylesheet|table|theme|title|workbook|xlsx)\b"
+    r"csv|document|docx|file|heading|label|layout|page|pdf|preview|row|sheet|spreadsheet|stylesheet|table|theme|title|workbook|xlsx)\b"
 )
 WORKBOOK_MENTION = re.compile(r"\b(?:excel|spreadsheet|workbook|xlsx)\b")
 CSV_MENTION = re.compile(r"\bcsv\b")
-WORD_MENTION = re.compile(
-    r"\b(?:word document|(?:the|that|this) document|docx)\b|^document(?: please)?$"
-)
+WORD_MENTION = re.compile(r"\b(?:word document|docx)\b")
+PDF_MENTION = re.compile(r"\bpdf\b")
+DOCUMENT_MENTION = re.compile(r"\b(?:the|that|this) document\b|^document(?: please)?$")
 FILE_MENTION = re.compile(r"\b(?:download|file)\b")
-FILE_NAME = re.compile(r"[^\s\"']+\.(?:csv|xlsx|docx)\b", re.IGNORECASE)
+FILE_NAME = re.compile(r"[^\s\"']+\.(?:csv|xlsx|docx|pdf)\b", re.IGNORECASE)
 HTML_MENTION = re.compile(r"\b(?:dashboard|html|page|preview|website)\b")
 FILE_ANSWER = re.compile(
-    r"^(?:(?:the|that|this) )?(?:csv(?: file)?|(?:word )?document|docx|excel workbook|file|spreadsheet|workbook|xlsx)(?: please)?$"
+    r"^(?:(?:the|that|this) )?(?:csv(?: file)?|(?:word )?document|docx|excel workbook|file|pdf(?: report)?|spreadsheet|workbook|xlsx)(?: please)?$"
 )
 
 
@@ -198,6 +198,7 @@ def file_revision_candidates(
             (WORKBOOK_MENTION, ".xlsx"),
             (CSV_MENTION, ".csv"),
             (WORD_MENTION, ".docx"),
+            (PDF_MENTION, ".pdf"),
         )
         if pattern.search(content)
     )
@@ -209,6 +210,12 @@ def file_revision_candidates(
         )
     if FILE_MENTION.search(content):
         return files
+    if DOCUMENT_MENTION.search(content):
+        return tuple(
+            item
+            for item in files
+            if item.filename and item.filename.casefold().endswith((".docx", ".pdf"))
+        )
     if last_reply_id is not None and not HTML_MENTION.search(content):
         return tuple(item for item in files if item.message_id == last_reply_id) or None
     return None
