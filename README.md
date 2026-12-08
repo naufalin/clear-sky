@@ -190,6 +190,18 @@ In Chat or Compare, select a model that supports tools. Ask **Generate a sample 
 
 The model can use XlsxWriter to create editable worksheets, formulas, charts, and formatting. The sandbox reads any attached CSV locally. Clear Sky saves one workbook up to 2 MiB per run. Use formulas that read from the workbook. Clear Sky rejects macros, external links, and embedded files. The deterministic model supplies a sample or a basic summary of the attached rows. [XlsxWriter documentation](https://xlsxwriter.readthedocs.io/)
 
+## Generate a Word document
+
+With Docker running, build the Word sandbox once from the repository root.
+
+```sh
+docker build -t clear-sky-docx:1 apps/api/sandbox/docx
+```
+
+In Chat or Compare, select a model that supports tools. Ask **Generate a Word report with headings, a table, and a chart**. To use your data, attach a CSV and describe the report you want. Select **Download Word** on the reply. The `.docx` stays available after you reopen the conversation.
+
+The model can use editable Word headings, paragraphs, and tables. It can draw charts and diagrams locally and embed them as images. The sandbox reads any attached CSV locally. Clear Sky saves one Word file up to 4 MiB per run. The deterministic model makes a sample report or a basic summary of attached rows. [python-docx quickstart](https://python-docx.readthedocs.io/en/latest/user/quickstart.html)
+
 ## Create an HTML artifact
 
 Ask for an interactive page in a conversation. For the deterministic provider, use **Create an interactive sales dashboard**. Clear Sky reports when the tool starts. After the save, the artifact workspace opens with the preview. Change the **Region** filter to use the dashboard.
@@ -216,7 +228,7 @@ Replace the example names with your library hosts. The app uses the same list in
 
 ### Revise an artifact
 
-Name the artifact in a follow-up or select **Revise** on its latest card. For example, ask **Add a chart to sales.xlsx**. The agent uses the latest saved version and saves a new version in the same format. Earlier replies keep their original downloads. In Compare, you can select the revision target in each lane before you send the shared prompt.
+For CSV, Excel, and HTML artifacts, name the artifact in a follow-up or select **Revise** on its latest card. For example, ask **Add a chart to sales.xlsx**. The agent uses the latest saved version and saves a new version in the same format. Earlier replies keep their original downloads. In Compare, you can select the revision target in each lane before you send the shared prompt.
 
 CSV and Excel edits use the saved file in local Docker. The model receives the filename, version, and worksheet names. Excel edits use openpyxl. Excel recalculates formulas when you open a revised workbook. Try **Reverse the rows** on a CSV or **Add a chart** on a workbook with the deterministic model. [openpyxl documentation](https://openpyxl.readthedocs.io/en/stable/tutorial.html)
 
@@ -322,6 +334,7 @@ Playwright applies the migration, creates test accounts, and starts the API and 
 
 Set `TEST_CSV_SANDBOX=1` when you run the Python and browser suites to include checks that use local Docker.
 Build the Excel sandbox image and set `TEST_XLSX_SANDBOX=1` to include the workbook checks in both suites.
+Build the Word sandbox image and set `TEST_DOCX_SANDBOX=1` to include the Word checks in both suites.
 
 ## Conversation API
 
@@ -359,4 +372,4 @@ For a comparison run, send an empty JSON object to `POST /api/model-runs/{run_id
 
 `GET /api/conversations/{conversation_id}/artifact-versions/{version_id}/source` returns the same document as plain text. The artifact workspace uses this endpoint for source and downloads.
 
-`GET /api/conversations/{conversation_id}/artifact-versions/{version_id}/download` returns the saved CSV or XLSX as a file attachment. The endpoint requires access to the conversation. The file stays with its reply. The run steps include `csv_generation` or `xlsx_generation`. The matching tool actions are `generate_csv` and `generate_xlsx`.
+`GET /api/conversations/{conversation_id}/artifact-versions/{version_id}/download` returns the saved CSV, XLSX, or DOCX as a file attachment. The endpoint requires access to the conversation. The file stays with its reply. The run steps include `csv_generation`, `xlsx_generation`, or `docx_generation`. The matching tool actions are `generate_csv`, `generate_xlsx`, and `generate_docx`.

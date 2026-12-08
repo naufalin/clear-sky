@@ -34,7 +34,7 @@ from clear_sky.artifact_tool import (
     normalized_words,
 )
 from clear_sky.csv_analysis import CsvAnalysisDetails, CsvAttachment, validate_json_result
-from clear_sky.file_export import FILE_LABELS, FileExport
+from clear_sky.file_export import FILE_LABELS, FileExport, file_format_for_name, file_tool_format
 from clear_sky.generation import (
     PROVIDER_REQUEST_STEPS,
     AuthorizeResponse,
@@ -832,6 +832,13 @@ class Conversations:
                     elif not require_csv:
                         revision_requested, target = True, named
 
+        if (
+            target is not None
+            and target.filename
+            and file_format_for_name(target.filename) == "docx"
+        ):
+            raise HTTPException(status_code=422, detail="Word documents support generation only.")
+
         if isinstance(retry_source_version, str) and (
             target is None or str(target.version_id) != retry_source_version
         ):
@@ -1234,10 +1241,8 @@ class Conversations:
                     )
                 elif tool_action == "analyze_csv":
                     turn.tool_error = "The provider did not complete the CSV reply."
-                elif tool_action == "generate_csv":
-                    turn.tool_error = "Could not complete CSV generation."
-                elif tool_action == "generate_xlsx":
-                    turn.tool_error = "Could not complete Excel workbook generation."
+                elif (file_format := file_tool_format(tool_action)) is not None:
+                    turn.tool_error = f"Could not complete {FILE_LABELS[file_format]} generation."
                 else:
                     turn.tool_error = REVISION_ERROR if tool_action == "revise" else ARTIFACT_ERROR
             outcome = "failed"

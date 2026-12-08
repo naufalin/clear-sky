@@ -5,18 +5,32 @@ from pydantic import StringConstraints, field_validator
 
 from clear_sky.csv_analysis import CsvProgram
 
-FileFormat = Literal["csv", "xlsx"]
-FileToolName = Literal["generate_csv", "generate_xlsx"]
-FILE_TOOL_NAMES: dict[FileFormat, FileToolName] = {"csv": "generate_csv", "xlsx": "generate_xlsx"}
-FILE_LABELS: dict[FileFormat, str] = {"csv": "CSV", "xlsx": "Excel workbook"}
+FileFormat = Literal["csv", "xlsx", "docx"]
+FileToolName = Literal["generate_csv", "generate_xlsx", "generate_docx"]
+FILE_TOOL_NAMES: dict[FileFormat, FileToolName] = {
+    "csv": "generate_csv",
+    "xlsx": "generate_xlsx",
+    "docx": "generate_docx",
+}
+FILE_LABELS: dict[FileFormat, str] = {
+    "csv": "CSV",
+    "xlsx": "Excel workbook",
+    "docx": "Word document",
+}
 FILE_MEDIA_TYPES: dict[FileFormat, str] = {
     "csv": "text/csv",
     "xlsx": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+    "docx": "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
 }
 
 
 def file_tool_format(name: str) -> FileFormat | None:
     return next((kind for kind, tool in FILE_TOOL_NAMES.items() if tool == name), None)
+
+
+def file_format_for_name(filename: str) -> FileFormat | None:
+    _, dot, suffix = filename.casefold().rpartition(".")
+    return next((kind for kind in FILE_MEDIA_TYPES if suffix == kind), None) if dot else None
 
 
 class FileExportProgram(CsvProgram):
@@ -37,7 +51,9 @@ class FileExport:
 
     @property
     def format(self) -> FileFormat:
-        return "xlsx" if self.filename.casefold().endswith(".xlsx") else "csv"
+        if (kind := file_format_for_name(self.filename)) is not None:
+            return kind
+        raise ValueError("Unsupported artifact file format.")
 
     @property
     def source_path(self) -> str:

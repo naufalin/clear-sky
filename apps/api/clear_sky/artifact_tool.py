@@ -100,15 +100,18 @@ NEW_ARTIFACT = re.compile(
 )
 EDIT_CONTEXT = re.compile(
     r"\b(?:artifact|browser|button|calculator|chart|color|column|dashboard|filter|font|html|"
-    r"csv|file|label|layout|page|preview|row|sheet|spreadsheet|stylesheet|table|theme|title|workbook|xlsx)\b"
+    r"csv|document|docx|file|heading|label|layout|page|preview|row|sheet|spreadsheet|stylesheet|table|theme|title|workbook|xlsx)\b"
 )
 WORKBOOK_MENTION = re.compile(r"\b(?:excel|spreadsheet|workbook|xlsx)\b")
 CSV_MENTION = re.compile(r"\bcsv\b")
+WORD_MENTION = re.compile(
+    r"\b(?:word document|(?:the|that|this) document|docx)\b|^document(?: please)?$"
+)
 FILE_MENTION = re.compile(r"\b(?:download|file)\b")
-FILE_NAME = re.compile(r"[^\s\"']+\.(?:csv|xlsx)\b", re.IGNORECASE)
+FILE_NAME = re.compile(r"[^\s\"']+\.(?:csv|xlsx|docx)\b", re.IGNORECASE)
 HTML_MENTION = re.compile(r"\b(?:dashboard|html|page|preview|website)\b")
 FILE_ANSWER = re.compile(
-    r"^(?:(?:the|that|this) )?(?:csv(?: file)?|excel workbook|file|spreadsheet|workbook|xlsx)(?: please)?$"
+    r"^(?:(?:the|that|this) )?(?:csv(?: file)?|(?:word )?document|docx|excel workbook|file|spreadsheet|workbook|xlsx)(?: please)?$"
 )
 
 
@@ -194,6 +197,7 @@ def file_revision_candidates(
         for pattern, extension in (
             (WORKBOOK_MENTION, ".xlsx"),
             (CSV_MENTION, ".csv"),
+            (WORD_MENTION, ".docx"),
         )
         if pattern.search(content)
     )

@@ -37,6 +37,7 @@ from clear_sky.demo_artifacts import (
     DEMO_PROMPT,
     csv_result_artifact,
 )
+from clear_sky.docx_export import DEMO_DOCX_EXPORT, DOCX_EXPORT_REQUEST, generate_docx
 from clear_sky.file_export import (
     FILE_TOOL_NAMES,
     FileCorrection,
@@ -58,6 +59,7 @@ RunStepKind = Literal[
     "summary_request",
     "csv_generation",
     "xlsx_generation",
+    "docx_generation",
 ]
 RunStepStatus = Literal["running", "completed", "failed", "cancelled", "interrupted"]
 PROVIDER_REQUEST_STEPS = ("model_request", "html_request", "summary_request")
@@ -164,6 +166,8 @@ workbook.save('/tmp/output.xlsx')
 
 
 def requested_file_format(content: str) -> FileFormat | None:
+    if DOCX_EXPORT_REQUEST.search(content):
+        return "docx"
     if CSV_ARTIFACT_REQUEST.search(content):
         return None
     if XLSX_EXPORT_REQUEST.search(content):
@@ -171,7 +175,33 @@ def requested_file_format(content: str) -> FileFormat | None:
     return "csv" if CSV_EXPORT_REQUEST.search(content) else None
 
 
-FILE_STEPS: dict[FileFormat, RunStepKind] = {"csv": "csv_generation", "xlsx": "xlsx_generation"}
+FILE_STEPS: dict[FileFormat, RunStepKind] = {
+    "csv": "csv_generation",
+    "xlsx": "xlsx_generation",
+    "docx": "docx_generation",
+}
+
+
+class FileGenerator(Protocol):
+    async def __call__(
+        self,
+        file: CsvAttachment | None,
+        program: FileExportProgram,
+        *,
+        source: FileExport | None = None,
+    ) -> FileExport: ...
+
+
+FILE_GENERATORS: dict[FileFormat, FileGenerator] = {
+    "csv": generate_csv,
+    "xlsx": generate_xlsx,
+    "docx": generate_docx,
+}
+DEMO_EXPORTS: dict[FileFormat, str] = {
+    "csv": DEMO_CSV_EXPORT,
+    "xlsx": DEMO_XLSX_EXPORT,
+    "docx": DEMO_DOCX_EXPORT,
+}
 
 
 class PromptMessage(BaseModel):
@@ -547,7 +577,7 @@ class DeterministicProvider:
     ) -> AsyncGenerator[GenerationEvent, None]:
         revision = request.file_revision
         source = revision.file if revision else None
-        code = DEMO_XLSX_EXPORT if file_format == "xlsx" else DEMO_CSV_EXPORT
+        code = DEMO_EXPORTS[file_format]
         if source is not None:
             prompt = request.messages[-1].content.casefold()
             if len(request.messages) >= 3 and request.messages[-2].content == CLARIFICATION:
@@ -569,10 +599,11 @@ class DeterministicProvider:
                 filename=source.filename if source else f"sample.{file_format}", code=code
             )
         yield GenerationToolStarted(FILE_TOOL_NAMES[file_format])
-        generate = generate_xlsx if file_format == "xlsx" else generate_csv
         async with request.measure_step(FILE_STEPS[file_format]) as step:
             try:
-                exported = await generate(request.csv_file, program, source=source)
+                exported = await FILE_GENERATORS[file_format](
+                    request.csv_file, program, source=source
+                )
             except CsvAnalysisError as error:
                 step.status = "failed"
                 result = GenerationFinished(text=None, csv_error=str(error))

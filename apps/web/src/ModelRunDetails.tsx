@@ -8,6 +8,7 @@ const stepLabels: Record<RunStep["kind"], string> = {
   summary_request: "CSV summary",
   csv_generation: "CSV generation",
   xlsx_generation: "Excel generation",
+  docx_generation: "Word generation",
 };
 
 const unavailable = "Unavailable";

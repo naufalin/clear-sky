@@ -10,6 +10,7 @@ const stepActions: Partial<Record<RunStep["kind"], ToolAction>> = {
   summary_request: "summarize_csv",
   csv_generation: "generate_csv",
   xlsx_generation: "generate_xlsx",
+  docx_generation: "generate_docx",
 };
 
 const actionLabels: Record<ToolAction, string> = {
@@ -17,6 +18,7 @@ const actionLabels: Record<ToolAction, string> = {
   summarize_csv: "Summarize CSV results",
   generate_csv: "Generate CSV file",
   generate_xlsx: "Generate Excel workbook",
+  generate_docx: "Generate Word document",
   create: "Create HTML artifact",
   revise: "Revise HTML artifact",
 };

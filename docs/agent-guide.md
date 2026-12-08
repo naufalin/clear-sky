@@ -48,6 +48,7 @@ The composer has a **System prompt** field for your own instructions. Clear Sky 
 | `analyze_csv` | Python `code` and a `result_use` of `reply` or `artifact`. | Validates the arguments and runs the code against the attached CSV in local Docker. |
 | `generate_csv` | A `filename` and Python `code`. | Runs the code in local Docker, validates the CSV, and saves a download. |
 | `generate_xlsx` | A `filename` and Python `code`. | Runs XlsxWriter or openpyxl in Docker, validates the workbook, and saves a download. |
+| `generate_docx` | A `filename` and Python `code`. | Runs python-docx and Pillow in Docker, validates the Word document, and saves a download. |
 | `create_html_artifact` | A `title` and an `html` document. | Checks the arguments, saves version 1, and opens the preview in the browser. |
 | `revise_html_artifact` | An `artifact_id`, a `title`, and a complete revised `html` document. | Checks the target and saves a new version of that artifact. |
 
@@ -59,9 +60,9 @@ The useful pattern is **ask the model → execute the action → return the resu
 
 ### How a file becomes a download
 
-The model writes a Python program. The sandbox gives it access to the attached file at `/tmp/input.csv` when one is present. For a revision, the sandbox gets the latest saved file at `/tmp/source.csv` or `/tmp/source.xlsx`. The program writes `/tmp/output.csv` or `/tmp/output.xlsx`. The Excel image includes XlsxWriter for new files and openpyxl for edits.
+The model writes a Python program. The sandbox gives it access to the attached file at `/tmp/input.csv` when one is present. For a CSV or Excel revision, the sandbox gets the latest saved file at `/tmp/source.csv` or `/tmp/source.xlsx`. The program writes `/tmp/output.csv`, `/tmp/output.xlsx`, or `/tmp/output.docx`. The Excel image includes XlsxWriter and openpyxl. The Word image includes python-docx for the document and Pillow for images.
 
-Clear Sky checks the output and saves it in the same database transaction as the reply. A revision adds a version to the selected artifact. Earlier versions keep their downloads. During a correction, Clear Sky sends the validation error to the model. The files stay in Clear Sky. [CSV validation](../apps/api/clear_sky/csv_export.py), [Excel validation](../apps/api/clear_sky/xlsx_export.py), [artifact storage](../apps/api/clear_sky/conversations.py).
+Clear Sky checks the output and saves it in the same database transaction as the reply. A revision adds a version to the selected artifact. Earlier versions keep their downloads. During a correction, Clear Sky sends the validation error to the model. The files stay in Clear Sky. [CSV validation](../apps/api/clear_sky/csv_export.py), [Excel validation](../apps/api/clear_sky/xlsx_export.py), [Word validation](../apps/api/clear_sky/docx_export.py), [artifact storage](../apps/api/clear_sky/conversations.py).
 
 ```mermaid
 flowchart LR

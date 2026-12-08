@@ -1,12 +1,16 @@
 import io
-import posixpath
 import re
-import zlib
-from xml.etree import ElementTree
-from zipfile import BadZipFile, ZipFile
+from zipfile import ZipFile
 
 from clear_sky.csv_analysis import CsvAnalysisError, CsvAttachment, SandboxFile, run_python_program
 from clear_sky.file_export import FileExport, FileExportProgram
+from clear_sky.office_package import (
+    PACKAGE_READ_ERRORS,
+    REL_TYPE,
+    checked_members,
+    read_xml,
+    relationship_target,
+)
 
 XLSX_SANDBOX_FILE = SandboxFile(
     "/tmp/output.xlsx",
@@ -24,7 +28,6 @@ XLSX_EXPORT_REQUEST = re.compile(
     r"(?!\s+(?:button|option|feature|link|support|functions|tips)\b)",
     re.IGNORECASE,
 )
-PACKAGE_LIMIT = 16 * 1024 * 1024
 PACKAGE_PART = re.compile(
     r"\[Content_Types\]\.xml|_rels/\.rels|docProps/(?:app|core|custom)\.xml"
     r"|xl/(?:workbook|styles|sharedStrings|metadata|calcChain)\.xml|xl/_rels/workbook\.xml\.rels"
@@ -36,7 +39,6 @@ PACKAGE_PART = re.compile(
 MAIN_TYPE = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"
 SHEET_NS = "{http://schemas.openxmlformats.org/spreadsheetml/2006/main}"
 REL_NS = "{http://schemas.openxmlformats.org/officeDocument/2006/relationships}"
-REL_TYPE = "http://schemas.openxmlformats.org/officeDocument/2006/relationships/"
 FORMULA_PARTS = {
     "f",
     "formula",
@@ -55,37 +57,11 @@ EXTERNAL_FORMULA = re.compile(
 INVALID_WORKBOOK = "Write a valid .xlsx with XlsxWriter and close the workbook."
 
 
-def read_workbook_xml(archive: ZipFile, part: str) -> ElementTree.Element:
-    content = archive.read(part).decode("utf-8-sig")
-    if "<!DOCTYPE" in content or "<!ENTITY" in content:
-        raise CsvAnalysisError("Remove custom XML declarations from the workbook.")
-    return ElementTree.fromstring(content)
-
-
-def relationship_target(part: str, link: ElementTree.Element, names: set[str]) -> str:
-    target = link.get("Target", "")
-    if link.get("TargetMode", "Internal") != "Internal" or not re.fullmatch(r"/?[\w./-]+", target):
-        raise CsvAnalysisError("Remove external links from the workbook.")
-    directory = part.partition("/_rels/")[0] if part != "_rels/.rels" else ""
-    path = posixpath.normpath(posixpath.join(directory, target)).lstrip("/")
-    if path not in names:
-        raise CsvAnalysisError("The workbook refers to a missing part. Close it before saving.")
-    return path
-
-
 def validate_workbook(data: bytes) -> None:
     try:
         with ZipFile(io.BytesIO(data)) as archive:
-            parts = archive.infolist()
-            names = set(archive.namelist())
-            if len(parts) > 256 or sum(part.file_size for part in parts) > PACKAGE_LIMIT:
-                raise CsvAnalysisError(
-                    "The workbook contains too much data. Use fewer rows or images."
-                )
-            if len(parts) != len(names) or any(not PACKAGE_PART.fullmatch(part) for part in names):
-                raise CsvAnalysisError("Use a standard .xlsx without macros or embedded files.")
-
-            root_links = read_workbook_xml(archive, "_rels/.rels")
+            names = checked_members(archive, PACKAGE_PART, "xlsx")
+            root_links = read_xml(archive, "_rels/.rels")
             if not any(
                 link.get("Type") == REL_TYPE + "officeDocument"
                 and relationship_target("_rels/.rels", link, names) == "xl/workbook.xml"
@@ -93,15 +69,15 @@ def validate_workbook(data: bytes) -> None:
             ):
                 raise CsvAnalysisError(INVALID_WORKBOOK)
 
-            content_types = read_workbook_xml(archive, "[Content_Types].xml")
+            content_types = read_xml(archive, "[Content_Types].xml")
             if not any(
                 item.get("PartName") == "/xl/workbook.xml" and item.get("ContentType") == MAIN_TYPE
                 for item in content_types
             ):
                 raise CsvAnalysisError(INVALID_WORKBOOK)
 
-            workbook = read_workbook_xml(archive, "xl/workbook.xml")
-            links = read_workbook_xml(archive, "xl/_rels/workbook.xml.rels")
+            workbook = read_xml(archive, "xl/workbook.xml")
+            links = read_xml(archive, "xl/_rels/workbook.xml.rels")
             sheet_targets = {
                 link.get("Id")
                 for link in links
@@ -120,7 +96,7 @@ def validate_workbook(data: bytes) -> None:
                 if not part.endswith((".xml", ".rels")):
                     archive.read(part)  # Check the image CRC before saving the package.
                     continue
-                xml = read_workbook_xml(archive, part)
+                xml = read_xml(archive, part)
                 if part.endswith(".rels"):
                     for link in xml:
                         relationship_target(part, link, names)
@@ -135,21 +111,13 @@ def validate_workbook(data: bytes) -> None:
                         raise CsvAnalysisError(
                             "Use formulas that refer only to data in this workbook."
                         )
-    except (
-        BadZipFile,
-        ElementTree.ParseError,
-        KeyError,
-        UnicodeDecodeError,
-        RuntimeError,
-        NotImplementedError,
-        zlib.error,
-    ):
+    except PACKAGE_READ_ERRORS:
         raise CsvAnalysisError(INVALID_WORKBOOK) from None
 
 
 def worksheet_names(data: bytes) -> list[str]:
     with ZipFile(io.BytesIO(data)) as archive:
-        workbook = read_workbook_xml(archive, "xl/workbook.xml")
+        workbook = read_xml(archive, "xl/workbook.xml")
     return [
         sheet.attrib["name"]
         for sheet in workbook.iter(SHEET_NS + "sheet")

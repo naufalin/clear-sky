@@ -29,6 +29,7 @@ from clear_sky.csv_analysis import (
 )
 from clear_sky.file_export import FILE_TOOL_NAMES, FileExport, FileExportProgram, FileFormat
 from clear_sky.generation import (
+    FILE_GENERATORS,
     CsvContinuation,
     GenerationDelta,
     GenerationFinished,
@@ -204,6 +205,7 @@ class OpenAIProviderTests(unittest.IsolatedAsyncioTestCase):
     async def test_generates_files_through_the_responses_tool(self) -> None:
         await self.check_file_tool("csv", "Generate a CSV of total sales")
         await self.check_file_tool("xlsx", "Generate an Excel workbook of total sales")
+        await self.check_file_tool("docx", "Generate a Word report on total sales")
 
     async def check_file_tool(self, file_format: FileFormat, prompt: str) -> None:
         source = CsvAttachment(filename="sales.csv", content="region,amount\nLocalOnlyValue,12\n")
@@ -239,7 +241,8 @@ class OpenAIProviderTests(unittest.IsolatedAsyncioTestCase):
                 csv_file=source,
                 require_csv=True,
             )
-            with patch(f"clear_sky.agent_tools.{tool}", return_value=exported) as generate:
+            generate = AsyncMock(return_value=exported)
+            with patch.dict(FILE_GENERATORS, {file_format: generate}):
                 events = [event async for event in provider.stream(export_request)]
             generate.assert_awaited_once_with(source, program, source=None)
             await provider.close()

@@ -1,13 +1,16 @@
 import { artifactVersionPath, type ArtifactVersion } from "./conversation";
 import { WorkspaceIcon } from "./WorkspaceIcon";
 
+const fileFormatLabels: Record<string, string> = { csv: "CSV", xlsx: "Excel", docx: "Word" };
+
 export function ArtifactDownload({ artifact, conversationId, onRevise, disabled }: {
   artifact: ArtifactVersion;
   conversationId: string;
   onRevise?: () => void;
   disabled?: boolean;
 }) {
-  const format = artifact.filename?.toLowerCase().endsWith(".xlsx") ? "Excel" : "CSV";
+  const suffix = artifact.filename?.split(".").at(-1)?.toLowerCase() ?? "";
+  const format = fileFormatLabels[suffix] ?? "file";
   return (
     <section className="artifact" aria-label={`${artifact.title} version ${artifact.version}`}>
       <div className="artifact-header">
