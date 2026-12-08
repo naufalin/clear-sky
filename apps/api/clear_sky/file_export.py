@@ -5,25 +5,30 @@ from pydantic import StringConstraints, field_validator
 
 from clear_sky.csv_analysis import CsvProgram
 
-FileFormat = Literal["csv", "xlsx", "docx", "pdf"]
-FileToolName = Literal["generate_csv", "generate_xlsx", "generate_docx", "generate_pdf"]
+FileFormat = Literal["csv", "xlsx", "docx", "pdf", "pptx"]
+FileToolName = Literal[
+    "generate_csv", "generate_xlsx", "generate_docx", "generate_pdf", "generate_pptx"
+]
 FILE_TOOL_NAMES: dict[FileFormat, FileToolName] = {
     "csv": "generate_csv",
     "xlsx": "generate_xlsx",
     "docx": "generate_docx",
     "pdf": "generate_pdf",
+    "pptx": "generate_pptx",
 }
 FILE_LABELS: dict[FileFormat, str] = {
     "csv": "CSV",
     "xlsx": "Excel workbook",
     "docx": "Word document",
     "pdf": "PDF report",
+    "pptx": "PowerPoint presentation",
 }
 FILE_MEDIA_TYPES: dict[FileFormat, str] = {
     "csv": "text/csv",
     "xlsx": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
     "docx": "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
     "pdf": "application/pdf",
+    "pptx": "application/vnd.openxmlformats-officedocument.presentationml.presentation",
 }
 
 

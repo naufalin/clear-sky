@@ -12,6 +12,7 @@ const stepActions: Partial<Record<RunStep["kind"], ToolAction>> = {
   xlsx_generation: "generate_xlsx",
   docx_generation: "generate_docx",
   pdf_generation: "generate_pdf",
+  pptx_generation: "generate_pptx",
 };
 
 const actionLabels: Record<ToolAction, string> = {
@@ -21,6 +22,7 @@ const actionLabels: Record<ToolAction, string> = {
   generate_xlsx: "Generate Excel workbook",
   generate_docx: "Generate Word document",
   generate_pdf: "Render PDF report",
+  generate_pptx: "Generate PowerPoint slides",
   create: "Create HTML artifact",
   revise: "Revise HTML artifact",
 };

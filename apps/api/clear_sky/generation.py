@@ -47,6 +47,7 @@ from clear_sky.file_export import (
     FileToolName,
 )
 from clear_sky.pdf_export import DEMO_PDF_EXPORT, PDF_EXPORT_REQUEST, generate_pdf
+from clear_sky.pptx_export import DEMO_PPTX_EXPORT, PPTX_EXPORT_REQUEST, generate_pptx
 from clear_sky.xlsx_export import XLSX_EXPORT_REQUEST, generate_xlsx
 
 Role = Literal["user", "assistant"]
@@ -62,6 +63,7 @@ RunStepKind = Literal[
     "xlsx_generation",
     "docx_generation",
     "pdf_generation",
+    "pptx_generation",
 ]
 RunStepStatus = Literal["running", "completed", "failed", "cancelled", "interrupted"]
 PROVIDER_REQUEST_STEPS = ("model_request", "html_request", "summary_request")
@@ -170,6 +172,8 @@ workbook.save('/tmp/output.xlsx')
 def requested_file_format(content: str) -> FileFormat | None:
     if PDF_EXPORT_REQUEST.search(content):
         return "pdf"
+    if PPTX_EXPORT_REQUEST.search(content):
+        return "pptx"
     if DOCX_EXPORT_REQUEST.search(content):
         return "docx"
     if CSV_ARTIFACT_REQUEST.search(content):
@@ -184,6 +188,7 @@ FILE_STEPS: dict[FileFormat, RunStepKind] = {
     "xlsx": "xlsx_generation",
     "docx": "docx_generation",
     "pdf": "pdf_generation",
+    "pptx": "pptx_generation",
 }
 
 
@@ -202,12 +207,14 @@ FILE_GENERATORS: dict[FileFormat, FileGenerator] = {
     "xlsx": generate_xlsx,
     "docx": generate_docx,
     "pdf": generate_pdf,
+    "pptx": generate_pptx,
 }
 DEMO_EXPORTS: dict[FileFormat, str] = {
     "csv": DEMO_CSV_EXPORT,
     "xlsx": DEMO_XLSX_EXPORT,
     "docx": DEMO_DOCX_EXPORT,
     "pdf": DEMO_PDF_EXPORT,
+    "pptx": DEMO_PPTX_EXPORT,
 }
 
 

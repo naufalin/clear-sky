@@ -100,18 +100,21 @@ NEW_ARTIFACT = re.compile(
 )
 EDIT_CONTEXT = re.compile(
     r"\b(?:artifact|browser|button|calculator|chart|color|column|dashboard|filter|font|html|"
-    r"csv|document|docx|file|heading|label|layout|page|pdf|preview|row|sheet|spreadsheet|stylesheet|table|theme|title|workbook|xlsx)\b"
+    r"csv|document|docx|file|heading|label|layout|page|pdf|pptx|presentation|preview|row|sheet|slide|spreadsheet|stylesheet|table|theme|title|workbook|xlsx)\b"
 )
 WORKBOOK_MENTION = re.compile(r"\b(?:excel|spreadsheet|workbook|xlsx)\b")
 CSV_MENTION = re.compile(r"\bcsv\b")
 WORD_MENTION = re.compile(r"\b(?:word document|docx)\b")
 PDF_MENTION = re.compile(r"\bpdf\b")
+PRESENTATION_MENTION = re.compile(
+    r"\b(?:powerpoint|pptx|presentation|(?:the|that|this) deck|slide deck)\b"
+)
 DOCUMENT_MENTION = re.compile(r"\b(?:the|that|this) document\b|^document(?: please)?$")
 FILE_MENTION = re.compile(r"\b(?:download|file)\b")
-FILE_NAME = re.compile(r"[^\s\"']+\.(?:csv|xlsx|docx|pdf)\b", re.IGNORECASE)
+FILE_NAME = re.compile(r"[^\s\"']+\.(?:csv|xlsx|docx|pdf|pptx)\b", re.IGNORECASE)
 HTML_MENTION = re.compile(r"\b(?:dashboard|html|page|preview|website)\b")
 FILE_ANSWER = re.compile(
-    r"^(?:(?:the|that|this) )?(?:csv(?: file)?|(?:word )?document|docx|excel workbook|file|pdf(?: report)?|spreadsheet|workbook|xlsx)(?: please)?$"
+    r"^(?:(?:the|that|this) )?(?:csv(?: file)?|(?:word )?document|docx|excel workbook|file|pdf(?: report)?|pptx|(?:powerpoint )?presentation|slide deck|spreadsheet|workbook|xlsx)(?: please)?$"
 )
 
 
@@ -199,6 +202,7 @@ def file_revision_candidates(
             (CSV_MENTION, ".csv"),
             (WORD_MENTION, ".docx"),
             (PDF_MENTION, ".pdf"),
+            (PRESENTATION_MENTION, ".pptx"),
         )
         if pattern.search(content)
     )

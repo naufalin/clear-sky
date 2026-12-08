@@ -7,6 +7,7 @@ from clear_sky.file_export import FileExport, FileExportProgram
 from clear_sky.office_package import (
     PACKAGE_READ_ERRORS,
     REL_TYPE,
+    OfficePackageError,
     checked_members,
     read_xml,
     relationship_target,
@@ -149,6 +150,8 @@ def validate_document(data: bytes) -> None:
                             raise CsvAnalysisError(
                                 "Use plain text and local fields such as page numbers."
                             )
+    except OfficePackageError as error:
+        raise CsvAnalysisError(str(error)) from None
     except PACKAGE_READ_ERRORS:
         raise CsvAnalysisError(INVALID_DOCUMENT) from None
 

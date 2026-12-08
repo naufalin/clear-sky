@@ -43,11 +43,14 @@ jobs:
         run: docker build -t clear-sky-docx:1 sandbox/docx
       - name: Build the PDF sandbox image
         run: docker build -t clear-sky-pdf:1 sandbox/pdf
+      - name: Build the PowerPoint sandbox image
+        run: docker build -f sandbox/pptx/Dockerfile -t clear-sky-pptx:1 .
       - name: Test the API and artifact evals
         env:
           TEST_CSV_SANDBOX: "1"
           TEST_XLSX_SANDBOX: "1"
           TEST_DOCX_SANDBOX: "1"
           TEST_PDF_SANDBOX: "1"
+          TEST_PPTX_SANDBOX: "1"
         run: TEST_EVAL_DATABASE_URL="$EVAL_DATABASE_URL" uv run --locked python -m unittest discover -s tests
       - run: uv run --locked python -m clear_sky.evals --dataset ../../evals/baseline-v1.jsonl --output "$RUNNER_TEMP/clear-sky-eval"

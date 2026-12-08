@@ -7,6 +7,7 @@ from clear_sky.file_export import FileExport, FileExportProgram
 from clear_sky.office_package import (
     PACKAGE_READ_ERRORS,
     REL_TYPE,
+    OfficePackageError,
     checked_members,
     read_xml,
     relationship_target,
@@ -111,6 +112,8 @@ def validate_workbook(data: bytes) -> None:
                         raise CsvAnalysisError(
                             "Use formulas that refer only to data in this workbook."
                         )
+    except OfficePackageError as error:
+        raise CsvAnalysisError(str(error)) from None
     except PACKAGE_READ_ERRORS:
         raise CsvAnalysisError(INVALID_WORKBOOK) from None
 

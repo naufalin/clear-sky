@@ -69,7 +69,7 @@ if file_limit and result.returncode == 0:
         sys.exit(125)
     renderer = sys.argv[4]
     if renderer and len(data) <= file_limit:
-        # Render the captured input without reopening the generated path.
+        # Check or render the captured input without reopening the generated path.
         try:
             result = subprocess.run(
                 [sys.executable, "-I", "-B", renderer], input=data,
@@ -154,6 +154,8 @@ class SandboxFile:
     render_errors: dict[int, str] | None = None
     timeout_seconds: int = CSV_TIMEOUT_SECONDS
     memory: str = "128m"
+    pids_limit: int = 16
+    scratch_size: str = "8m"
 
 
 def validate_json_result(output: str) -> None:
@@ -284,7 +286,7 @@ async def run_python_program(
                 "--security-opt",
                 "no-new-privileges",
                 "--pids-limit",
-                "16",
+                str(export.pids_limit if export else 16),
                 "--memory",
                 memory,
                 "--memory-swap",
@@ -294,7 +296,7 @@ async def run_python_program(
                 "--log-driver",
                 "none",
                 "--tmpfs",
-                "/tmp:rw,noexec,nosuid,nodev,size=8m,mode=1777",
+                f"/tmp:rw,noexec,nosuid,nodev,size={export.scratch_size if export else '8m'},mode=1777",
                 export.image if export else SANDBOX_IMAGE,
                 export.python if export else "python",
                 "-I",

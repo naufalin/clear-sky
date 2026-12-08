@@ -10,6 +10,7 @@ const stepLabels: Record<RunStep["kind"], string> = {
   xlsx_generation: "Excel generation",
   docx_generation: "Word generation",
   pdf_generation: "PDF rendering",
+  pptx_generation: "PowerPoint generation",
 };
 
 const unavailable = "Unavailable";

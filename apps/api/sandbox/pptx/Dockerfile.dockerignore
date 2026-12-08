@@ -1,0 +1,8 @@
+**
+!clear_sky/
+!clear_sky/office_package.py
+!clear_sky/presentation_package.py
+!sandbox/
+!sandbox/pptx/
+!sandbox/pptx/requirements.txt
+!sandbox/pptx/check_pptx.py

@@ -834,7 +834,7 @@ class Conversations:
 
         if target is not None and target.filename:
             target_format = file_format_for_name(target.filename)
-            if target_format in ("docx", "pdf"):
+            if target_format in ("docx", "pdf", "pptx"):
                 raise HTTPException(
                     status_code=422,
                     detail=f"{FILE_LABELS[target_format]}s support generation only.",

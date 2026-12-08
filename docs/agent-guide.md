@@ -50,6 +50,7 @@ The composer has a **System prompt** field for your own instructions. Clear Sky 
 | `generate_xlsx` | A `filename` and Python `code`. | Runs XlsxWriter or openpyxl in Docker, validates the workbook, and saves a download. |
 | `generate_docx` | A `filename` and Python `code`. | Runs python-docx and Pillow in Docker, validates the Word document, and saves a download. |
 | `generate_pdf` | A `filename` and Python `code`. | Takes the HTML from the program, renders it with WeasyPrint, checks the pages, and saves a PDF. |
+| `generate_pptx` | A `filename` and Python `code`. | Runs python-pptx in Docker, renders the slides for a layout check, and saves the editable presentation. |
 | `create_html_artifact` | A `title` and an `html` document. | Checks the arguments, saves version 1, and opens the preview in the browser. |
 | `revise_html_artifact` | An `artifact_id`, a `title`, and a complete revised `html` document. | Checks the target and saves a new version of that artifact. |
 
@@ -65,6 +66,8 @@ The model writes a Python program. The sandbox gives it access to the attached f
 
 For a PDF, the program writes `/tmp/report.html`. The sandbox renders that HTML with print CSS and reopens the PDF to check its pages. The renderer accepts embedded assets. The sandbox returns the PDF to Clear Sky for saving. [PDF tool](../apps/api/clear_sky/pdf_export.py), [PDF renderer](../apps/api/sandbox/pdf/render_pdf.py)
 
+For a presentation, the program writes `/tmp/output.pptx`. The sandbox checks the file and uses LibreOffice to render each slide. It checks the slide count, dimensions, and text in the rendered pages. The sandbox returns the original editable PowerPoint file. [PowerPoint tool](../apps/api/clear_sky/pptx_export.py), [Slide check](../apps/api/sandbox/pptx/check_pptx.py)
+
 Clear Sky checks the output and saves it in the same database transaction as the reply. A revision adds a version to the selected artifact. Earlier versions keep their downloads. During a correction, Clear Sky sends the validation error to the model. The files stay in Clear Sky. [CSV validation](../apps/api/clear_sky/csv_export.py), [Excel validation](../apps/api/clear_sky/xlsx_export.py), [Word validation](../apps/api/clear_sky/docx_export.py), [artifact storage](../apps/api/clear_sky/conversations.py).
 
 ```mermaid
@@ -72,8 +75,12 @@ flowchart LR
   Request[User asks for a new file or revision] --> Model[Model writes Python]
   Model --> Sandbox[Sandbox reads input and writes the output]
   Sandbox -->|PDF report| Render[Render HTML and check pages]
+  Sandbox -->|PowerPoint| Slides[Validate the presentation and check rendered slides]
   Sandbox -->|Other file| Check[Validate the file]
   Render --> Check
+  Slides -->|Valid| Saved
+  Slides -->|First correctable error| Repair
+  Slides -->|Final error| Failed
   Check -->|Valid| Saved[Save the reply and artifact version]
   Check -->|First correctable error| Repair[Model writes corrected Python]
   Repair --> Sandbox
