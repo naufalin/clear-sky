@@ -35,7 +35,7 @@ For example, two `delta` events with `"A binary"` and `" search tree"` build the
 
 On a follow-up, `prepare_turn()` loads the saved chat messages from PostgreSQL again. This is how the provider receives the conversation history. The browser can also reload the history after you refresh the page. [Conversation service](../apps/api/clear_sky/conversations.py).
 
-An owner can add OpenAI-compatible Chat Completions providers from **Model providers**. Clear Sky saves each connection and assigns it a stable provider ID. The app uses that ID to route chat runs and Compare lanes. Savant supports tools. The owner can enable tools for other custom models that stream function calls. [Provider setup](../README.md#add-a-model-provider), [Provider adapter](../apps/api/clear_sky/custom_chat_provider.py).
+An owner can add OpenAI-compatible Chat Completions providers from **Model providers**. Clear Sky saves each connection and assigns it a stable provider ID. The app uses that ID to route chat runs and Compare lanes. Savant supports tools. The owner can enable tools for other custom models that stream function calls. [Provider setup](setup.md#add-a-model-provider), [Provider adapter](../apps/api/clear_sky/custom_chat_provider.py).
 
 ## 2. Understand what a tool call is
 
@@ -159,7 +159,7 @@ Both remote providers use `run_tools()` for the CSV flow. When the result is a t
 
 OpenAI and OpenRouter can send a **Reasoning summary** during a model request. Clear Sky assembles the provider's summary events, shows the text in **Activity**, and saves it with that step. OpenRouter requests a concise summary for models that advertise reasoning support. Its stream reader uses only entries with the type `reasoning.summary`. The final answer comes through its own text events and becomes the assistant message. [OpenAI stream reader](../apps/api/clear_sky/openai_provider.py), [OpenRouter stream reader](../apps/api/clear_sky/openrouter_provider.py), [saving run steps](../apps/api/clear_sky/conversations.py).
 
-The model picker gets its list from `GET /api/models`. Clear Sky can read catalogs from OpenAI and OpenRouter. It filters the OpenAI list to models it supports. For OpenRouter, the catalog's tool flags determine which models can use CSVs and artifacts. Read [model_discovery.py](../apps/api/clear_sky/model_discovery.py) when a model is missing or its attachment button is disabled. [OpenAI setup](../README.md#use-openai), [OpenRouter setup](../README.md#use-openrouter).
+The model picker gets its list from `GET /api/models`. Clear Sky can read catalogs from OpenAI and OpenRouter. It filters the OpenAI list to models it supports. For OpenRouter, the catalog's tool flags determine which models can use CSVs and artifacts. Read [model_discovery.py](../apps/api/clear_sky/model_discovery.py) when a model is missing or its attachment button is disabled. [OpenAI setup](setup.md#use-openai), [OpenRouter setup](setup.md#use-openrouter).
 
 ## 6. Read failures, retries, and usage
 
@@ -174,7 +174,7 @@ Open **Activity** above the reply to see where the work stopped. Each Compare la
 
 Start with the last recorded step. If `python_execution` failed, check the tool error for a Docker, timeout, or output issue. If the summary or HTML call failed after Python saved valid JSON, the latest failed turn can reuse it. `csv_retry_result()` detects this case. Run settings record the original result's run ID as `csv_result_run_id`. [Retry logic](../apps/api/clear_sky/conversations.py), [run details UI](../apps/web/src/ModelRunDetails.tsx).
 
-The daily allowance counts provider requests. Clear Sky reserves the first request while it accepts the turn. It charges additional remote steps before dispatch. Local Python uses zero slots. Token counts and dollar costs are separate run metrics. [Quota implementation](../apps/api/clear_sky/request_quota.py), [usage guide](../README.md#set-daily-request-limits).
+The daily allowance counts provider requests. Clear Sky reserves the first request while it accepts the turn. It charges additional remote steps before dispatch. Local Python uses zero slots. Token counts and dollar costs are separate run metrics. [Quota implementation](../apps/api/clear_sky/request_quota.py), [usage guide](setup.md#set-daily-request-limits).
 
 **Time to first text** measures how long the backend waits before it sends the first text fragment. A CSV answer can spend this time on the model's tool call, local Python, and part of the summary request. The **Steps** list shows the time for each stage. [Timing and step records](../apps/api/clear_sky/conversations.py).
 
