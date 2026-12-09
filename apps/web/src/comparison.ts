@@ -19,6 +19,7 @@ export interface Comparison extends ComparisonSummary {
 export interface AgentSettings extends ModelSelection {
   system_prompt: string | null;
   reasoning_effort?: ReasoningEffort;
+  mcp_server_id?: string;
 }
 
 type ComparisonEvent =

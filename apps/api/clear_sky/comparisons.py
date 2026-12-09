@@ -67,7 +67,9 @@ class Comparisons:
             lanes=(left, right),
         )
 
-    async def begin(self, body: SendComparison, *, owner_id: UUID) -> ComparisonTurn:
+    async def begin(
+        self, body: SendComparison, *, owner_id: UUID, allow_mcp: bool = False
+    ) -> ComparisonTurn:
         async with self.conversations.sessions.begin() as session:
             now = datetime.now(UTC)
             if body.comparison_id is None:
@@ -110,8 +112,10 @@ class Comparisons:
                             reasoning_effort=agent.reasoning_effort,
                             revision_artifact_id=agent.revision_artifact_id,
                             csv_attachment=body.csv_attachment,
+                            mcp_server_id=agent.mcp_server_id,
                         ),
                         owner_id=owner_id,
+                        allow_mcp=allow_mcp,
                         comparison_turn_id=turn_id,
                     )
                 )

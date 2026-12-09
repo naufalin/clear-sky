@@ -35,6 +35,9 @@ from clear_sky.pptx_export import DEMO_PPTX_EXPORT, INVALID_PRESENTATION
 from clear_sky.pricing import STANDARD_RATES_DATE, STANDARD_RATES_SOURCE
 from tests.mcp_fixture import LEARN_QUERY, LEARN_SOURCE, LEARN_TOOL, MCP_TEST_TOKEN, learn_response
 
+MCP_RETRY_PREFIX = "Check MCP lane retry "
+failed_mcp_queries: set[str] = set()
+
 ISOLATION_ARTIFACT = HtmlArtifactInput(
     title="Isolation check",
     html="""<!doctype html>
@@ -612,10 +615,11 @@ def custom_response(request: Request) -> Response:
         (name for name in offered if instruction.startswith(f"Call {name} once")),
         None,
     )
-    if prompt == "Look up how to roll back a slot swap" and (
-        mcp_tools := [name for name in offered if name.startswith("mcp_")]
-    ):
+    if (
+        prompt == "Look up how to roll back a slot swap" or prompt.startswith(MCP_RETRY_PREFIX)
+    ) and (mcp_tools := [name for name in offered if name.startswith("mcp_")]):
         assert mcp_tools == [f"mcp_1_{LEARN_TOOL}"]
+        query = prompt if prompt.startswith(MCP_RETRY_PREFIX) else LEARN_QUERY
         reply = chunk(
             choices=[
                 {
@@ -626,7 +630,7 @@ def custom_response(request: Request) -> Response:
                                 "index": 0,
                                 "function": {
                                     "name": mcp_tools[0],
-                                    "arguments": json.dumps({"query": LEARN_QUERY}),
+                                    "arguments": json.dumps({"query": query}),
                                 },
                             },
                             {
@@ -713,6 +717,13 @@ def custom_response(request: Request) -> Response:
 
 def bearer_mcp_response(request: Request) -> Response:
     assert request.headers.get("Authorization") == f"Bearer {MCP_TEST_TOKEN}"
+    body = json.loads(request.content)
+    if body["method"] == "tools/call":
+        query = body["params"]["arguments"]["query"]
+        if query.startswith(MCP_RETRY_PREFIX):
+            tool_error = query not in failed_mcp_queries
+            failed_mcp_queries.add(query)
+            return learn_response(request, query=query, tool_error=tool_error)
     return learn_response(request)
 
 

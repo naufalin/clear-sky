@@ -138,9 +138,9 @@ The server sends JSON in Server-Sent Events. Each event includes a model run ID.
 
 `GET /api/comparisons` lists saved pairs. `GET /api/comparisons/{comparison_id}` returns the pair and its two conversations.
 
-`POST /api/comparisons/stream` accepts an optional comparison ID, one prompt, and two agent configurations in lane order. Each agent can specify its own `provider`, `model`, and `revision_artifact_id`. A revision target must belong to that lane. Both agents need CSV support to accept a shared file. The API saves both runs in one transaction. It sends a comparison event, then wraps reply events with a lane index of `0` or `1`. The two runs share a `comparison_turn_id`.
+`POST /api/comparisons/stream` accepts an optional comparison ID, one prompt, and two agent configurations in lane order. Each agent can specify its own `provider`, `model`, and `revision_artifact_id`. A revision target must belong to that lane. The owner can set `mcp_server_id` on each agent to offer that server's selected tools. Each lane saves its own server selection in its run settings. Both agents need CSV support to accept a shared file. The API saves both runs in one transaction. It sends a comparison event, then wraps reply events with a lane index of `0` or `1`. The two runs share a `comparison_turn_id`.
 
-For a comparison run, send an empty JSON object to `POST /api/model-runs/{run_id}/retry`.
+For a comparison run, send an empty JSON object to `POST /api/model-runs/{run_id}/retry`. The API restores that lane's model, provider, and MCP server selection from the failed run.
 
 `GET /api/conversations/{conversation_id}/artifact-versions/{version_id}/preview` returns the saved HTML for that conversation and version. Message attachments contain the version ID, artifact ID, version number, title, and any download filename.
 

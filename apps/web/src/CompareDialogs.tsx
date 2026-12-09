@@ -1,23 +1,28 @@
 import { useEffect, useRef, useState } from "react";
 import { ArtifactWorkspace, type ArtifactView } from "./ArtifactWorkspace";
 import { type AgentSettings, type Pair, type Side, sideNames, sides } from "./comparison";
-import { effortLabels, reasoningFor, type ArtifactVersion, type ModelCatalog } from "./conversation";
+import { effortLabels, modelCanUseMcp, reasoningFor, type ArtifactVersion, type ModelCatalog } from "./conversation";
 import type { LaneState } from "./CompareLane";
 import { ModelPicker } from "./ModelPicker";
+import type { McpServer } from "./McpSettings";
 import { WorkspaceIcon } from "./WorkspaceIcon";
 
 export function CompareSettings({
-  side, initial, catalog, onSave, onClose,
+  side, initial, catalog, mcpServers, onSave, onClose,
 }: {
   side: Side;
   initial: AgentSettings;
   catalog: ModelCatalog;
+  mcpServers?: McpServer[] | "loading" | "error";
   onSave: (settings: AgentSettings) => void;
   onClose: () => void;
 }) {
   const dialog = useRef<HTMLDialogElement>(null);
   const [draft, setDraft] = useState(initial);
   const reasoning = reasoningFor(catalog, draft);
+  const canUseMcp = modelCanUseMcp(catalog, draft);
+  const mcpNeedsTools = Boolean(draft.mcp_server_id) && !canUseMcp;
+  const servers = Array.isArray(mcpServers) ? mcpServers : [];
   useEffect(() => { dialog.current?.showModal(); }, []);
 
   return (
@@ -29,6 +34,7 @@ export function CompareSettings({
       </header>
       <form className="compare-settings" onSubmit={(event) => {
         event.preventDefault();
+        if (mcpNeedsTools) return;
         onSave(draft);
         dialog.current?.close();
       }}>
@@ -48,9 +54,24 @@ export function CompareSettings({
             {reasoning.efforts.map((option) => <option key={option} value={option}>{effortLabels[option]}</option>)}
           </select>
         </label>}
+        {mcpServers && <label>MCP tools
+          <select value={draft.mcp_server_id ?? ""} onChange={(event) => setDraft({
+            ...draft, mcp_server_id: event.target.value || undefined,
+          })}>
+            <option value="">Built-in tools</option>
+            {draft.mcp_server_id && !servers.some(({ id }) => id === draft.mcp_server_id) &&
+              <option value={draft.mcp_server_id}>Saved MCP server</option>}
+            {servers.map((server) => <option key={server.id} value={server.id}
+              disabled={!canUseMcp}>{server.name}</option>)}
+          </select>
+        </label>}
+        {mcpServers === "loading" && <p role="status">Loading MCP servers…</p>}
+        {mcpServers === "error" && <p role="status">Could not load MCP servers.</p>}
+        {Array.isArray(mcpServers) && !mcpServers.length && <a href="/settings/mcp">Manage MCP servers</a>}
+        {mcpNeedsTools && <p role="status">Choose a remote model that supports tools or select Built-in tools.</p>}
         <label>System prompt<textarea rows={4} value={draft.system_prompt ?? ""}
           onChange={(event) => setDraft({ ...draft, system_prompt: event.target.value || null })} /></label>
-        <button className="compare-primary" type="submit">Save settings</button>
+        <button className="compare-primary" type="submit" disabled={mcpNeedsTools}>Save settings</button>
       </form>
     </dialog>
   );

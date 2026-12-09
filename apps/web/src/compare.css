@@ -211,6 +211,8 @@
 .compare-settings label, .compare-model-setting { display: grid; gap: 0.2rem; font-size: 0.83rem; font-weight: 650; }
 .compare-settings :is(select, textarea) { min-width: 0; color: var(--ink); }
 .compare-settings textarea { resize: vertical; }
+.compare-settings p { margin: 0; }
+.compare-settings a { color: var(--accent); }
 .compare-settings .compare-primary { justify-self: end; }
 
 .compare-artifact {

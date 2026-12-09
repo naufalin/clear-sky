@@ -2,7 +2,7 @@ import { Fragment, useEffect, useRef, useState, type FormEvent } from "react";
 import { createRoot } from "react-dom/client";
 
 import {
-  effortLabels, indexRunHistory, latestFileVersions, loadConversation, loadModels, modelCanUseTools, modelSelectionFor, reasoningFor,
+  effortLabels, indexRunHistory, latestFileVersions, loadConversation, loadModels, modelCanUseMcp, modelCanUseTools, modelSelectionFor, reasoningFor,
   retryReply, selectableModelGroup, stopRun, streamReply, updateRunActivity,
   type ArtifactVersion, type CsvAttachment, type CsvFile, type Message, type ModelCatalog, type ModelRun,
   type ModelSelection, type ReasoningEffort, type ReplyEvent, type ToolAction,
@@ -86,8 +86,8 @@ function App({ username, isOwner }: { username: string; isOwner: boolean }) {
   const modelGroup = selectableModelGroup(catalog, selection);
   const canUseTools = modelCanUseTools(catalog, selection);
   const mcpServer = mcpServers.find(({ id }) => id === mcpServerId);
-  const needsToolProvider = (!canUseTools && Boolean(pendingCsv || revision || mcpServerId))
-    || (selection?.provider === "deterministic" && Boolean(mcpServerId));
+  const needsToolProvider = (!canUseTools && Boolean(pendingCsv || revision))
+    || (Boolean(mcpServerId) && !modelCanUseMcp(catalog, selection));
 
   function openArtifact(artifact: ArtifactVersion) {
     setHistoryMotion(false);

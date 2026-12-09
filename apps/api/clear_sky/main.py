@@ -428,7 +428,7 @@ def create_app(
         return await comparisons.read(comparison_id, owner_id=user.id)
 
     async def pending_comparison(body: SendComparison, user: User) -> AsyncIterator[ComparisonTurn]:
-        turn = await comparisons.begin(body, owner_id=user.id)
+        turn = await comparisons.begin(body, owner_id=user.id, allow_mcp=user.is_owner)
         try:
             yield turn
         finally:

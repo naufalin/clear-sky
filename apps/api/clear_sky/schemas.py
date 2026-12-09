@@ -207,6 +207,7 @@ class ComparisonAgent(BaseModel):
     system_prompt: str | None = None
     reasoning_effort: ReasoningEffort | None = None
     revision_artifact_id: UUID | None = None
+    mcp_server_id: UUID | None = None
 
 
 class SendComparison(BaseModel):

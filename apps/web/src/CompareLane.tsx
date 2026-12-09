@@ -37,12 +37,13 @@ export function activeRun(lane: LaneState): ModelRun | undefined {
 
 export function CompareLane({
   side, lane, settings, catalog, canEdit, canRetry, retrying, selectedVersion, onSettings, onStop, onRetry, onArtifact, onReuse,
-  canRevise, onRevise,
+  canRevise, onRevise, mcpServerName,
 }: {
   side: Side;
   lane: LaneState;
   settings: AgentSettings | undefined;
   catalog: ModelCatalog | null;
+  mcpServerName?: string;
   canEdit: boolean;
   canRetry: boolean;
   retrying: boolean;
@@ -78,6 +79,7 @@ export function CompareLane({
             {settings.model && ` · ${providerLabel(settings.provider, catalog, latestRun?.settings?.provider_name)}`}
             {settings.reasoning_effort && ` · ${effortLabels[settings.reasoning_effort]} effort`}
           </p>}
+          {mcpServerName && <p>MCP · {mcpServerName}</p>}
         </div>
         {running && <button type="button" className="compare-button" disabled={lane.stopping}
           onClick={onStop}>Stop {label}</button>}

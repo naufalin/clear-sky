@@ -7,19 +7,21 @@ import {
   comparisonUrl, listComparisons, loadComparison, sideNames, sides, streamComparison,
   type AgentSettings, type Comparison, type ComparisonSummary, type Pair, type Side,
 } from "./comparison";
-import { isRunFinished, loadModels, modelCanUseTools, modelSelectionFor, reasoningFor, retryReply, selectableModelGroup, stopRun, updateRunActivity, type ArtifactVersion, type CsvAttachment, type ModelCatalog, type ReplyEvent } from "./conversation";
+import { isRunFinished, loadModels, modelCanUseMcp, modelCanUseTools, modelSelectionFor, reasoningFor, retryReply, selectableModelGroup, stopRun, updateRunActivity, type ArtifactVersion, type CsvAttachment, type ModelCatalog, type ModelRun, type ReplyEvent } from "./conversation";
 import { CsvAttachmentControl } from "./CsvAttachmentControl";
+import { listMcpServers, type McpServer } from "./McpSettings";
 import { SignOutButton } from "./SessionGate";
 import { WorkspaceIcon } from "./WorkspaceIcon";
 import "./compare.css";
 
-function settingsFor(catalog: ModelCatalog, comparison: Comparison | null, side: Side): AgentSettings {
-  const last = comparison?.lanes[side].model_runs.at(-1);
+function settingsFor(catalog: ModelCatalog, last: ModelRun | undefined, side: Side, isOwner: boolean): AgentSettings {
   const selection = modelSelectionFor(catalog, last, side);
+  const mcpServerId = last?.settings?.mcp_server_id;
   return {
     ...selection,
     system_prompt: last?.system_prompt ?? null,
     reasoning_effort: reasoningFor(catalog, selection)?.efforts.find((effort) => effort === last?.settings?.reasoning_effort),
+    mcp_server_id: isOwner && typeof mcpServerId === "string" ? mcpServerId : undefined,
   };
 }
 
@@ -66,6 +68,7 @@ export function ComparePage({ isOwner }: { isOwner: boolean }) {
   const [recent, setRecent] = useState<ComparisonSummary[]>([]);
   const [lanes, setLanes] = useState<Pair<LaneState>>(() => [laneFrom(), laneFrom()]);
   const [catalog, setCatalog] = useState<ModelCatalog | null>(null);
+  const [mcpServers, setMcpServers] = useState<McpServer[] | "loading" | "error">("loading");
   const [agents, setAgents] = useState<Pair<AgentSettings> | null>(null);
   const [draft, setDraft] = useState("");
   const composer = useRef<HTMLTextAreaElement>(null);
@@ -91,6 +94,9 @@ export function ComparePage({ isOwner }: { isOwner: boolean }) {
   const revisionNeedsTools = agents !== null && sides.some(
     (side) => revisions[side] !== null && !modelCanUseTools(catalog, agents[side]),
   );
+  const mcpNeedsTools = agents ? sides.find(
+    (side) => agents[side].mcp_server_id && !modelCanUseMcp(catalog, agents[side]),
+  ) : undefined;
   const sharedCsv = lanes[0].csv ?? lanes[1].csv;
 
   function updateLane(side: Side, update: (lane: LaneState) => LaneState) {
@@ -114,7 +120,10 @@ export function ComparePage({ isOwner }: { isOwner: boolean }) {
     ]).then(([models, saved]) => {
       if (request.signal.aborted) return;
       setCatalog(models);
-      setAgents([settingsFor(models, saved, 0), settingsFor(models, saved, 1)]);
+      setAgents([
+        settingsFor(models, saved?.lanes[0].model_runs.at(-1), 0, isOwner),
+        settingsFor(models, saved?.lanes[1].model_runs.at(-1), 1, isOwner),
+      ]);
       if (saved) {
         setComparison(saved);
         setLanes([laneFrom(saved.lanes[0]), laneFrom(saved.lanes[1])]);
@@ -131,8 +140,15 @@ export function ComparePage({ isOwner }: { isOwner: boolean }) {
     }).catch(() => {
       if (!request.signal.aborted) setHistoryError("Could not load saved comparisons.");
     });
+    if (isOwner) {
+      void listMcpServers(request.signal).then((servers) => {
+        if (!request.signal.aborted) setMcpServers(servers);
+      }).catch(() => {
+        if (!request.signal.aborted) setMcpServers("error");
+      });
+    }
     return () => request.abort();
-  }, [initialId]);
+  }, [initialId, isOwner]);
 
   useEffect(() => {
     if (!comparisonId || !recovering) return;
@@ -158,7 +174,7 @@ export function ComparePage({ isOwner }: { isOwner: boolean }) {
   async function send(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const content = draft.trim();
-    if (loading || busy || !agents || !readyToRun || revisionNeedsTools ||
+    if (loading || busy || !agents || !readyToRun || revisionNeedsTools || mcpNeedsTools !== undefined ||
       (pendingCsv && (!canUseTools || hasRevision)) || !content) return;
     setSending(true);
     setDraft("");
@@ -280,15 +296,24 @@ export function ComparePage({ isOwner }: { isOwner: boolean }) {
             aria-pressed={mobileLane === side} onClick={() => setMobileLane(side)}>{sideNames[side]}</button>)}
         </div>
         <div className="compare-lanes">
-          {sides.map((side) => (
-            <CompareLane key={side} side={side} lane={lanes[side]} settings={agents?.[side]} catalog={catalog}
-              canEdit={Boolean(agents) && !busy} selectedVersion={artifact?.side === side ? artifact.version.id : undefined}
-              canRetry={!busy} retrying={retrying === side} onRetry={() => void retry(side)}
-              onSettings={() => setSettingsSide(side)} onStop={() => void stop(side)}
-              onArtifact={(version) => setArtifact({ side, version })} onReuse={reusePrompt}
-              onRevise={(version) => reviseFile(side, version)}
-              canRevise={!loading && !busy && !pendingCsv && Boolean(agents && modelCanUseTools(catalog, agents[side]))} />
-          ))}
+          {sides.map((side) => {
+            const settings = retrying === side && catalog
+              ? settingsFor(catalog, lanes[side].runs.at(-1), side, isOwner)
+              : agents?.[side];
+            const mcpServer = Array.isArray(mcpServers)
+              ? mcpServers.find(({ id }) => id === settings?.mcp_server_id)
+              : undefined;
+            return (
+              <CompareLane key={side} side={side} lane={lanes[side]} settings={settings} catalog={catalog}
+                mcpServerName={settings?.mcp_server_id ? mcpServer?.name ?? "Saved MCP server" : undefined}
+                canEdit={Boolean(agents) && !busy} selectedVersion={artifact?.side === side ? artifact.version.id : undefined}
+                canRetry={!busy} retrying={retrying === side} onRetry={() => void retry(side)}
+                onSettings={() => setSettingsSide(side)} onStop={() => void stop(side)}
+                onArtifact={(version) => setArtifact({ side, version })} onReuse={reusePrompt}
+                onRevise={(version) => reviseFile(side, version)}
+                canRevise={!loading && !busy && !pendingCsv && Boolean(agents && modelCanUseTools(catalog, agents[side]))} />
+            );
+          })}
         </div>
         <footer className="composer-wrap compare-composer-wrap">
           <form className="composer" onSubmit={(event) => void send(event)}>
@@ -297,6 +322,7 @@ export function ComparePage({ isOwner }: { isOwner: boolean }) {
             {catalog && !readyToRun && <p role="status">Choose an available model for each agent.</p>}
             {pendingCsv && !canUseTools && <p role="status">Both agents need a model that can use tools to send a CSV.</p>}
             {revisionNeedsTools && <p role="status">Choose a model that can use tools to revise the file.</p>}
+            {mcpNeedsTools !== undefined && <p role="status">Choose a model that supports MCP tools in {sideNames[mcpNeedsTools]} settings.</p>}
             {sending && !running && <p role="status">Starting both agents…</p>}
             {sides.map((side) => {
               const version = revisions[side];
@@ -322,7 +348,7 @@ export function ComparePage({ isOwner }: { isOwner: boolean }) {
                 ? <button type="button" className="compare-button" disabled={!stopAvailable}
                   onClick={() => { void Promise.all(sides.map(stop)); }}>Stop both</button>
                 : <button type="submit" className="compare-primary" aria-keyshortcuts="Meta+Enter"
-                  disabled={loading || busy || !readyToRun || revisionNeedsTools || Boolean(pendingCsv && !canUseTools) || !draft.trim()}>
+                  disabled={loading || busy || !readyToRun || revisionNeedsTools || mcpNeedsTools !== undefined || Boolean(pendingCsv && !canUseTools) || !draft.trim()}>
                   Send to both <WorkspaceIcon name="send" />
                 </button>}
             </div>
@@ -331,6 +357,7 @@ export function ComparePage({ isOwner }: { isOwner: boolean }) {
       </main>
       {settingsSide !== null && agents && catalog && (
         <CompareSettings side={settingsSide} initial={agents[settingsSide]} catalog={catalog}
+          mcpServers={isOwner ? mcpServers : undefined}
           onSave={(updated) => setAgents(replaceSide(agents, settingsSide, updated))}
           onClose={() => setSettingsSide(null)} />
       )}

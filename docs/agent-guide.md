@@ -64,23 +64,24 @@ The app owns these actions. The model proposes arguments. For remote CSV runs, t
 
 The useful pattern is **ask the model → execute the action → return the result → finish**. This is the part of the agent flow that resembles ReAct. In Clear Sky, `run_tools()` implements the tool sequence in Python. The program follows a defined path for each tool. For a text-only answer, the first call can finish the run. For a CSV summary, the app makes a second call with the result and an empty tool list. [Agent control flow](../apps/api/clear_sky/agent_tools.py).
 
-### How Chat calls an MCP server
+### How a run calls an MCP server
 
-The owner configures the server and selects the tools that Chat can offer. The model sees their names, descriptions, and argument schemas. Clear Sky accepts one call to a selected tool and checks the arguments against its schema. The backend connects to the server over HTTPS with Streamable HTTP. Docker is only used for the separate local tools.
+The owner configures a server and selects the tools it can offer. Chat and each Compare lane follow the same steps. The model sees the tool names, descriptions, and argument schemas. Clear Sky accepts one call to a selected tool and checks the arguments against its schema. The backend connects to the server over HTTPS with Streamable HTTP. Docker is only used for the separate local tools.
 
 ```mermaid
 sequenceDiagram
-    participant Chat
+    participant UI as Chat or Compare lane
     participant API as Clear Sky API
     participant Model
     participant MCP as MCP server
-    Chat->>API: Send a message with a selected server
+    UI->>API: Send a message with a selected server
     API->>Model: Offer the reviewed tools
     Model-->>API: Propose a tool call
     API->>MCP: Send validated arguments
     MCP-->>API: Return tool result
     API->>Model: Request a reply with the tool result
-    Model-->>Chat: Stream reply through the API
+    Model-->>API: Stream reply
+    API-->>UI: Stream reply
 ```
 
 The second model request treats the server output as untrusted data and offers zero tools. Activity saves the server, tool, status, and duration. A retry can call the tool again. [MCP setup](setup.md#connect-an-mcp-server), [MCP client](../apps/api/clear_sky/mcp_client.py), [tool flow](../apps/api/clear_sky/agent_tools.py).
@@ -192,7 +193,7 @@ Open **Activity** above the reply to see where the work stopped. Each Compare la
 | Analyze a CSV in chat | `model_request` → `python_execution` → `summary_request` | 2 |
 | Create a new HTML page from a CSV | `model_request` → `python_execution` → `html_request` | 2 |
 | Retry a failed CSV summary with saved JSON | `summary_request` | 1 |
-| Search with an MCP tool in Chat | `model_request` → `mcp_tool` → `mcp_summary_request` | 2 |
+| Search with an MCP tool in Chat or one Compare lane | `model_request` → `mcp_tool` → `mcp_summary_request` | 2 |
 
 Start with the last recorded step. If `python_execution` failed, check the tool error for a Docker, timeout, or output issue. If the summary or HTML call failed after Python saved valid JSON, the latest failed turn can reuse it. `csv_retry_result()` detects this case. Run settings record the original result's run ID as `csv_result_run_id`. [Retry logic](../apps/api/clear_sky/conversations.py), [run details UI](../apps/web/src/ModelRunDetails.tsx).
 

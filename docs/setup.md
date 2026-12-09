@@ -124,7 +124,7 @@ For another server, add its exact HTTPS endpoint to `CLEAR_SKY_MCP_ENDPOINTS` in
 
 Clear Sky hides tools that the server marks as write or destructive tools. Review the remaining tools before you select them.
 
-Chat starts with built-in tools. Select one MCP server per conversation. Clear Sky saves that choice with each run. Select **Tools · Built-in** to stop offering MCP tools on your next message. Compare uses built-in tools.
+Chat starts with built-in tools. Select one MCP server per conversation. Clear Sky saves that choice with each run. Select **Tools · Built-in** to stop offering MCP tools on your next message.
 
 A run can call one MCP tool. If the model proposes repeated calls to the same tool, Clear Sky uses the first call. Clear Sky sends the tool arguments to the server and sends its result to the selected model provider. The two model requests each use one slot from the daily allowance. The MCP call itself uses zero slots. **Activity** shows the server name, tool name, status, and duration. [Microsoft Learn MCP developer reference](https://learn.microsoft.com/en-us/training/support/mcp-developer-reference)
 
@@ -134,9 +134,11 @@ Open **Compare agents** in the sidebar or beside the sidebar toggle. Set the mod
 
 Both lanes accept the same prompt and run in parallel. Each agent uses its own provider and conversation history. When both providers can analyze CSV files, attach one file to give it to both agents.
 
+To use an MCP server, open **Settings** in the lane and select it under **MCP tools**. Use a remote model with tool support. Each lane can use a different server or keep **Built-in tools**. The lane header shows the selected server, and **Activity** shows its tool calls. [MCP setup](#connect-an-mcp-server)
+
 Each lane shows its own reply, timing, and available cost. Use a lane’s **Stop** button to stop that reply, or select **Stop both**. Open an artifact card and use the agent buttons to switch between the artifacts from that turn.
 
-Compare shows the error under the failed lane. After both lanes finish, use **Retry Agent A** or **Retry Agent B** on that lane's latest failed turn. The retry uses the original provider, model, and settings. The other lane keeps its reply.
+Compare shows the error under the failed lane. After both lanes finish, use **Retry Agent A** or **Retry Agent B** on that lane's latest failed turn. The retry uses the original provider, model, and MCP server selection. The other lane keeps its reply.
 
 Open **Saved comparisons** to resume both lanes and restore their last run settings. The regular conversation sidebar lists standalone chats.
 

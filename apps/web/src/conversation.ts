@@ -85,6 +85,10 @@ export function modelCanUseTools(catalog: ModelCatalog | null, selection: ModelS
   );
 }
 
+export function modelCanUseMcp(catalog: ModelCatalog | null, selection: ModelSelection | null) {
+  return selection?.provider !== "deterministic" && modelCanUseTools(catalog, selection);
+}
+
 export function reasoningFor(catalog: ModelCatalog | null, selection: ModelSelection | null) {
   return catalog && selection && catalog.provider_id === selection.provider
     ? catalog.reasoning[selection.model] : undefined;

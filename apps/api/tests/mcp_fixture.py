@@ -10,7 +10,9 @@ LEARN_SOURCE = "https://learn.microsoft.com/azure/app-service/deploy-staging-slo
 MCP_TEST_TOKEN = "fixture-mcp-token"
 
 
-def learn_response(request: httpx2.Request) -> httpx2.Response:
+def learn_response(
+    request: httpx2.Request, *, query: str = LEARN_QUERY, tool_error: bool = False
+) -> httpx2.Response:
     assert str(request.url) == LEARN_ENDPOINT
     body = json.loads(request.content)
     call_id = body.get("id")
@@ -57,10 +59,15 @@ def learn_response(request: httpx2.Request) -> httpx2.Response:
                 ]
             }
         case "tools/call":
-            assert body["params"] == {"name": LEARN_TOOL, "arguments": {"query": LEARN_QUERY}}
+            assert body["params"] == {"name": LEARN_TOOL, "arguments": {"query": query}}
             result = {
                 "content": [{"type": "text", "text": "Swap the slots again. " + LEARN_SOURCE}]
             }
+            if tool_error:
+                result = {
+                    "isError": True,
+                    "content": [{"type": "text", "text": "Temporary search error."}],
+                }
         case method:
             raise AssertionError(f"Unexpected MCP method {method}")
     return httpx2.Response(200, json={"jsonrpc": "2.0", "id": call_id, "result": result})
