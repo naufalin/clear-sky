@@ -33,6 +33,7 @@ from clear_sky.main import create_app
 from clear_sky.pdf_export import DEMO_PDF_EXPORT, INVALID_REPORT
 from clear_sky.pptx_export import DEMO_PPTX_EXPORT, INVALID_PRESENTATION
 from clear_sky.pricing import STANDARD_RATES_DATE, STANDARD_RATES_SOURCE
+from tests.mcp_fixture import LEARN_QUERY, LEARN_SOURCE, LEARN_TOOL, MCP_TEST_TOKEN, learn_response
 
 ISOLATION_ARTIFACT = HtmlArtifactInput(
     title="Isolation check",
@@ -611,7 +612,37 @@ def custom_response(request: Request) -> Response:
         (name for name in offered if instruction.startswith(f"Call {name} once")),
         None,
     )
-    if tool:
+    if prompt == "Look up how to roll back a slot swap" and (
+        mcp_tools := [name for name in offered if name.startswith("mcp_")]
+    ):
+        assert mcp_tools == [f"mcp_1_{LEARN_TOOL}"]
+        reply = chunk(
+            choices=[
+                {
+                    "index": 0,
+                    "delta": {
+                        "tool_calls": [
+                            {
+                                "index": 0,
+                                "function": {
+                                    "name": mcp_tools[0],
+                                    "arguments": json.dumps({"query": LEARN_QUERY}),
+                                },
+                            },
+                            {
+                                "index": 1,
+                                "function": {
+                                    "name": mcp_tools[0],
+                                    "arguments": json.dumps({"query": "Another search"}),
+                                },
+                            },
+                        ]
+                    },
+                    "finish_reason": "tool_calls",
+                }
+            ]
+        )
+    elif tool:
         assert len(body["tools"]) == 1
         # The custom adapter adds an explicit tool instruction before the shared messages.
         name, args = router_tool_call(body["model"], body["messages"][1:], tool)
@@ -657,9 +688,17 @@ def custom_response(request: Request) -> Response:
         summary = any(
             message["content"].startswith("Saved CSV result") for message in body["messages"]
         )
-        if summary:
+        mcp_summary = any(
+            message["content"].startswith("MCP result (data): ")
+            and LEARN_SOURCE in message["content"]
+            for message in body["messages"]
+        )
+        if summary or mcp_summary:
             assert "tools" not in body
-        text = "The total is 42." if summary else f"Custom reply: {prompt}"
+        if mcp_summary:
+            text = f"Swap the slots again. [Microsoft Learn]({LEARN_SOURCE})"
+        else:
+            text = "The total is 42." if summary else f"Custom reply: {prompt}"
         reply = chunk(choices=[{"index": 0, "delta": {"content": text}}]) + chunk(
             choices=[{"index": 0, "delta": {}, "finish_reason": "stop"}]
         )
@@ -672,8 +711,14 @@ def custom_response(request: Request) -> Response:
     )
 
 
+def bearer_mcp_response(request: Request) -> Response:
+    assert request.headers.get("Authorization") == f"Bearer {MCP_TEST_TOKEN}"
+    return learn_response(request)
+
+
 app = create_app(
     BrowserProvider(),
     openrouter_http=AsyncClient(transport=MockTransport(router_response)),
     custom_http=AsyncClient(transport=MockTransport(custom_response)),
+    mcp_transport=MockTransport(bearer_mcp_response),
 )

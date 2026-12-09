@@ -7,12 +7,14 @@ from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 
 from clear_sky.accounts import PASSWORD_HASHER
 from clear_sky.config import database_url
+from clear_sky.mcp_client import LEARN_ENDPOINT
 from clear_sky.models import (
     Account,
     AccountSession,
     CustomProviderConnection,
     DailyProviderUsage,
     LoginAttempt,
+    SavedMcpServer,
 )
 
 PASSWORD = "browser-test-password-only"
@@ -59,6 +61,9 @@ async def seed() -> None:
                 delete(CustomProviderConnection).where(
                     CustomProviderConnection.base_url == "https://models.example.test/v1"
                 )
+            )
+            await session.execute(
+                delete(SavedMcpServer).where(SavedMcpServer.endpoint == LEARN_ENDPOINT)
             )
     finally:
         await engine.dispose()

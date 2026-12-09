@@ -9,7 +9,7 @@ from decimal import Decimal
 from time import monotonic
 from typing import Annotated, Literal, Protocol
 
-from pydantic import BaseModel, ConfigDict, StringConstraints
+from pydantic import BaseModel, ConfigDict, JsonValue, StringConstraints
 
 from clear_sky.artifact_tool import (
     CLARIFICATION,
@@ -46,6 +46,7 @@ from clear_sky.file_export import (
     FileFormat,
     FileToolName,
 )
+from clear_sky.mcp_client import BoundMcpTool
 from clear_sky.pdf_export import DEMO_PDF_EXPORT, PDF_EXPORT_REQUEST, generate_pdf
 from clear_sky.pptx_export import DEMO_PPTX_EXPORT, PPTX_EXPORT_REQUEST, generate_pptx
 from clear_sky.xlsx_export import XLSX_EXPORT_REQUEST, generate_xlsx
@@ -62,6 +63,8 @@ RunStepKind = Literal[
     "python_execution",
     "html_request",
     "summary_request",
+    "mcp_tool",
+    "mcp_summary_request",
     "csv_generation",
     "xlsx_generation",
     "docx_generation",
@@ -69,7 +72,7 @@ RunStepKind = Literal[
     "pptx_generation",
 ]
 RunStepStatus = Literal["running", "completed", "failed", "cancelled", "interrupted"]
-PROVIDER_REQUEST_STEPS = ("model_request", "html_request", "summary_request")
+PROVIDER_REQUEST_STEPS = ("model_request", "html_request", "summary_request", "mcp_summary_request")
 MAX_REASONING_SUMMARY_CHARS = 2048
 GenerationSettings = dict[str, bool | int | str]
 AuthorizeResponse = Callable[[str, Callable[[], Awaitable[int]]], Awaitable[None]]
@@ -251,6 +254,8 @@ class RunStep(BaseModel):
     status: RunStepStatus
     duration_ms: int | None = None
     artifact_action: Literal["create", "revise"] | None = None
+    mcp_server: str | None = None
+    mcp_tool: str | None = None
     reasoning_summary: str | None = None
     usage: TokenUsage | None = None
     cost: RunCost | None = None
@@ -324,6 +329,9 @@ class GenerationRequest:
     tools_enabled: bool | None = None
     before_provider_request: Callable[[], Awaitable[None]] | None = None
     file_correction: FileCorrection | None = None
+    mcp_tools: tuple[BoundMcpTool, ...] = ()
+    call_mcp: Callable[[BoundMcpTool, dict[str, JsonValue]], Awaitable[str]] | None = None
+    mcp_result: str | None = None
 
     @property
     def file_format(self) -> FileFormat | None:
@@ -350,13 +358,22 @@ class GenerationRequest:
 
     @asynccontextmanager
     async def measure_step(
-        self, kind: RunStepKind, *, program: CsvProgram | None = None
+        self,
+        kind: RunStepKind,
+        *,
+        program: CsvProgram | None = None,
+        mcp: BoundMcpTool | None = None,
     ) -> AsyncGenerator[StepResult, None]:
         result = StepResult()
         record = self.record_step
+        mcp_server = mcp.server if mcp else None
+        mcp_tool = mcp.tool.name if mcp else None
         if record is not None:
             analysis = CsvAnalysisDetails(code=program.code) if program is not None else None
-            await record(RunStep(kind=kind, status="running"), analysis)
+            await record(
+                RunStep(kind=kind, status="running", mcp_server=mcp_server, mcp_tool=mcp_tool),
+                analysis,
+            )
         if kind in PROVIDER_REQUEST_STEPS and self.before_provider_request is not None:
             await self.before_provider_request()
         started_at = monotonic()
@@ -368,6 +385,8 @@ class GenerationRequest:
                 duration_ms=round((monotonic() - started_at) * 1000),
                 usage=result.usage,
                 cost=result.cost,
+                mcp_server=mcp_server,
+                mcp_tool=mcp_tool,
             )
             analysis = (
                 CsvAnalysisDetails(code=program.code, result_json=result.result_json)

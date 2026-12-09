@@ -64,6 +64,27 @@ The app owns these actions. The model proposes arguments. For remote CSV runs, t
 
 The useful pattern is **ask the model → execute the action → return the result → finish**. This is the part of the agent flow that resembles ReAct. In Clear Sky, `run_tools()` implements the tool sequence in Python. The program follows a defined path for each tool. For a text-only answer, the first call can finish the run. For a CSV summary, the app makes a second call with the result and an empty tool list. [Agent control flow](../apps/api/clear_sky/agent_tools.py).
 
+### How Chat calls an MCP server
+
+The owner configures the server and selects the tools that Chat can offer. The model sees their names, descriptions, and argument schemas. Clear Sky accepts one call to a selected tool and checks the arguments against its schema. The backend connects to the server over HTTPS with Streamable HTTP. Docker is only used for the separate local tools.
+
+```mermaid
+sequenceDiagram
+    participant Chat
+    participant API as Clear Sky API
+    participant Model
+    participant MCP as MCP server
+    Chat->>API: Send a message with a selected server
+    API->>Model: Offer the reviewed tools
+    Model-->>API: Propose a tool call
+    API->>MCP: Send validated arguments
+    MCP-->>API: Return tool result
+    API->>Model: Request a reply with the tool result
+    Model-->>Chat: Stream reply through the API
+```
+
+The second model request treats the server output as untrusted data and offers zero tools. Activity saves the server, tool, status, and duration. A retry can call the tool again. [MCP setup](setup.md#connect-an-mcp-server), [MCP client](../apps/api/clear_sky/mcp_client.py), [tool flow](../apps/api/clear_sky/agent_tools.py).
+
 ### How a file becomes a download
 
 The model writes a Python program. The sandbox gives it access to the attached file at `/tmp/input.csv` when one is present. For a CSV or Excel revision, the sandbox gets the latest saved file at `/tmp/source.csv` or `/tmp/source.xlsx`. The program writes `/tmp/output.csv`, `/tmp/output.xlsx`, or `/tmp/output.docx`. The Excel image includes XlsxWriter and openpyxl. The Word image includes python-docx for the document and Pillow for images.
@@ -123,7 +144,7 @@ sequenceDiagram
 
 1. **Write the program.** The first model request has the chat messages and tool instructions. The model writes Python that can inspect headers and read rows in the local container.
 2. **Compute the result.** `analyze_csv()` runs the program. For this example, a valid result is `{"total":42}`. `run_tools()` checks the JSON and records it with the code.
-3. **Explain the result.** `stream_csv_summary()` makes the second request to the same selected provider and model. `CSV_SUMMARY_INSTRUCTIONS` asks it to answer using the computed data. An answer could be “The total amount is 42.”
+3. **Explain the result.** `stream_summary()` makes the second request to the same selected provider and model. `CSV_SUMMARY_INSTRUCTIONS` asks it to answer using the computed data. An answer could be “The total amount is 42.”
 
 The prompt and chat history go to the provider. Clear Sky sends the file content to local Docker and sends the computed JSON for the summary. The computed output can contain values from the file. You can see that output and the generated code in **Python details**. [CSV sandbox](../apps/api/clear_sky/csv_analysis.py), [summary instructions and request](../apps/api/clear_sky/agent_tools.py), [Python details panel](../apps/web/src/PythonRunDetails.tsx).
 
@@ -171,6 +192,7 @@ Open **Activity** above the reply to see where the work stopped. Each Compare la
 | Analyze a CSV in chat | `model_request` → `python_execution` → `summary_request` | 2 |
 | Create a new HTML page from a CSV | `model_request` → `python_execution` → `html_request` | 2 |
 | Retry a failed CSV summary with saved JSON | `summary_request` | 1 |
+| Search with an MCP tool in Chat | `model_request` → `mcp_tool` → `mcp_summary_request` | 2 |
 
 Start with the last recorded step. If `python_execution` failed, check the tool error for a Docker, timeout, or output issue. If the summary or HTML call failed after Python saved valid JSON, the latest failed turn can reuse it. `csv_retry_result()` detects this case. Run settings record the original result's run ID as `csv_result_run_id`. [Retry logic](../apps/api/clear_sky/conversations.py), [run details UI](../apps/web/src/ModelRunDetails.tsx).
 

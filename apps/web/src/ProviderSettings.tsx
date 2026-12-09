@@ -208,6 +208,7 @@ export function ProviderSettings({ isOwner }: { isOwner: boolean }) {
       <nav aria-label="Workspace" className="provider-navigation">
         <a href="/">← Chat</a>
         <a href="/compare">Compare</a>
+        {isOwner && <a href="/settings/mcp">MCP servers</a>}
         <AppearanceControl />
       </nav>
       <header className="provider-heading">

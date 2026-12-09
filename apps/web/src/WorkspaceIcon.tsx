@@ -1,5 +1,6 @@
 const paths = {
   settings: "M4 6h16M4 12h16M4 18h16M9 4v4m6 2v4m-4 2v4",
+  plug: "M8 3v5m8-5v5M6 8h12v3a6 6 0 0 1-12 0V8Zm6 9v4",
   sidebar: "M4 5h16v14H4zM9 5v14",
   compare: "M3 5h7v14H3zM14 5h7v14h-7z",
   plus: "M12 5v14M5 12h14",

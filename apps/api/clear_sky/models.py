@@ -59,6 +59,17 @@ class CustomProviderConnection(Base):
     enabled: Mapped[bool] = mapped_column(Boolean)
 
 
+class SavedMcpServer(Base):
+    __tablename__ = "mcp_servers"
+
+    id: Mapped[UUID] = mapped_column(primary_key=True, default=uuid4)
+    owner_id: Mapped[UUID] = mapped_column(ForeignKey("accounts.id"), index=True)
+    name: Mapped[str] = mapped_column(String(80))
+    endpoint: Mapped[str] = mapped_column(String(512))
+    encrypted_token: Mapped[bytes | None] = mapped_column(LargeBinary)
+    tools: Mapped[list[dict[str, JsonValue]]] = mapped_column(JSONB)
+
+
 class AccountSession(Base):
     __tablename__ = "account_sessions"
     __table_args__ = (

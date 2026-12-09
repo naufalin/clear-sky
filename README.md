@@ -10,6 +10,7 @@ Clear Sky is a local playground for exploring what AI agents can do. Chat with d
 
 - **Chat and compare.** Stream replies, resume saved chats, or send the same prompt to two agents in Compare.
 - **Choose your provider.** Use OpenAI, OpenRouter, SubQ, or a custom endpoint that supports OpenAI Chat Completions.
+- **Connect MCP tools.** Use approved remote tools in Chat, such as [Microsoft Learn search](docs/setup.md#connect-an-mcp-server).
 - **Inspect each run.** Review tool activity, response timing, token use, and cost when the provider supplies enough data.
 - **Work with data.** Analyze a CSV in local Docker. Create and revise interactive HTML, or download CSV, Excel, Word, PDF, and PowerPoint files.
 

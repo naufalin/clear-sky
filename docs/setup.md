@@ -111,6 +111,23 @@ Select **Tools** beside a custom model that supports streamed function calls. Yo
 
 These providers use automatic tool choice. When a workflow requires a specific tool, Clear Sky offers that tool and checks that the model called it. CSV analysis and file generation run in the existing Docker sandboxes. The CSV attachment stays local. A summary or dashboard step can send computed results to the selected provider. Each provider request uses the account's daily allowance. [SubQ function calling](https://docs.subq.ai/using-the-api/function-calling/)
 
+## Connect an MCP server
+
+1. Set `CLEAR_SKY_OWNER_USERNAME` to your account in `.env`. Apply the database migration and restart the API.
+2. Sign in as the owner. Open **MCP servers** next to your account and select **Add MCP server**.
+3. Select **Use Microsoft Learn**. This sets the endpoint to `https://learn.microsoft.com/api/mcp`. Leave **Bearer token** blank.
+4. Select **Test connection**. Select `microsoft_docs_search`, then select **Save server**.
+5. In Chat, select a remote model that supports tools. In **Tools**, select **Microsoft Learn**.
+6. Ask **How do I roll back an Azure App Service slot swap? Cite Microsoft Learn.** Open **Activity** to see the tool call.
+
+For another server, add its exact HTTPS endpoint to `CLEAR_SKY_MCP_ENDPOINTS` in `.env`. Separate endpoints with commas. Restart the API. Use Streamable HTTP and select only tools you trust for read-only tasks. To save a bearer token, set `CLEAR_SKY_PROVIDER_ENCRYPTION_KEY` as described in [Add a model provider](#add-a-model-provider).
+
+Clear Sky hides tools that the server marks as write or destructive tools. Review the remaining tools before you select them.
+
+Chat starts with built-in tools. Select one MCP server per conversation. Clear Sky saves that choice with each run. Select **Tools · Built-in** to stop offering MCP tools on your next message. Compare uses built-in tools.
+
+A run can call one MCP tool. If the model proposes repeated calls to the same tool, Clear Sky uses the first call. Clear Sky sends the tool arguments to the server and sends its result to the selected model provider. The two model requests each use one slot from the daily allowance. The MCP call itself uses zero slots. **Activity** shows the server name, tool name, status, and duration. [Microsoft Learn MCP developer reference](https://learn.microsoft.com/en-us/training/support/mcp-developer-reference)
+
 ## Compare two agents
 
 Open **Compare agents** in the sidebar or beside the sidebar toggle. Set the model, system prompt, and reasoning effort for each lane. Use the shared composer to send a prompt to both agents. On a narrow screen, use **Agent A** and **Agent B** to switch lanes.

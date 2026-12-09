@@ -134,6 +134,7 @@ class SendMessage(BaseModel):
     revision_artifact_id: UUID | None = None
     reasoning_effort: ReasoningEffort | None = None
     csv_attachment: CsvAttachment | None = None
+    mcp_server_id: UUID | None = None
 
 
 class RetryRun(BaseModel):

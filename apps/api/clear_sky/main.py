@@ -27,6 +27,8 @@ from clear_sky.config import daily_request_limit, database_url, preview_library_
 from clear_sky.conversations import ActiveTurn, Conversations
 from clear_sky.file_export import FILE_MEDIA_TYPES
 from clear_sky.generation import GenerationProvider, ProviderId
+from clear_sky.mcp_client import McpClient, McpTool
+from clear_sky.mcp_settings import McpServerView, McpSettings, SaveMcpServer, TestMcpConnection
 from clear_sky.model_discovery import CatalogSource, discover_openai, discover_openrouter
 from clear_sky.openai_provider import OpenAIProvider
 from clear_sky.openrouter_provider import OPENROUTER_BASE_URL, OpenRouterProvider
@@ -66,7 +68,7 @@ User = Annotated[SignedIn, Depends(current_account)]
 
 def require_owner(user: User) -> None:
     if not user.is_owner:
-        raise HTTPException(403, "Only the owner can manage providers.")
+        raise HTTPException(403, "Only the owner can manage these settings.")
 
 
 def preview_policy(library_hosts: tuple[str, ...]) -> str:
@@ -94,6 +96,7 @@ def create_app(
     *,
     openrouter_http: httpx2.AsyncClient | None = None,
     custom_http: httpx2.AsyncClient | None = None,
+    mcp_transport: httpx2.AsyncBaseTransport | None = None,
 ) -> FastAPI:
     library_hosts = preview_library_hosts()
     policy = preview_policy(library_hosts)
@@ -149,6 +152,7 @@ def create_app(
         )
     subq_key = os.environ.get("SUBQ_API_KEY", "").strip()
     settings = ProviderSettings(sessions, custom_http, subq_key, library_hosts=library_hosts)
+    mcp_settings = McpSettings(sessions, McpClient(mcp_transport), settings.cipher)
     if subq_key:
         subq = settings.subq()
         subq_provider = settings.chat_provider(subq, subq_key)
@@ -165,6 +169,7 @@ def create_app(
         refresh_models=refresh_models,
         quota=quota,
         custom_provider=settings.runnable,
+        mcp_settings=mcp_settings,
     )
     comparisons = Comparisons(conversations)
 
@@ -218,6 +223,8 @@ def create_app(
     async def invalid_request(request: Request, error: RequestValidationError) -> Response:
         if request.url.path.startswith("/api/provider-settings"):
             return JSONResponse({"detail": "Check the provider settings."}, status_code=422)
+        if request.url.path.startswith("/api/mcp-servers"):
+            return JSONResponse({"detail": "Check the MCP server settings."}, status_code=422)
         return await request_validation_exception_handler(request, error)
 
     @app.exception_handler(DailyLimitReached)
@@ -262,6 +269,22 @@ def create_app(
     @api.put("/provider-settings/{connection_id}", dependencies=[Depends(require_owner)])
     async def edit_provider(connection_id: UUID, body: SaveProvider) -> ProviderView:
         return await settings.save(body, connection_id)
+
+    @api.get("/mcp-servers", dependencies=[Depends(require_owner)])
+    async def list_mcp_servers(user: User) -> list[McpServerView]:
+        return await mcp_settings.servers(user.id)
+
+    @api.post("/mcp-servers/test", dependencies=[Depends(require_owner)])
+    async def test_mcp_server(body: TestMcpConnection, user: User) -> list[McpTool]:
+        return await mcp_settings.test(body, user.id)
+
+    @api.post("/mcp-servers", status_code=201, dependencies=[Depends(require_owner)])
+    async def add_mcp_server(body: SaveMcpServer, user: User) -> McpServerView:
+        return await mcp_settings.save(body, user.id)
+
+    @api.put("/mcp-servers/{server_id}", dependencies=[Depends(require_owner)])
+    async def edit_mcp_server(server_id: UUID, body: SaveMcpServer, user: User) -> McpServerView:
+        return await mcp_settings.save(body, user.id, server_id)
 
     @api.get("/models")
     async def list_models(response: Response) -> ModelCatalog:
@@ -363,14 +386,14 @@ def create_app(
         return Response(status_code=202)
 
     async def pending_turn(body: SendMessage, user: User) -> AsyncIterator[ActiveTurn]:
-        turn = await conversations.begin(body, owner_id=user.id)
+        turn = await conversations.begin(body, owner_id=user.id, allow_mcp=user.is_owner)
         try:
             yield turn
         finally:
             await conversations.cleanup(turn)
 
     async def pending_retry(run_id: UUID, body: RetryRun, user: User) -> AsyncIterator[ActiveTurn]:
-        turn = await conversations.retry(run_id, body, owner_id=user.id)
+        turn = await conversations.retry(run_id, body, owner_id=user.id, allow_mcp=user.is_owner)
         try:
             yield turn
         finally:

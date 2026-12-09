@@ -35,6 +35,8 @@ function duration(ms: number) {
 }
 
 function stepLabel(step: RunStep, hasReply: boolean, revising: boolean) {
+  if (step.kind === "mcp_tool") return [step.mcp_server, step.mcp_tool].filter(Boolean).join(" · ") || "MCP tool";
+  if (step.kind === "mcp_summary_request") return step.status === "running" ? "Writing reply from MCP result…" : "Reply from MCP result";
   if (revising && step.kind === "csv_generation") return step.status === "running" ? "Revising CSV file…" : "Revise CSV file";
   if (revising && step.kind === "xlsx_generation") return step.status === "running" ? "Revising Excel workbook…" : "Revise Excel workbook";
   const action = step.artifact_action ?? stepActions[step.kind];

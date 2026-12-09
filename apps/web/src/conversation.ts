@@ -140,11 +140,13 @@ interface Cost {
 type RunOutcome = "completed" | "failed" | "cancelled" | "interrupted";
 
 export interface RunStep {
-  kind: "model_request" | "python_execution" | "html_request" | "summary_request" | "csv_generation" | "xlsx_generation" | "docx_generation" | "pdf_generation" | "pptx_generation";
+  kind: "model_request" | "python_execution" | "html_request" | "summary_request" | "csv_generation" | "xlsx_generation" | "docx_generation" | "pdf_generation" | "pptx_generation" | "mcp_tool" | "mcp_summary_request";
   status: "running" | RunOutcome;
   duration_ms: number | null;
   artifact_action?: "create" | "revise" | null;
   reasoning_summary?: string | null;
+  mcp_server?: string | null;
+  mcp_tool?: string | null;
   usage: Usage | null;
   cost: Cost | null;
 }
@@ -237,6 +239,7 @@ interface SendMessage extends ModelSelection {
   revision_artifact_id?: string;
   reasoning_effort?: ReasoningEffort;
   csv_attachment?: CsvAttachment;
+  mcp_server_id?: string;
 }
 
 type RunFinishedEvent = { type: RunOutcome; run_id: string; run: ModelRun; message: Message | null };

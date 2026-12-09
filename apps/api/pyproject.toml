@@ -10,6 +10,7 @@ dependencies = [
     "fastapi",
     "httpx2>=2.16.2",
     "jsonschema>=4.26.0",
+    "mcp>=2,<3",
     "openai>=3.60.0",
     "psycopg[binary]",
     "pydantic>=2.14.4",

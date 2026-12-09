@@ -2,6 +2,8 @@ import { artifactVersionPath, providerLabel, runStatusLabels, type ArtifactVersi
 import { PythonRunDetails } from "./PythonRunDetails";
 
 const stepLabels: Record<RunStep["kind"], string> = {
+  mcp_tool: "MCP tool",
+  mcp_summary_request: "Reply from MCP result",
   model_request: "Model request",
   python_execution: "Python execution",
   html_request: "HTML request",

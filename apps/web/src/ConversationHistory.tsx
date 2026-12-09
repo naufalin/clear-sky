@@ -2,6 +2,7 @@ import { useEffect, useState, type FormEvent, type Ref } from "react";
 import { AppearanceControl } from "./AppearanceControl";
 import { conversationUrl, listConversations, renameConversation, type ConversationSummary } from "./conversation";
 import { DailyRequestUsage } from "./DailyRequestUsage";
+import { McpSettingsLink } from "./McpSettings";
 import { WorkspaceIcon } from "./WorkspaceIcon";
 import { ProviderSettingsLink } from "./ProviderSettings";
 import { SignOutButton } from "./SessionGate";
@@ -161,6 +162,7 @@ export function ConversationHistory({ activeId, open, motion, refresh, closeButt
           <span className="history-avatar" aria-hidden="true">{username.charAt(0).toUpperCase()}</span>
           <span className="history-username" title={username}>{username}</span>
           {isOwner && <ProviderSettingsLink />}
+          {isOwner && <McpSettingsLink />}
           <AppearanceControl />
           <SignOutButton />
         </div>

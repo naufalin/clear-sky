@@ -8,7 +8,8 @@ export function workspacePath(path: string | null): string {
   if (!path || !path.startsWith("/")) return "/";
   try {
     const url = new URL(path, location.origin);
-    if (url.origin === location.origin && ["/", "/compare", "/compare/", "/settings/providers", "/settings/providers/"].includes(url.pathname)) {
+    const routes = ["/", "/compare", "/settings/providers", "/settings/mcp"];
+    if (url.origin === location.origin && routes.includes(url.pathname.replace(/\/$/, "") || "/")) {
       return url.pathname + url.search;
     }
   } catch {

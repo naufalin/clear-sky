@@ -59,6 +59,8 @@ from clear_sky.generation import (
     combined_usage,
     requested_file_format,
 )
+from clear_sky.mcp_client import BoundMcpTool
+from clear_sky.mcp_settings import McpSettings
 from clear_sky.models import (
     MAX_CONVERSATION_TITLE_LENGTH,
     Artifact,
@@ -385,12 +387,14 @@ class Conversations:
         quota: RequestQuota | None = None,
         custom_provider: Callable[[AsyncSession, ProviderId], Awaitable[GenerationProvider | None]]
         | None = None,
+        mcp_settings: McpSettings | None = None,
     ) -> None:
         self.sessions = sessions
         self.provider = provider
         self.providers = {item.id: item for item in (provider, *additional_providers)}
         self.refresh_models = refresh_models
         self.custom_provider = custom_provider
+        self.mcp_settings = mcp_settings
         self.quota = quota
         self.active: dict[UUID, ActiveTurn] = {}
 
@@ -569,7 +573,12 @@ class Conversations:
             return ModelRunRecord.model_validate(run)
 
     async def retry(
-        self, run_id: UUID, options: RetryRun, *, owner_id: UUID | None = None
+        self,
+        run_id: UUID,
+        options: RetryRun,
+        *,
+        owner_id: UUID | None = None,
+        allow_mcp: bool = False,
     ) -> ActiveTurn:
         async with self.sessions.begin() as session:
             run = await session.scalar(owned_run(run_id, owner_id))
@@ -639,6 +648,7 @@ class Conversations:
                     ),
                     None,
                 )
+            saved_server = settings.get("mcp_server_id")
             body = SendMessage(
                 conversation_id=run.conversation_id,
                 content=message.content,
@@ -647,11 +657,13 @@ class Conversations:
                 system_prompt=run.system_prompt,
                 revision_artifact_id=target_id,
                 reasoning_effort=effort,
+                mcp_server_id=UUID(saved_server) if isinstance(saved_server, str) else None,
             )
             turn = await self.prepare_turn(
                 session,
                 body,
                 owner_id=owner_id,
+                allow_mcp=allow_mcp,
                 retry_run_id=run_id,
                 comparison_turn_id=run.comparison_turn_id,
             )
@@ -663,6 +675,7 @@ class Conversations:
         body: SendMessage,
         *,
         owner_id: UUID | None = None,
+        allow_mcp: bool = False,
         authorize: Callable[[GenerationRequest], Awaitable[None]] | None = None,
         authorize_continuation: AuthorizeResponse | None = None,
         retry_run_id: UUID | None = None,
@@ -672,6 +685,7 @@ class Conversations:
                 session,
                 body,
                 owner_id=owner_id,
+                allow_mcp=allow_mcp,
                 authorize=authorize,
                 authorize_continuation=authorize_continuation,
                 retry_run_id=retry_run_id,
@@ -685,6 +699,7 @@ class Conversations:
         body: SendMessage,
         *,
         owner_id: UUID | None = None,
+        allow_mcp: bool = False,
         authorize: Callable[[GenerationRequest], Awaitable[None]] | None = None,
         authorize_continuation: AuthorizeResponse | None = None,
         retry_run_id: UUID | None = None,
@@ -880,6 +895,22 @@ class Conversations:
         source = None
         file_revision = None
         settings = provider.settings_for(model, body.reasoning_effort)
+        bindings: tuple[BoundMcpTool, ...] = ()
+        call_mcp = None
+        if body.mcp_server_id is not None:
+            mcp_settings = self.mcp_settings
+            if not allow_mcp or owner_id is None or mcp_settings is None:
+                raise HTTPException(403, "Only the owner can use MCP servers.")
+            if not tools_enabled or provider.id == "deterministic":
+                raise HTTPException(422, "Select a remote model that supports tools.")
+            bindings, url, token = await mcp_settings.binding(session, body.mcp_server_id, owner_id)
+            client = mcp_settings.client
+
+            async def execute_mcp(tool: BoundMcpTool, args: dict[str, JsonValue]) -> str:
+                return await client.call(url, token, tool.tool, args)
+
+            call_mcp = execute_mcp
+            settings["mcp_server_id"] = str(body.mcp_server_id)
         if csv_result_run_id is not None:
             settings["csv_result_run_id"] = csv_result_run_id
         if target is not None:
@@ -939,6 +970,8 @@ class Conversations:
             csv_continuation=csv_continuation,
             authorize_continuation=authorize_continuation,
             tools_enabled=tools_enabled,
+            mcp_tools=bindings,
+            call_mcp=call_mcp,
         )
         if authorize is not None:
             await authorize(request)

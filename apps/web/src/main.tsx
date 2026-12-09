@@ -16,6 +16,7 @@ import { MessageActions } from "./MessageActions";
 import { ModelPicker } from "./ModelPicker";
 import { ModelRunDetails } from "./ModelRunDetails";
 import { ProviderSettings } from "./ProviderSettings";
+import { listMcpServers, McpSettings, type McpServer } from "./McpSettings";
 import { ReplyMarkdown } from "./ReplyMarkdown";
 import { RunActivity } from "./RunActivity";
 import { WorkspaceIcon } from "./WorkspaceIcon";
@@ -34,6 +35,8 @@ function App({ username, isOwner }: { username: string; isOwner: boolean }) {
   const [messages, setMessages] = useState<Message[]>([]);
   const [runs, setRuns] = useState<ModelRun[]>([]);
   const [catalog, setCatalog] = useState<ModelCatalog | null>(null);
+  const [mcpServers, setMcpServers] = useState<McpServer[]>([]);
+  const [mcpServerId, setMcpServerId] = useState("");
   const [selection, setSelection] = useState<ModelSelection | null>(null);
   const [effort, setEffort] = useState<ReasoningEffort | "">("");
   const [systemPrompt, setSystemPrompt] = useState("");
@@ -82,7 +85,9 @@ function App({ username, isOwner }: { username: string; isOwner: boolean }) {
   const reasoning = reasoningFor(catalog, selection);
   const modelGroup = selectableModelGroup(catalog, selection);
   const canUseTools = modelCanUseTools(catalog, selection);
-  const needsToolProvider = !canUseTools && Boolean(pendingCsv || revision);
+  const mcpServer = mcpServers.find(({ id }) => id === mcpServerId);
+  const needsToolProvider = (!canUseTools && Boolean(pendingCsv || revision || mcpServerId))
+    || (selection?.provider === "deterministic" && Boolean(mcpServerId));
 
   function openArtifact(artifact: ArtifactVersion) {
     setHistoryMotion(false);
@@ -158,6 +163,8 @@ function App({ username, isOwner }: { username: string; isOwner: boolean }) {
     ]).then(([available, conversation]) => {
       setCatalog(available);
       const lastRun = conversation?.model_runs.at(-1);
+      const savedMcpId = lastRun?.settings?.mcp_server_id;
+      if (isOwner && typeof savedMcpId === "string") setMcpServerId(savedMcpId);
       const chosen = modelSelectionFor(available, lastRun);
       setSelection(chosen);
       if (lastRun?.model === chosen.model) {
@@ -178,7 +185,16 @@ function App({ username, isOwner }: { username: string; isOwner: boolean }) {
       if (!request.signal.aborted) setLoading(false);
     });
     return () => request.abort();
-  }, [initialId]);
+  }, [initialId, isOwner]);
+
+  useEffect(() => {
+    if (!isOwner) return;
+    const request = new AbortController();
+    void listMcpServers(request.signal).then(setMcpServers).catch(() => {
+      // The chat can still send requests with built-in tools.
+    });
+    return () => request.abort();
+  }, [isOwner]);
 
   useEffect(() => {
     if (!conversationId || !waitingForRun) return;
@@ -223,6 +239,7 @@ function App({ username, isOwner }: { username: string; isOwner: boolean }) {
       revision_artifact_id: revision?.artifact_id,
       reasoning_effort: effort || undefined,
       csv_attachment: pendingCsv ?? undefined,
+      mcp_server_id: mcpServerId || undefined,
     }), content);
   }
 
@@ -494,6 +511,18 @@ function App({ username, isOwner }: { username: string; isOwner: boolean }) {
                     </div>
                   )}
                   {catalog && (
+                    (mcpServers.length > 0 || mcpServerId) &&
+                    <div className="model-select">
+                      <label className="visually-hidden" htmlFor="mcp-server">MCP tools</label>
+                      <select id="mcp-server" value={mcpServerId} disabled={cannotSend}
+                        onChange={(event) => setMcpServerId(event.target.value)}>
+                        <option value="">Tools · Built-in</option>
+                        {mcpServerId && !mcpServer && <option value={mcpServerId}>Saved MCP server</option>}
+                        {mcpServers.map((server) => <option key={server.id} value={server.id}>{server.name}</option>)}
+                      </select>
+                    </div>
+                  )}
+                  {catalog && (
                     <details className="system-prompt">
                       <summary>System prompt <WorkspaceIcon name="chevron" /></summary>
                       <div className="system-prompt-editor">
@@ -541,6 +570,7 @@ createRoot(document.getElementById("root")!).render(
     const route = window.location.pathname.replace(/\/$/, "");
     if (route === "/compare") return <ComparePage isOwner={session.is_owner} />;
     if (route === "/settings/providers") return <ProviderSettings isOwner={session.is_owner} />;
+    if (route === "/settings/mcp") return <McpSettings isOwner={session.is_owner} />;
     return <App username={session.username} isOwner={session.is_owner} />;
   }}</SessionGate>,
 );

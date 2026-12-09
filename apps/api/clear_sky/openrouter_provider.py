@@ -76,6 +76,21 @@ class ToolCallBuffer:
     arguments: list[str] = field(default_factory=list)
 
 
+def completed_tool_calls(
+    calls: dict[int, ToolCallBuffer], offered: set[str]
+) -> tuple[GenerationToolCall, ...]:
+    if not calls:
+        return ()
+    first = calls[min(calls)]
+    # Some providers propose several searches with the same MCP tool.
+    if first.name not in offered or (
+        len(calls) > 1
+        and (not first.name.startswith("mcp_") or any(c.name != first.name for c in calls.values()))
+    ):
+        return ()
+    return (GenerationToolCall(first.name, "".join(first.arguments)),)
+
+
 def append_summary_details(parts: dict[int | str | None, str], details: object) -> bool:
     if not isinstance(details, list):
         return False
@@ -276,10 +291,8 @@ class OpenRouterProvider:
         if finish_reason is None:
             return
         calls: tuple[GenerationToolCall, ...] = ()
-        if finish_reason == "tool_calls" and len(tool_calls) == 1:
-            (call,) = tool_calls.values()
-            if call.name in offered:
-                calls = (GenerationToolCall(call.name, "".join(call.arguments)),)
+        if finish_reason == "tool_calls":
+            calls = completed_tool_calls(tool_calls, offered)
         tool_expected = (
             bool(tool_calls) or "tool_choice" in options or finish_reason == "tool_calls"
         )
@@ -292,6 +305,9 @@ class OpenRouterProvider:
                 cost=cost,
                 tool_calls=calls,
                 tool_failed=tool_expected and not calls,
+                csv_error="The model did not finish a single MCP tool request."
+                if not calls and any(call.name.startswith("mcp_") for call in tool_calls.values())
+                else None,
                 output_limit_reached=finish_reason == "length",
                 provider_error=PROVIDER_STREAM_ERROR if finish_reason == "error" else None,
             ),

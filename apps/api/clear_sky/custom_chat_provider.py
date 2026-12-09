@@ -25,7 +25,6 @@ from clear_sky.generation import (
     GenerationRequest,
     GenerationSettings,
     GenerationStarted,
-    GenerationToolCall,
     GenerationToolStarted,
     ProviderId,
     ReasoningEffort,
@@ -35,6 +34,7 @@ from clear_sky.openrouter_provider import (
     ARTIFACT_ACTIONS,
     ChatOptions,
     ToolCallBuffer,
+    completed_tool_calls,
     reported_cost,
 )
 from clear_sky.provider_http import (
@@ -259,11 +259,11 @@ class CustomChatProvider:
             error = PROVIDER_STREAM_ERROR
 
         tool_expected = bool(expected or calls_by_index or finish_reason == "tool_calls")
-        calls: tuple[GenerationToolCall, ...] = ()
-        if done and error is None and finish_reason == "tool_calls" and len(calls_by_index) == 1:
-            (call,) = calls_by_index.values()
-            if call.name in offered:
-                calls = (GenerationToolCall(call.name, "".join(call.arguments)),)
+        calls = (
+            completed_tool_calls(calls_by_index, offered)
+            if done and error is None and finish_reason == "tool_calls"
+            else ()
+        )
         text_finished = (
             done and finish_reason in ("stop", "length") and bool(text) and not tool_expected
         )
@@ -288,6 +288,10 @@ class CustomChatProvider:
                 cost=cost,
                 tool_calls=calls,
                 tool_failed=tool_expected and not calls,
+                csv_error="The model did not finish a single MCP tool request."
+                if not calls
+                and any(call.name.startswith("mcp_") for call in calls_by_index.values())
+                else None,
                 output_limit_reached=finish_reason == "length",
                 provider_error=error,
             ),
