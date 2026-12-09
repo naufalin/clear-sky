@@ -35,13 +35,15 @@ For example, two `delta` events with `"A binary"` and `" search tree"` build the
 
 On a follow-up, `prepare_turn()` loads the saved chat messages from PostgreSQL again. This is how the provider receives the conversation history. The browser can also reload the history after you refresh the page. [Conversation service](../apps/api/clear_sky/conversations.py).
 
-An owner can add OpenAI-compatible Chat Completions providers from **Model providers**. Clear Sky saves each connection and assigns it a stable provider ID. The app uses that ID to route chat runs and Compare lanes. It sends the saved messages and system prompt and records the streamed reply. Custom providers and SubQ currently support text replies. [Provider setup](../README.md#add-a-model-provider), [Provider adapter](../apps/api/clear_sky/custom_chat_provider.py).
+An owner can add OpenAI-compatible Chat Completions providers from **Model providers**. Clear Sky saves each connection and assigns it a stable provider ID. The app uses that ID to route chat runs and Compare lanes. Savant supports tools. The owner can enable tools for other custom models that stream function calls. [Provider setup](../README.md#add-a-model-provider), [Provider adapter](../apps/api/clear_sky/custom_chat_provider.py).
 
 ## 2. Understand what a tool call is
 
 A **tool** is an action described to the model by the app. The description lists a name, instructions, and the JSON fields the model must supply. When the model selects a tool, it sends a **tool call** with that name and those fields.
 
 Clear Sky decides which tools to offer. It checks the model's support, the attached file, and whether the user requested an artifact edit. The model can choose among tools it receives. The app can also require a specific tool. To export data, it selects the tool for the requested file format. A question about the data in a CSV uses `analyze_csv`. [Tool definitions and selection](../apps/api/clear_sky/agent_tools.py), [preparing a turn](../apps/api/clear_sky/conversations.py).
+
+SubQ and custom providers use automatic tool choice. For a required tool, Clear Sky offers a single function and validates the returned call before execution. If the required call is absent or incomplete, the run reports the tool error. [SubQ function calling](https://docs.subq.ai/using-the-api/function-calling/), [Provider adapter](../apps/api/clear_sky/custom_chat_provider.py).
 
 The composer has a **System prompt** field for your own instructions. Clear Sky also adds its own instructions for tool use. For example, changing the composer prompt affects your run. Changing `CSV_SUMMARY_INSTRUCTIONS` in the code affects the app's CSV summary step. [Tool messages](../apps/api/clear_sky/agent_tools.py), [OpenAI input](../apps/api/clear_sky/openai_provider.py), [OpenRouter input](../apps/api/clear_sky/openrouter_provider.py).
 

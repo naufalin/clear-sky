@@ -585,7 +585,9 @@ def custom_response(request: Request) -> Response:
         )
     assert request.url.path == "/v1/chat/completions"
     body = json.loads(request.content)
-    assert body["stream"] and "tools" not in body
+    assert body["stream"]
+    if "tools" in body:
+        assert body["tool_choice"] == "auto"
     prompt = body["messages"][-1]["content"]
 
     def chunk(**fields: object) -> str:
@@ -603,11 +605,68 @@ def custom_response(request: Request) -> Response:
             + "\n\n"
         )
 
+    instruction = body["messages"][0]["content"]
+    offered = [entry["function"]["name"] for entry in body.get("tools", [])]
+    tool = next(
+        (name for name in offered if instruction.startswith(f"Call {name} once")),
+        None,
+    )
+    if tool:
+        assert len(body["tools"]) == 1
+        # The custom adapter adds an explicit tool instruction before the shared messages.
+        name, args = router_tool_call(body["model"], body["messages"][1:], tool)
+        middle = len(args) // 2
+        reply = chunk(
+            choices=[
+                {
+                    "index": 0,
+                    "delta": {
+                        "tool_calls": [
+                            {"index": 0, "function": {"name": name, "arguments": args[:middle]}}
+                        ]
+                    },
+                }
+            ]
+        ) + chunk(
+            choices=[
+                {
+                    "index": 0,
+                    "delta": {
+                        "tool_calls": [{"index": 0, "function": {"arguments": args[middle:]}}]
+                    },
+                    "finish_reason": "tool_calls",
+                }
+            ]
+        )
+    elif HTML_TOOL_NAME in offered and prompt == "Create an interactive HTML page with a counter":
+        args = json.dumps({"title": "Fixture counter", "html": ROUTER_COUNTER})
+        reply = chunk(
+            choices=[
+                {
+                    "index": 0,
+                    "delta": {
+                        "tool_calls": [
+                            {"index": 0, "function": {"name": HTML_TOOL_NAME, "arguments": args}}
+                        ]
+                    },
+                    "finish_reason": "tool_calls",
+                }
+            ]
+        )
+    else:
+        summary = any(
+            message["content"].startswith("Saved CSV result") for message in body["messages"]
+        )
+        if summary:
+            assert "tools" not in body
+        text = "The total is 42." if summary else f"Custom reply: {prompt}"
+        reply = chunk(choices=[{"index": 0, "delta": {"content": text}}]) + chunk(
+            choices=[{"index": 0, "delta": {}, "finish_reason": "stop"}]
+        )
     return Response(
         200,
         headers={"Content-Type": "text/event-stream"},
-        text=chunk(choices=[{"index": 0, "delta": {"content": f"Custom reply: {prompt}"}}])
-        + chunk(choices=[{"index": 0, "delta": {}, "finish_reason": "stop"}])
+        text=reply
         + chunk(choices=[], usage={"prompt_tokens": 6, "completion_tokens": 4, "total_tokens": 10})
         + "data: [DONE]\n\n",
     )

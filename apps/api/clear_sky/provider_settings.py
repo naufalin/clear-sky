@@ -12,7 +12,7 @@ from pydantic import BaseModel, ConfigDict, Field, SecretStr, StringConstraints
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
-from clear_sky.config import DNS_LABEL
+from clear_sky.config import DEFAULT_PREVIEW_LIBRARY_HOSTS, DNS_LABEL
 from clear_sky.custom_chat_provider import SUBQ_BASE_URL, SUBQ_DEFAULT_MODEL, CustomChatProvider
 from clear_sky.generation import ProviderId
 from clear_sky.models import CustomProviderConnection
@@ -38,6 +38,7 @@ class TestProvider(EndpointInput):
 class SaveProvider(EndpointInput):
     name: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=80)]
     models: Annotated[list[ModelId], Field(min_length=1, max_length=100)]
+    tool_models: Annotated[list[ModelId], Field(max_length=100)] | None = None
     enabled: bool = True
 
 
@@ -46,6 +47,7 @@ class ProviderView(BaseModel):
     name: str
     base_url: str
     models: list[str]
+    tool_models: list[str]
     enabled: bool
     key_source: Literal["environment", "saved"]
 
@@ -70,6 +72,7 @@ def view(connection: CustomProviderConnection) -> ProviderView:
         name=connection.name,
         base_url=connection.base_url,
         models=connection.models,
+        tool_models=connection.tool_models,
         enabled=connection.enabled,
         key_source="saved",
     )
@@ -81,9 +84,10 @@ def catalog(group: ProviderView, *, selectable: bool) -> CatalogGroup:
         provider=group.name,
         status="ready" if selectable else "unavailable",
         selectable=selectable,
-        tools_enabled=False,
+        tools_enabled=bool(group.tool_models),
         models=tuple(
-            CatalogModel(id=model, name=model, supports_tools=False) for model in group.models
+            CatalogModel(id=model, name=model, supports_tools=model in group.tool_models)
+            for model in group.models
         ),
     )
 
@@ -109,12 +113,12 @@ async def discover_chat_models(
         if base_url == SUBQ_BASE_URL and not item.id.startswith("subq-savant-"):
             continue
         models[item.id] = CatalogModel(
-            id=item.id, name=(item.name or item.id)[:128], supports_tools=False
+            id=item.id, name=(item.name or item.id)[:128], supports_tools=base_url == SUBQ_BASE_URL
         )
     if base_url == SUBQ_BASE_URL and models:
         models = {
             SUBQ_DEFAULT_MODEL: CatalogModel(
-                id=SUBQ_DEFAULT_MODEL, name=SUBQ_DEFAULT_MODEL, supports_tools=False
+                id=SUBQ_DEFAULT_MODEL, name=SUBQ_DEFAULT_MODEL, supports_tools=True
             ),
             **models,
         }
@@ -123,11 +127,17 @@ async def discover_chat_models(
 
 class ProviderSettings:
     def __init__(
-        self, sessions: async_sessionmaker[AsyncSession], http: httpx2.AsyncClient, subq_key: str
+        self,
+        sessions: async_sessionmaker[AsyncSession],
+        http: httpx2.AsyncClient,
+        subq_key: str,
+        *,
+        library_hosts: tuple[str, ...] = DEFAULT_PREVIEW_LIBRARY_HOSTS,
     ) -> None:
         self.sessions = sessions
         self.http = http
         self.subq_key = subq_key
+        self.library_hosts = library_hosts
         self.hosts = {"api.subq.ai"}
         for host in os.environ.get("CLEAR_SKY_PROVIDER_HOSTS", "").lower().split(","):
             host = host.strip()
@@ -194,6 +204,8 @@ class ProviderSettings:
             provider_id=item.id,
             name=item.name,
             models=tuple(item.models),
+            tool_models=frozenset(item.tool_models),
+            library_hosts=self.library_hosts,
         )
 
     def subq(self) -> ProviderView:
@@ -202,6 +214,7 @@ class ProviderSettings:
             name="SubQ",
             base_url=SUBQ_BASE_URL,
             models=[SUBQ_DEFAULT_MODEL],
+            tool_models=[SUBQ_DEFAULT_MODEL],
             enabled=bool(self.subq_key),
             key_source="environment",
         )
@@ -272,6 +285,16 @@ class ProviderSettings:
                 if item is None:
                     raise HTTPException(404, "Provider not found.")
                 current = item
+            tool_models = body.tool_models
+            if tool_models is None:
+                tool_models = (
+                    [model for model in current.tool_models if model in models]
+                    if current is not None and current.base_url == base_url
+                    else []
+                )
+            if not set(tool_models).issubset(models):
+                raise HTTPException(422, "Enable tools only for selected models.")
+            item.tool_models = list(dict.fromkeys(tool_models))
             item.encrypted_key = self.cipher.encrypt(self.key(body, current).encode())
             item.name, item.base_url, item.models, item.enabled = (
                 body.name,

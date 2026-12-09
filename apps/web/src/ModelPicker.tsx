@@ -67,33 +67,36 @@ export function ModelPicker({
           <div className="model-groups">
             {terms.length > 0 && groups.every((group) => !group.matches.length) &&
               <p role="status">No models match your search.</p>}
-            {groups.filter((group) => group.matches.length || !terms.length).map((group) => (
-              <section key={group.provider_id} aria-label={group.provider} className="model-group">
-                <div className="model-group-heading">
-                  <h3>{group.provider}</h3>
-                  {!group.tools_enabled && <span>Text only</span>}
-                </div>
-                {group.status === "stale" && <p>Showing the last available list.</p>}
-                {group.status === "unavailable" && <p>Could not load models. Refresh the page to try again.</p>}
-                {group.status === "ready" && !group.models.length && <p>No compatible models found.</p>}
-                {group.matches.map((model) => (
-                  <button key={model.id} type="button" className="model-option" aria-label={model.name}
-                    aria-description={group.provider_id === "openrouter" ? (model.supports_tools ? "Tools" : "Text only") : undefined}
-                    aria-current={group.provider_id === value.provider && value.model === model.id ? "true" : undefined}
-                    disabled={!group.selectable} onClick={() => {
-                      onChange({ provider: group.provider_id, model: model.id });
-                      dialog.current?.close();
-                    }}>
-                    <span className="model-option-label">
-                      <span>{model.name}</span>
-                      {group.provider_id === "openrouter" && group.tools_enabled &&
-                        <small>{model.supports_tools ? "Tools" : "Text only"}</small>}
-                    </span>
-                    {model.id !== model.name && <small>{model.id}</small>}
-                  </button>
-                ))}
-              </section>
-            ))}
+            {groups.filter((group) => group.matches.length || !terms.length).map((group) => {
+              const showModelTools = group.provider_id !== "openai" && group.provider_id !== "deterministic";
+              return (
+                <section key={group.provider_id} aria-label={group.provider} className="model-group">
+                  <div className="model-group-heading">
+                    <h3>{group.provider}</h3>
+                    {!group.tools_enabled && <span>Text only</span>}
+                  </div>
+                  {group.status === "stale" && <p>Showing the last available list.</p>}
+                  {group.status === "unavailable" && <p>Could not load models. Refresh the page to try again.</p>}
+                  {group.status === "ready" && !group.models.length && <p>No compatible models found.</p>}
+                  {group.matches.map((model) => (
+                    <button key={model.id} type="button" className="model-option" aria-label={model.name}
+                      aria-description={showModelTools ? (model.supports_tools ? "Tools" : "Text only") : undefined}
+                      aria-current={group.provider_id === value.provider && value.model === model.id ? "true" : undefined}
+                      disabled={!group.selectable} onClick={() => {
+                        onChange({ provider: group.provider_id, model: model.id });
+                        dialog.current?.close();
+                      }}>
+                      <span className="model-option-label">
+                        <span>{model.name}</span>
+                        {showModelTools && group.tools_enabled &&
+                          <small>{model.supports_tools ? "Tools" : "Text only"}</small>}
+                      </span>
+                      {model.id !== model.name && <small>{model.id}</small>}
+                    </button>
+                  ))}
+                </section>
+              );
+            })}
           </div>
         </dialog>,
         document.body,

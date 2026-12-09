@@ -136,7 +136,7 @@ OpenRouter receives the saved text messages and system prompt. It receives saved
 
 ## Use SubQ
 
-Set `SUBQ_API_KEY` in `.env`. Apply the database migration and restart the API. Select `subq-savant-latest` in the **Model** picker in Chat or Compare. The list includes Savant chat models. [SubQ models](https://docs.subq.ai/using-the-api/models/)
+Set `SUBQ_API_KEY` in `.env`. Apply the database migrations and restart the API. Select `subq-savant-latest` in the **Model** picker in Chat or Compare. Savant can analyze CSVs and generate interactive HTML and downloadable files. [SubQ models](https://docs.subq.ai/using-the-api/models/)
 
 ## Add a model provider
 
@@ -158,7 +158,9 @@ Use a provider that supports streaming OpenAI Chat Completions. The base URL inc
 
 Enable providers to share their models with invited accounts. Existing daily request limits apply. Select **Edit** to replace a key, change the model list, or disable a provider. Saved changes apply to new runs. Clear Sky encrypts saved keys in PostgreSQL. Keep the encryption key with the deployment secrets so you can restore access.
 
-SubQ and custom providers stream text and report usage when supplied. CSV analysis and artifact tools will follow in the next slice.
+Select **Tools** beside a custom model that supports streamed function calls. You can enable tools for an existing connection under **Edit**. The Chat and Compare model picker marks which models can use tools.
+
+These providers use automatic tool choice. When a workflow requires a specific tool, Clear Sky offers that tool and checks that the model called it. CSV analysis and file generation run in the existing Docker sandboxes. The CSV attachment stays local. A summary or dashboard step can send computed results to the selected provider. Each provider request uses the account's daily allowance. [SubQ function calling](https://docs.subq.ai/using-the-api/function-calling/)
 
 ## Compare two agents
 
@@ -396,7 +398,7 @@ Build the PowerPoint sandbox image and set `TEST_PPTX_SANDBOX=1` to include the 
 
 `GET /api/models` returns the default provider, its selectable models, and their reasoning options. The `groups` list describes the provider catalogs. Each group has a `provider_id`, a status, a `selectable` flag, a `tools_enabled` flag, and model entries. Check the model's `supports_tools` flag for artifact and CSV support.
 
-The owner can list provider settings with `GET /api/provider-settings`, discover models with `POST /api/provider-settings/test`, and add a connection with `POST /api/provider-settings`. Use `PUT /api/provider-settings/{connection_id}` to edit a saved connection. The API keeps the saved API key in edit requests that omit `api_key` and use the same base URL. Responses omit API keys.
+The owner can list provider settings with `GET /api/provider-settings`, discover models with `POST /api/provider-settings/test`, and add a connection with `POST /api/provider-settings`. Use `PUT /api/provider-settings/{connection_id}` to edit a saved connection. Set `tool_models` to the selected model IDs that support streamed function calls. The API keeps the saved API key in edit requests that omit `api_key` and use the same base URL. Responses omit API keys.
 
 Run records include the selected `provider` and the ordered `steps` list. Older runs have `provider: null`. A step has a `kind`, `status`, `duration_ms`, and available `usage` and `cost`. A model request can record an `artifact_action` of `create` or `revise`. It can also record a `reasoning_summary` when the provider sends one. Runs saved before step recording have an empty list. Failed runs include `provider_error` when Clear Sky can identify a provider error.
 

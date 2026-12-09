@@ -10,6 +10,7 @@ interface Provider {
   name: string;
   base_url: string;
   models: string[];
+  tool_models: string[];
   enabled: boolean;
   key_source: "environment" | "saved";
 }
@@ -53,6 +54,7 @@ function ProviderForm({ provider, onSave, onCancel }: {
   const [apiKey, setApiKey] = useState("");
   const [enabled, setEnabled] = useState(provider?.enabled ?? true);
   const [models, setModels] = useState(provider?.models ?? []);
+  const [toolModels, setToolModels] = useState(provider?.tool_models ?? []);
   const [discovered, setDiscovered] = useState<CatalogModel[]>([]);
   const [manual, setManual] = useState("");
   const [pending, setPending] = useState<"test" | "save" | null>(null);
@@ -61,7 +63,7 @@ function ProviderForm({ provider, onSave, onCancel }: {
 
   const endpoint = { base_url: baseUrl.trim(), api_key: apiKey || undefined };
   const choices = [...discovered, ...models.filter((model) => !discovered.some(({ id }) => id === model))
-    .map((id) => ({ id, name: id }))];
+    .map((id) => ({ id, name: id, supports_tools: null }))];
 
   async function testConnection() {
     setPending("test");
@@ -88,7 +90,7 @@ function ProviderForm({ provider, onSave, onCancel }: {
     setError("");
     try {
       const saved = await settingsRequest<Provider>(id ? `${path}/${id}` : path,
-        jsonRequest(id ? "PUT" : "POST", { ...endpoint, name, models, enabled }));
+        jsonRequest(id ? "PUT" : "POST", { ...endpoint, name, models, tool_models: toolModels, enabled }));
       onSave(saved);
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "Could not save the provider.");
@@ -118,6 +120,7 @@ function ProviderForm({ provider, onSave, onCancel }: {
           placeholder="https://api.subq.ai/v1" spellCheck={false} onChange={(event) => {
             setBaseUrl(event.target.value);
             setDiscovered([]);
+            if (event.target.value.trim().replace(/\/$/, "") !== provider?.base_url) setToolModels([]);
             setStatus("");
           }} />
         <label htmlFor="provider-key">API key</label>
@@ -130,15 +133,32 @@ function ProviderForm({ provider, onSave, onCancel }: {
         <div className="provider-models" role="group" aria-label="Available models">
           <strong>Models in the picker</strong>
           {choices.length > 0 && <div className="provider-model-options">
-            {choices.map((model) => (
-              <label key={model.id} className="provider-check">
-                <input type="checkbox" checked={models.includes(model.id)} onChange={(event) => {
-                  if (event.target.checked) setModels([...models, model.id]);
-                  else setModels(models.filter((id) => id !== model.id));
-                }} />
-                <span>{model.name}{model.id !== model.name && <small>{model.id}</small>}</span>
-              </label>
-            ))}
+            {choices.map((model) => {
+              const selected = models.includes(model.id);
+              return (
+                <div key={model.id} className="provider-model-option">
+                  <label className="provider-check">
+                    <input type="checkbox" checked={selected} onChange={(event) => {
+                      if (event.target.checked) {
+                        setModels([...models, model.id]);
+                        if (model.supports_tools) setToolModels([...toolModels, model.id]);
+                      } else {
+                        setModels(models.filter((id) => id !== model.id));
+                        setToolModels(toolModels.filter((id) => id !== model.id));
+                      }
+                    }} />
+                    <span>{model.name}{model.id !== model.name && <small>{model.id}</small>}</span>
+                  </label>
+                  {selected && <label className="provider-check">
+                    <input type="checkbox" aria-label={`Tools for ${model.name}`}
+                      checked={toolModels.includes(model.id)} onChange={(event) =>
+                        setToolModels(event.target.checked ? [...toolModels, model.id] : toolModels.filter((id) => id !== model.id))
+                      } />
+                    Tools
+                  </label>}
+                </div>
+              );
+            })}
           </div>}
           <label htmlFor="provider-model">Model ID</label>
           <div className="provider-actions">
@@ -210,6 +230,7 @@ export function ProviderSettings({ isOwner }: { isOwner: boolean }) {
               <h2>{provider.name}</h2>
               <p>{provider.base_url}</p>
               <p>{provider.models.join(", ")}</p>
+              {provider.tool_models.length > 0 && <p>Tools enabled for {provider.tool_models.length} {provider.tool_models.length === 1 ? "model" : "models"}</p>}
               <p>{provider.key_source === "environment" ? "API key from environment" : provider.enabled ? "Enabled" : "Disabled"}</p>
             </div>
             {provider.key_source === "saved" && settings.can_save && editing === undefined &&

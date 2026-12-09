@@ -55,6 +55,7 @@ class CustomProviderConnection(Base):
     base_url: Mapped[str] = mapped_column(String(512))
     encrypted_key: Mapped[bytes] = mapped_column(LargeBinary)
     models: Mapped[list[str]] = mapped_column(JSONB)
+    tool_models: Mapped[list[str]] = mapped_column(JSONB, server_default=text("'[]'::jsonb"))
     enabled: Mapped[bool] = mapped_column(Boolean)
 
 

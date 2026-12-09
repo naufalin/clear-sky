@@ -148,7 +148,7 @@ def create_app(
             cookies=CookieJar(policy=DefaultCookiePolicy(allowed_domains=[])),
         )
     subq_key = os.environ.get("SUBQ_API_KEY", "").strip()
-    settings = ProviderSettings(sessions, custom_http, subq_key)
+    settings = ProviderSettings(sessions, custom_http, subq_key, library_hosts=library_hosts)
     if subq_key:
         subq = settings.subq()
         subq_provider = settings.chat_provider(subq, subq_key)

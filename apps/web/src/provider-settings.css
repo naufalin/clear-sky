@@ -59,5 +59,8 @@
 }
 .provider-actions > button { flex: none; }
 .provider-check { display: flex; align-items: baseline; gap: 0.4rem; overflow-wrap: anywhere; }
+.provider-model-option { display: flex; justify-content: space-between; align-items: baseline; gap: 0.65rem; }
+.provider-model-option > :first-child { min-width: 0; }
+.provider-model-option > :nth-child(2) { flex: none; }
 .provider-check small { display: block; color: var(--muted); }
 .provider-error { color: var(--danger); }
