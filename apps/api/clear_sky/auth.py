@@ -33,6 +33,7 @@ class Login(BaseModel):
 class SignedIn(BaseModel):
     id: UUID
     username: str
+    is_owner: bool = False
 
 
 def token_hash(request: Request) -> bytes | None:
@@ -49,10 +50,14 @@ def verify_password(encoded: str, password: str) -> bool:
 
 class Authentication:
     def __init__(
-        self, sessions: async_sessionmaker[AsyncSession], public_origin: str | None
+        self,
+        sessions: async_sessionmaker[AsyncSession],
+        public_origin: str | None,
+        owner_username: str | None = None,
     ) -> None:
         self.sessions = sessions
         self.public_origin = public_origin
+        self.owner_username = owner_username
         self.hash_limit = CapacityLimiter(4)
         self.dummy_hash = PASSWORD_HASHER.hash(secrets.token_urlsafe(32))
 
@@ -154,7 +159,11 @@ class Authentication:
             httponly=True,
             samesite="lax",
         )
-        return SignedIn(id=account.id, username=account.username)
+        return SignedIn(
+            id=account.id,
+            username=account.username,
+            is_owner=account.username == self.owner_username,
+        )
 
     async def logout(self, request: Request, response: Response) -> None:
         self.check_origin(request)
@@ -185,7 +194,11 @@ class Authentication:
                     )
                 ).one_or_none()
                 if row is not None:
-                    return SignedIn(id=row.id, username=row.username)
+                    return SignedIn(
+                        id=row.id,
+                        username=row.username,
+                        is_owner=row.username == self.owner_username,
+                    )
         raise HTTPException(status_code=401, detail="Sign in to Clear Sky.")
 
 

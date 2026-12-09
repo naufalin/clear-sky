@@ -1,13 +1,14 @@
 export interface Session {
   id: string;
   username: string;
+  is_owner: boolean;
 }
 
 export function workspacePath(path: string | null): string {
   if (!path || !path.startsWith("/")) return "/";
   try {
     const url = new URL(path, location.origin);
-    if (url.origin === location.origin && ["/", "/compare", "/compare/"].includes(url.pathname)) {
+    if (url.origin === location.origin && ["/", "/compare", "/compare/", "/settings/providers", "/settings/providers/"].includes(url.pathname)) {
       return url.pathname + url.search;
     }
   } catch {

@@ -5,18 +5,22 @@ from collections.abc import AsyncGenerator, AsyncIterator
 from contextlib import AsyncExitStack, aclosing, asynccontextmanager
 from datetime import UTC, datetime
 from functools import partial
+from http.cookiejar import CookieJar, DefaultCookiePolicy
 from typing import Annotated
 from urllib.parse import quote, urlsplit
 from uuid import UUID
 
 import httpx2
-from fastapi import APIRouter, Depends, FastAPI, Query, Request, Response
+from fastapi import APIRouter, Depends, FastAPI, HTTPException, Query, Request, Response
+from fastapi.exception_handlers import request_validation_exception_handler
+from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.trustedhost import TrustedHostMiddleware
 from fastapi.responses import HTMLResponse, JSONResponse, PlainTextResponse
 from fastapi.sse import EventSourceResponse
 from openai import AsyncOpenAI
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 
+from clear_sky.accounts import normalize_username
 from clear_sky.auth import Authentication, Login, PrivateApiCache, SignedIn, current_account
 from clear_sky.comparisons import Comparisons, ComparisonTurn
 from clear_sky.config import daily_request_limit, database_url, preview_library_hosts, public_origin
@@ -26,6 +30,17 @@ from clear_sky.generation import GenerationProvider, ProviderId
 from clear_sky.model_discovery import CatalogSource, discover_openai, discover_openrouter
 from clear_sky.openai_provider import OpenAIProvider
 from clear_sky.openrouter_provider import OPENROUTER_BASE_URL, OpenRouterProvider
+from clear_sky.provider_settings import (
+    ProviderSettings,
+    ProviderSettingsView,
+    ProviderView,
+    SaveProvider,
+    TestProvider,
+    discover_chat_models,
+)
+from clear_sky.provider_settings import (
+    catalog as custom_catalog,
+)
 from clear_sky.providers import configured_provider
 from clear_sky.request_quota import DailyLimitReached, ProviderUsage, RequestQuota
 from clear_sky.schemas import (
@@ -49,6 +64,11 @@ from clear_sky.schemas import (
 User = Annotated[SignedIn, Depends(current_account)]
 
 
+def require_owner(user: User) -> None:
+    if not user.is_owner:
+        raise HTTPException(403, "Only the owner can manage providers.")
+
+
 def preview_policy(library_hosts: tuple[str, ...]) -> str:
     sources = " ".join(f"https://{host}" for host in library_hosts)
     # The response policy also protects direct opens outside the iframe.
@@ -70,7 +90,10 @@ def preview_policy(library_hosts: tuple[str, ...]) -> str:
 
 
 def create_app(
-    provider: GenerationProvider | None = None, *, openrouter_http: httpx2.AsyncClient | None = None
+    provider: GenerationProvider | None = None,
+    *,
+    openrouter_http: httpx2.AsyncClient | None = None,
+    custom_http: httpx2.AsyncClient | None = None,
 ) -> FastAPI:
     library_hosts = preview_library_hosts()
     policy = preview_policy(library_hosts)
@@ -117,6 +140,23 @@ def create_app(
 
     engine = create_async_engine(database_url(), hide_parameters=True)
     sessions = async_sessionmaker(engine, expire_on_commit=False)
+    if custom_http is None:
+        custom_http = httpx2.AsyncClient(
+            timeout=httpx2.Timeout(90, connect=10),
+            follow_redirects=False,
+            trust_env=False,
+            cookies=CookieJar(policy=DefaultCookiePolicy(allowed_domains=[])),
+        )
+    subq_key = os.environ.get("SUBQ_API_KEY", "").strip()
+    settings = ProviderSettings(sessions, custom_http, subq_key)
+    if subq_key:
+        subq = settings.subq()
+        subq_provider = settings.chat_provider(subq, subq_key)
+        sources[subq.id] = CatalogSource(
+            subq_provider, partial(discover_chat_models, custom_http, subq.base_url, subq_key)
+        )
+        additional_providers += (subq_provider,)
+
     quota = RequestQuota(sessions, daily_request_limit())
     conversations = Conversations(
         sessions,
@@ -124,6 +164,7 @@ def create_app(
         additional_providers=additional_providers,
         refresh_models=refresh_models,
         quota=quota,
+        custom_provider=settings.runnable,
     )
     comparisons = Comparisons(conversations)
 
@@ -131,6 +172,7 @@ def create_app(
     async def lifespan(_: FastAPI) -> AsyncGenerator[None, None]:
         async with AsyncExitStack() as stack:
             stack.push_async_callback(engine.dispose)
+            stack.push_async_callback(settings.http.aclose)
             for item in conversations.providers.values():
                 stack.push_async_callback(item.close)
             await conversations.interrupt_previous_runs()
@@ -165,9 +207,18 @@ def create_app(
         allowed_hosts=[trusted_host] if trusted_host else ["127.0.0.1", "localhost"],
     )
     app.add_middleware(PrivateApiCache)
-    auth = Authentication(sessions, origin)
+    owner_username = os.environ.get("CLEAR_SKY_OWNER_USERNAME", "").strip()
+    auth = Authentication(
+        sessions, origin, normalize_username(owner_username) if owner_username else None
+    )
     app.state.auth = auth
     api = APIRouter(prefix="/api", dependencies=[Depends(current_account)])
+
+    @app.exception_handler(RequestValidationError)
+    async def invalid_request(request: Request, error: RequestValidationError) -> Response:
+        if request.url.path.startswith("/api/provider-settings"):
+            return JSONResponse({"detail": "Check the provider settings."}, status_code=422)
+        return await request_validation_exception_handler(request, error)
 
     @app.exception_handler(DailyLimitReached)
     async def daily_limit_reached(_: Request, error: DailyLimitReached) -> JSONResponse:
@@ -192,12 +243,38 @@ def create_app(
     async def read_usage(user: User) -> ProviderUsage:
         return await quota.read(user.id)
 
+    @api.get("/provider-settings", dependencies=[Depends(require_owner)])
+    async def list_provider_settings() -> ProviderSettingsView:
+        managed = [settings.subq()] if subq_key else []
+        return ProviderSettingsView(
+            can_save=settings.cipher is not None,
+            providers=managed + await settings.saved(),
+        )
+
+    @api.post("/provider-settings/test", dependencies=[Depends(require_owner)])
+    async def test_provider_settings(body: TestProvider) -> tuple[CatalogModel, ...]:
+        return await settings.test(body)
+
+    @api.post("/provider-settings", status_code=201, dependencies=[Depends(require_owner)])
+    async def add_provider(body: SaveProvider) -> ProviderView:
+        return await settings.save(body)
+
+    @api.put("/provider-settings/{connection_id}", dependencies=[Depends(require_owner)])
+    async def edit_provider(connection_id: UUID, body: SaveProvider) -> ProviderView:
+        return await settings.save(body, connection_id)
+
     @api.get("/models")
     async def list_models(response: Response) -> ModelCatalog:
         response.headers["Cache-Control"] = "no-store"
         groups = tuple(
             await asyncio.gather(*(catalog_group(p) for p in conversations.providers.values()))
         )
+        if settings.cipher is not None:
+            groups += tuple(
+                custom_catalog(item, selectable=True)
+                for item in await settings.saved()
+                if item.enabled and urlsplit(item.base_url).hostname in settings.hosts
+            )
         models = tuple(model.id for model in groups[0].models)
         reasoning = {}
         for model in models:

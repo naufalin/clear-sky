@@ -3,7 +3,7 @@ import { ArtifactDownload, ArtifactPreview } from "./ArtifactPreview";
 import { MessageActions } from "./MessageActions";
 import { type AgentSettings, type Side, sideNames } from "./comparison";
 import {
-  effortLabels, indexRunHistory, latestFileVersions, providerLabels, type ArtifactVersion, type Conversation, type CsvFile,
+  effortLabels, indexRunHistory, latestFileVersions, providerLabel, type ArtifactVersion, type Conversation, type CsvFile, type ModelCatalog,
   type Message, type ModelRun, type ToolAction,
 } from "./conversation";
 import { ModelRunDetails, ModelRunMetrics } from "./ModelRunDetails";
@@ -36,12 +36,13 @@ export function activeRun(lane: LaneState): ModelRun | undefined {
 }
 
 export function CompareLane({
-  side, lane, settings, canEdit, canRetry, retrying, selectedVersion, onSettings, onStop, onRetry, onArtifact, onReuse,
+  side, lane, settings, catalog, canEdit, canRetry, retrying, selectedVersion, onSettings, onStop, onRetry, onArtifact, onReuse,
   canRevise, onRevise,
 }: {
   side: Side;
   lane: LaneState;
   settings: AgentSettings | undefined;
+  catalog: ModelCatalog | null;
   canEdit: boolean;
   canRetry: boolean;
   retrying: boolean;
@@ -74,7 +75,7 @@ export function CompareLane({
         <div className="compare-agent-name">
           <h2>{label}</h2>
           {settings && <p>{settings.model || "Choose a model"}
-            {settings.model && ` · ${providerLabels[settings.provider]}`}
+            {settings.model && ` · ${providerLabel(settings.provider, catalog, latestRun?.settings?.provider_name)}`}
             {settings.reasoning_effort && ` · ${effortLabels[settings.reasoning_effort]} effort`}
           </p>}
         </div>

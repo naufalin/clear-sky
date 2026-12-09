@@ -134,6 +134,32 @@ OpenRouter streams text replies and reports token use and cost when available. M
 
 OpenRouter receives the saved text messages and system prompt. It receives saved HTML when a run revises an artifact. CSV analysis runs in local Docker and keeps the file local. OpenRouter receives the computed JSON for a CSV summary or HTML artifact.
 
+## Use SubQ
+
+Set `SUBQ_API_KEY` in `.env`. Apply the database migration and restart the API. Select `subq-savant-latest` in the **Model** picker in Chat or Compare. The list includes Savant chat models. [SubQ models](https://docs.subq.ai/using-the-api/models/)
+
+## Add a model provider
+
+1. Set `CLEAR_SKY_OWNER_USERNAME` to your existing Clear Sky username in `.env`.
+2. Generate a key from `apps/api` with the command below. Save it as `CLEAR_SKY_PROVIDER_ENCRYPTION_KEY` in `.env`.
+3. Add trusted provider DNS names to `CLEAR_SKY_PROVIDER_HOSTS`, separated by commas. Clear Sky already allows `api.subq.ai`.
+4. Apply the database migration and restart the API. Sign in with the owner account.
+5. Open **Model providers** near your account and select **Add provider**.
+6. Enter the provider name, HTTPS base URL, and API key. Select **Test connection** to load models.
+7. Select the models to show in the picker. If discovery is unavailable, enter a model ID and select **Add model**.
+8. Select **Save provider**. Open Chat or Compare and select a model from the new provider.
+
+```sh
+uv run --locked python -c 'from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())'
+uv run --locked --env-file ../../.env alembic upgrade head
+```
+
+Use a provider that supports streaming OpenAI Chat Completions. The base URL includes any API prefix, such as `/v1`. **Test connection** calls the model list endpoint. A successful list request checks the connection and key. Send a chat message to verify the selected model.
+
+Enable providers to share their models with invited accounts. Existing daily request limits apply. Select **Edit** to replace a key, change the model list, or disable a provider. Saved changes apply to new runs. Clear Sky encrypts saved keys in PostgreSQL. Keep the encryption key with the deployment secrets so you can restore access.
+
+SubQ and custom providers stream text and report usage when supplied. CSV analysis and artifact tools will follow in the next slice.
+
 ## Compare two agents
 
 Open **Compare agents** in the sidebar or beside the sidebar toggle. Set the model, system prompt, and reasoning effort for each lane. Use the shared composer to send a prompt to both agents. On a narrow screen, use **Agent A** and **Agent B** to switch lanes.
@@ -364,11 +390,13 @@ Build the PowerPoint sandbox image and set `TEST_PPTX_SANDBOX=1` to include the 
 
 ## Conversation API
 
-`POST /api/session` accepts a username and password and sets the session cookie. `GET /api/session` returns the signed-in account. `DELETE /api/session` revokes the session and clears the cookie. Send the matching `Origin` header on requests that change data.
+`POST /api/session` accepts a username and password and sets the session cookie. `GET /api/session` returns the signed-in account and its `is_owner` flag. `DELETE /api/session` revokes the session and clears the cookie. Send the matching `Origin` header on requests that change data.
 
 `GET /api/usage` returns the signed-in account's `used`, `limit`, and `resets_at` values. Usage includes active reservations. Requests that exceed the allowance before a run starts return HTTP `429` with a `Retry-After` header. If a later model step reaches the limit, the stream reports a failed run with the quota message.
 
 `GET /api/models` returns the default provider, its selectable models, and their reasoning options. The `groups` list describes the provider catalogs. Each group has a `provider_id`, a status, a `selectable` flag, a `tools_enabled` flag, and model entries. Check the model's `supports_tools` flag for artifact and CSV support.
+
+The owner can list provider settings with `GET /api/provider-settings`, discover models with `POST /api/provider-settings/test`, and add a connection with `POST /api/provider-settings`. Use `PUT /api/provider-settings/{connection_id}` to edit a saved connection. The API keeps the saved API key in edit requests that omit `api_key` and use the same base URL. Responses omit API keys.
 
 Run records include the selected `provider` and the ordered `steps` list. Older runs have `provider: null`. A step has a `kind`, `status`, `duration_ms`, and available `usage` and `cost`. A model request can record an `artifact_action` of `create` or `revise`. It can also record a `reasoning_summary` when the provider sends one. Runs saved before step recording have an empty list. Failed runs include `provider_error` when Clear Sky can identify a provider error.
 
@@ -376,7 +404,7 @@ Run records include the selected `provider` and the ordered `steps` list. Older 
 
 `GET /api/conversations` lists saved conversations by latest activity. Use `q` to search titles and messages. Use `limit` and `offset` to page through results. `PATCH /api/conversations/{conversation_id}` saves a new `title`.
 
-`POST /api/conversations/stream` accepts `content`, an optional `conversation_id`, a `provider`, a `model`, and a system prompt. Use `openai`, `openrouter`, or `deterministic` for `provider`. The API uses the default provider if you omit that field. It uses the provider's first model if you omit `model`. Set `reasoning_effort` to select an effort. Omit the conversation ID to start a conversation. Set `revision_artifact_id` to select an artifact in that conversation.
+`POST /api/conversations/stream` accepts `content`, an optional `conversation_id`, a `provider`, a `model`, and a system prompt. Use a `provider_id` from `GET /api/models` for `provider`. The API uses the default provider if you omit that field. It uses the provider's first model if you omit `model`. Set `reasoning_effort` to select an effort. Omit the conversation ID to start a conversation. Set `revision_artifact_id` to select an artifact in that conversation.
 
 Set `csv_attachment` to an object with `filename` and `content` to attach a CSV to a conversation. The `start` event and the saved conversation return `csv_file` with its filename and size.
 

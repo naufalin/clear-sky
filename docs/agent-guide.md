@@ -35,6 +35,8 @@ For example, two `delta` events with `"A binary"` and `" search tree"` build the
 
 On a follow-up, `prepare_turn()` loads the saved chat messages from PostgreSQL again. This is how the provider receives the conversation history. The browser can also reload the history after you refresh the page. [Conversation service](../apps/api/clear_sky/conversations.py).
 
+An owner can add OpenAI-compatible Chat Completions providers from **Model providers**. Clear Sky saves each connection and assigns it a stable provider ID. The app uses that ID to route chat runs and Compare lanes. It sends the saved messages and system prompt and records the streamed reply. Custom providers and SubQ currently support text replies. [Provider setup](../README.md#add-a-model-provider), [Provider adapter](../apps/api/clear_sky/custom_chat_provider.py).
+
 ## 2. Understand what a tool call is
 
 A **tool** is an action described to the model by the app. The description lists a name, instructions, and the JSON fields the model must supply. When the model selects a tool, it sends a **tool call** with that name and those fields.

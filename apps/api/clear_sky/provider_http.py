@@ -19,12 +19,15 @@ HTTP_FAILURES = {
 }
 
 
+def provider_http_failure(status: int) -> str:
+    message = HTTP_FAILURES.get(status, "The provider could not complete the request")
+    retry = " Wait before retrying." if status == 429 else ""
+    return f"{message} (HTTP {status}).{retry}"
+
+
 def provider_failure(error: OpenAIError) -> str:
     if isinstance(error, APIStatusError):
-        status = error.status_code
-        message = HTTP_FAILURES.get(status, "The provider could not complete the request")
-        retry = " Wait before retrying." if status == 429 else ""
-        return f"{message} (HTTP {status}).{retry}"
+        return provider_http_failure(error.status_code)
     if isinstance(error, APITimeoutError):
         return "The provider timed out."
     if isinstance(error, APIConnectionError):

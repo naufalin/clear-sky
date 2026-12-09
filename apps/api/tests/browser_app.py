@@ -566,6 +566,55 @@ def router_response(request: Request) -> Response:
     return Response(200, headers={"Content-Type": "text/event-stream"}, text="".join(chunks))
 
 
+def custom_response(request: Request) -> Response:
+    subq = request.url.host == "api.subq.ai"
+    assert request.url.host in ("api.subq.ai", "models.example.test")
+    assert request.headers["Authorization"] == (
+        "Bearer fixture-subq-key" if subq else "Bearer fixture-custom-key"
+    )
+    if request.url.path == "/v1/models":
+        return Response(
+            200,
+            json={
+                "data": (
+                    [{"id": "subq-savant-1.4"}, {"id": "subq-snap-1.3"}]
+                    if subq
+                    else [{"id": "fixture-chat", "name": "Fixture model"}]
+                )
+            },
+        )
+    assert request.url.path == "/v1/chat/completions"
+    body = json.loads(request.content)
+    assert body["stream"] and "tools" not in body
+    prompt = body["messages"][-1]["content"]
+
+    def chunk(**fields: object) -> str:
+        return (
+            "data: "
+            + json.dumps(
+                {
+                    "id": "custom",
+                    "object": "chat.completion.chunk",
+                    "created": 0,
+                    "model": body["model"],
+                    **fields,
+                }
+            )
+            + "\n\n"
+        )
+
+    return Response(
+        200,
+        headers={"Content-Type": "text/event-stream"},
+        text=chunk(choices=[{"index": 0, "delta": {"content": f"Custom reply: {prompt}"}}])
+        + chunk(choices=[{"index": 0, "delta": {}, "finish_reason": "stop"}])
+        + chunk(choices=[], usage={"prompt_tokens": 6, "completion_tokens": 4, "total_tokens": 10})
+        + "data: [DONE]\n\n",
+    )
+
+
 app = create_app(
-    BrowserProvider(), openrouter_http=AsyncClient(transport=MockTransport(router_response))
+    BrowserProvider(),
+    openrouter_http=AsyncClient(transport=MockTransport(router_response)),
+    custom_http=AsyncClient(transport=MockTransport(custom_response)),
 )

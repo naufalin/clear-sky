@@ -15,6 +15,7 @@ import { CsvAttachmentControl } from "./CsvAttachmentControl";
 import { MessageActions } from "./MessageActions";
 import { ModelPicker } from "./ModelPicker";
 import { ModelRunDetails } from "./ModelRunDetails";
+import { ProviderSettings } from "./ProviderSettings";
 import { ReplyMarkdown } from "./ReplyMarkdown";
 import { RunActivity } from "./RunActivity";
 import { WorkspaceIcon } from "./WorkspaceIcon";
@@ -24,7 +25,7 @@ import "./styles.css";
 const narrowSidebarLayout = "(max-width: 47.5rem)";
 const sidebarPreference = "clear-sky.sidebar";
 
-function App({ username }: { username: string }) {
+function App({ username, isOwner }: { username: string; isOwner: boolean }) {
   const [initialId] = useState(
     () => new URLSearchParams(window.location.search).get("conversation") || null,
   );
@@ -333,7 +334,7 @@ function App({ username }: { username: string }) {
           data-motion={historyMotion} data-open={historyOverlay} inert={!historyOverlay} tabIndex={-1}
           onClick={(event) => changeHistory(false, event.detail > 0)} />}
         <ConversationHistory activeId={conversationId} open={historyOpen} motion={historyMotion} refresh={historyRefresh}
-          username={username} waitingForRun={waitingForRun}
+          username={username} isOwner={isOwner} waitingForRun={waitingForRun}
           closeButtonRef={hideHistoryButton} onClose={(pointer) => changeHistory(false, pointer)} onRename={setConversationTitle} />
         <main className="workspace" data-new-chat={newChat} inert={historyOverlay}>
           {(showQuickNav || !newChat || selectedArtifact) && <header className="workspace-header">
@@ -536,6 +537,10 @@ function App({ username }: { username: string }) {
 }
 
 createRoot(document.getElementById("root")!).render(
-  <SessionGate>{(session) => window.location.pathname.replace(/\/$/, "") === "/compare"
-    ? <ComparePage /> : <App username={session.username} />}</SessionGate>,
+  <SessionGate>{(session) => {
+    const route = window.location.pathname.replace(/\/$/, "");
+    if (route === "/compare") return <ComparePage isOwner={session.is_owner} />;
+    if (route === "/settings/providers") return <ProviderSettings isOwner={session.is_owner} />;
+    return <App username={session.username} isOwner={session.is_owner} />;
+  }}</SessionGate>,
 );

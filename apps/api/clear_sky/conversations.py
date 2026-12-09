@@ -383,20 +383,29 @@ class Conversations:
         additional_providers: tuple[GenerationProvider, ...] = (),
         refresh_models: Callable[[GenerationProvider], Awaitable[None]] | None = None,
         quota: RequestQuota | None = None,
+        custom_provider: Callable[[AsyncSession, ProviderId], Awaitable[GenerationProvider | None]]
+        | None = None,
     ) -> None:
         self.sessions = sessions
         self.provider = provider
         self.providers = {item.id: item for item in (provider, *additional_providers)}
         self.refresh_models = refresh_models
+        self.custom_provider = custom_provider
         self.quota = quota
         self.active: dict[UUID, ActiveTurn] = {}
 
-    def select_provider(self, provider_id: ProviderId | None) -> GenerationProvider:
+    async def select_provider(
+        self, session: AsyncSession, provider_id: ProviderId | None
+    ) -> GenerationProvider:
         if provider_id is None:
             return self.provider
-        if (provider := self.providers.get(provider_id)) is None:
-            raise HTTPException(status_code=422, detail="Select a configured provider.")
-        return provider
+        if (provider := self.providers.get(provider_id)) is not None:
+            return provider
+        if self.custom_provider is not None:
+            custom = await self.custom_provider(session, provider_id)
+            if custom is not None:
+                return custom
+        raise HTTPException(status_code=422, detail="Select a configured provider.")
 
     async def interrupt_previous_runs(self) -> None:
         async with self.sessions.begin() as session:
@@ -613,7 +622,7 @@ class Conversations:
                     )
 
             saved_provider = run.provider or self.provider.id
-            provider = self.select_provider(options.provider or saved_provider)
+            provider = await self.select_provider(session, options.provider or saved_provider)
             same_provider = provider.id == saved_provider
             model = run.model if options.model is None and same_provider else options.model
             effort = options.reasoning_effort
@@ -681,7 +690,7 @@ class Conversations:
         retry_run_id: UUID | None = None,
         comparison_turn_id: UUID | None = None,
     ) -> ActiveTurn:
-        provider = self.select_provider(body.provider)
+        provider = await self.select_provider(session, body.provider)
         if self.refresh_models is not None and (
             not provider.models or (body.model is not None and body.model not in provider.models)
         ):

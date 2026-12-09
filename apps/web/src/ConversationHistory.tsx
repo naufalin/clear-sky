@@ -3,12 +3,13 @@ import { AppearanceControl } from "./AppearanceControl";
 import { conversationUrl, listConversations, renameConversation, type ConversationSummary } from "./conversation";
 import { DailyRequestUsage } from "./DailyRequestUsage";
 import { WorkspaceIcon } from "./WorkspaceIcon";
+import { ProviderSettingsLink } from "./ProviderSettings";
 import { SignOutButton } from "./SessionGate";
 
 const pageSize = 20;
 const dateLabel = new Intl.DateTimeFormat(undefined, { month: "short", day: "numeric", year: "numeric" });
 
-export function ConversationHistory({ activeId, open, motion, refresh, closeButtonRef, onClose, onRename, username, waitingForRun }: {
+export function ConversationHistory({ activeId, open, motion, refresh, closeButtonRef, onClose, onRename, username, isOwner, waitingForRun }: {
   activeId: string | null;
   open: boolean;
   motion: boolean;
@@ -17,6 +18,7 @@ export function ConversationHistory({ activeId, open, motion, refresh, closeButt
   onClose: (pointer: boolean) => void;
   onRename: (title: string) => void;
   username: string;
+  isOwner: boolean;
   waitingForRun: boolean;
 }) {
   const [query, setQuery] = useState("");
@@ -158,6 +160,7 @@ export function ConversationHistory({ activeId, open, motion, refresh, closeButt
         <div className="history-account">
           <span className="history-avatar" aria-hidden="true">{username.charAt(0).toUpperCase()}</span>
           <span className="history-username" title={username}>{username}</span>
+          {isOwner && <ProviderSettingsLink />}
           <AppearanceControl />
           <SignOutButton />
         </div>

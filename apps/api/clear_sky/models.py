@@ -5,6 +5,7 @@ from uuid import UUID, uuid4
 from pydantic import JsonValue
 from sqlalchemy import (
     BigInteger,
+    Boolean,
     CheckConstraint,
     DateTime,
     ForeignKey,
@@ -44,6 +45,17 @@ class Account(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
     disabled_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     daily_request_limit: Mapped[int | None]
+
+
+class CustomProviderConnection(Base):
+    __tablename__ = "custom_provider_connections"
+
+    id: Mapped[UUID] = mapped_column(primary_key=True, default=uuid4)
+    name: Mapped[str] = mapped_column(String(80))
+    base_url: Mapped[str] = mapped_column(String(512))
+    encrypted_key: Mapped[bytes] = mapped_column(LargeBinary)
+    models: Mapped[list[str]] = mapped_column(JSONB)
+    enabled: Mapped[bool] = mapped_column(Boolean)
 
 
 class AccountSession(Base):
@@ -150,7 +162,9 @@ class ModelRun(Base):
             name="ck_model_run_status",
         ),
         CheckConstraint(
-            "provider IN ('deterministic', 'openai', 'openrouter')", name="ck_model_run_provider"
+            "provider IN ('deterministic', 'openai', 'openrouter', 'subq') "
+            "OR provider ~ '^custom-[a-f0-9]{32}$'",
+            name="ck_model_run_provider",
         ),
     )
 
@@ -159,7 +173,7 @@ class ModelRun(Base):
     user_message_id: Mapped[int] = mapped_column(ForeignKey("messages.id"))
     assistant_message_id: Mapped[int | None] = mapped_column(ForeignKey("messages.id"))
     comparison_turn_id: Mapped[UUID | None]
-    provider: Mapped[ProviderId | None] = mapped_column(String(16))
+    provider: Mapped[ProviderId | None] = mapped_column(String(39))
     model: Mapped[str] = mapped_column(String(128))
     status: Mapped[RunStatus] = mapped_column(String(16))
     started_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())

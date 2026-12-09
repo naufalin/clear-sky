@@ -1,6 +1,6 @@
 import { useId, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { providerLabels, type ModelCatalog, type ModelSelection } from "./conversation";
+import { providerLabel, type ModelCatalog, type ModelSelection } from "./conversation";
 import { WorkspaceIcon } from "./WorkspaceIcon";
 import "./model-picker.css";
 
@@ -32,7 +32,7 @@ export function ModelPicker({
   const selectedName = catalog.groups.find((group) => group.provider_id === value.provider)
     ?.models.find((model) => model.id === value.model)?.name;
   const modelName = selectedName || value.model || "Choose a model";
-  const providerName = providerLabels[value.provider];
+  const providerName = providerLabel(value.provider, catalog);
 
   return (
     <>

@@ -7,9 +7,9 @@ from dataclasses import dataclass
 from datetime import date
 from decimal import Decimal
 from time import monotonic
-from typing import Literal, Protocol
+from typing import Annotated, Literal, Protocol
 
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, StringConstraints
 
 from clear_sky.artifact_tool import (
     CLARIFICATION,
@@ -51,7 +51,10 @@ from clear_sky.pptx_export import DEMO_PPTX_EXPORT, PPTX_EXPORT_REQUEST, generat
 from clear_sky.xlsx_export import XLSX_EXPORT_REQUEST, generate_xlsx
 
 Role = Literal["user", "assistant"]
-ProviderId = Literal["deterministic", "openai", "openrouter"]
+ProviderId = Annotated[
+    str,
+    StringConstraints(pattern=r"^(?:deterministic|openai|openrouter|subq|custom-[a-f0-9]{32})$"),
+]
 ReasoningEffort = Literal["none", "low", "medium", "high", "xhigh", "max"]
 ToolAction = Literal["create", "revise", "analyze_csv", "summarize_csv"] | FileToolName
 RunStepKind = Literal[

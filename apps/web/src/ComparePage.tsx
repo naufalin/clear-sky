@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
+import { ProviderSettingsLink } from "./ProviderSettings";
 import { AppearanceControl } from "./AppearanceControl";
 import { CompareArtifact, CompareSettings, type ArtifactSelection } from "./CompareDialogs";
 import { activeRun, CompareLane, laneFrom, type LaneState } from "./CompareLane";
@@ -59,7 +60,7 @@ function applyReply(lane: LaneState, event: ReplyEvent): LaneState {
   }
 }
 
-export function ComparePage() {
+export function ComparePage({ isOwner }: { isOwner: boolean }) {
   const [initialId] = useState(() => new URLSearchParams(location.search).get("comparison"));
   const [comparison, setComparison] = useState<ComparisonSummary | null>(null);
   const [recent, setRecent] = useState<ComparisonSummary[]>([]);
@@ -263,6 +264,7 @@ export function ComparePage() {
           <a className="icon-button" href="/compare" aria-label="New comparison" title="New comparison">
             <WorkspaceIcon name="plus" />
           </a>
+          {isOwner && <ProviderSettingsLink />}
           <AppearanceControl />
           <SignOutButton />
         </div>
@@ -279,7 +281,7 @@ export function ComparePage() {
         </div>
         <div className="compare-lanes">
           {sides.map((side) => (
-            <CompareLane key={side} side={side} lane={lanes[side]} settings={agents?.[side]}
+            <CompareLane key={side} side={side} lane={lanes[side]} settings={agents?.[side]} catalog={catalog}
               canEdit={Boolean(agents) && !busy} selectedVersion={artifact?.side === side ? artifact.version.id : undefined}
               canRetry={!busy} retrying={retrying === side} onRetry={() => void retry(side)}
               onSettings={() => setSettingsSide(side)} onStop={() => void stop(side)}

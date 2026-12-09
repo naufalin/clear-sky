@@ -7,7 +7,13 @@ from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 
 from clear_sky.accounts import PASSWORD_HASHER
 from clear_sky.config import database_url
-from clear_sky.models import Account, AccountSession, DailyProviderUsage, LoginAttempt
+from clear_sky.models import (
+    Account,
+    AccountSession,
+    CustomProviderConnection,
+    DailyProviderUsage,
+    LoginAttempt,
+)
 
 PASSWORD = "browser-test-password-only"
 
@@ -49,6 +55,11 @@ async def seed() -> None:
                     delete(DailyProviderUsage).where(DailyProviderUsage.account_id == account_id)
                 )
             await session.execute(delete(LoginAttempt))
+            await session.execute(
+                delete(CustomProviderConnection).where(
+                    CustomProviderConnection.base_url == "https://models.example.test/v1"
+                )
+            )
     finally:
         await engine.dispose()
 

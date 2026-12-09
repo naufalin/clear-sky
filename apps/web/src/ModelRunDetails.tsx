@@ -1,4 +1,4 @@
-import { artifactVersionPath, providerLabels, runStatusLabels, type ArtifactVersion, type ModelRun, type RunStep } from "./conversation";
+import { artifactVersionPath, providerLabel, runStatusLabels, type ArtifactVersion, type ModelRun, type RunStep } from "./conversation";
 import { PythonRunDetails } from "./PythonRunDetails";
 
 const stepLabels: Record<RunStep["kind"], string> = {
@@ -110,7 +110,7 @@ export function ModelRunDetails({ run, conversationId, artifacts, onOpenArtifact
       )}
       <dl>
         <div><dt>Run ID</dt><dd>{run.id}</dd></div>
-        <div><dt>Provider</dt><dd>{run.provider ? providerLabels[run.provider] : unavailable}</dd></div>
+        <div><dt>Provider</dt><dd>{run.provider ? providerLabel(run.provider, null, run.settings?.provider_name) : unavailable}</dd></div>
         <div><dt>Resolved model</dt><dd>{run.resolved_model ?? unavailable}</dd></div>
         <div><dt>Run reasoning effort</dt><dd>{run.settings?.reasoning_effort ?? "Model default"}</dd></div>
         {run.settings?.max_output_tokens !== undefined && (

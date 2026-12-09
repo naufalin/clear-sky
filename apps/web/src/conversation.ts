@@ -49,11 +49,17 @@ export interface ModelCatalog {
   groups: CatalogGroup[];
 }
 
-export type ProviderId = "deterministic" | "openai" | "openrouter";
+export type ProviderId = "deterministic" | "openai" | "openrouter" | "subq" | `custom-${string}`;
 
-export const providerLabels: Record<ProviderId, string> = {
-  deterministic: "Deterministic provider", openai: "OpenAI", openrouter: "OpenRouter",
+const providerLabels: Partial<Record<ProviderId, string>> = {
+  deterministic: "Deterministic provider", openai: "OpenAI", openrouter: "OpenRouter", subq: "SubQ",
 };
+
+export function providerLabel(id: ProviderId, catalog?: ModelCatalog | null, savedName?: unknown) {
+  return catalog?.groups.find((group) => group.provider_id === id)?.provider
+    || (typeof savedName === "string" ? savedName : undefined)
+    || providerLabels[id] || "Custom provider";
+}
 
 export interface ModelSelection {
   provider: ProviderId;
